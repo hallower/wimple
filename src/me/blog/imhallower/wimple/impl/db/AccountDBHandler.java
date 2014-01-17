@@ -39,7 +39,7 @@ public class AccountDBHandler {
 		if(data instanceof IDatabaseRecord){
 			return dbHandler.addItem(data);
 		}
-		dbHandler.showAll();
+		//dbHandler.showAll();
 		return false;
 	}
 
@@ -104,7 +104,7 @@ public class AccountDBHandler {
 			acts.add(data);
 		}
 
-		dbHandler.showAll();
+		//dbHandler.showAll();
 		return acts;
 	}
 
