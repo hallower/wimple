@@ -109,6 +109,23 @@ public class AccountDBHandler {
 		return acts;
 	}
 
+	public String getAccountName(String accountID){
+
+		try{
+			IDatabaseRecord record = dbHandler.getItem("id", accountID);
+			Account account = new Account();
+			
+			if(false == account.setValues(record.getValues())){
+				return "";
+			}
+			
+			return account.getTitle();
+			
+		}catch(Exception e){
+			e.printStackTrace();
+			return "";
+		}
+	}
 
 	public void print(){
 		dbHandler.showAll();
