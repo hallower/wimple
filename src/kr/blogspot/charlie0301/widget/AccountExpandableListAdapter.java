@@ -6,7 +6,6 @@ import java.util.Map;
 
 import kr.blogspot.charlie0301.R;
 import kr.blogspot.charlie0301.model.Account;
-import kr.blogspot.charlie0301.model.AccountState;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.util.Log;
