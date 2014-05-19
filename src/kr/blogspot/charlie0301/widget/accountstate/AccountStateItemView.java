@@ -57,6 +57,7 @@ public class AccountStateItemView extends LinearLayout {
 			amount.setTypeface(null,Typeface.BOLD);
 			layoutParams.setMargins(0, 0, 0, 0);
 		}else{
+			amount.setTypeface(null,Typeface.NORMAL);
 			layoutParams.setMargins(50, 0, 0, 0);
 		}
 		llbackground.setLayoutParams(layoutParams);
