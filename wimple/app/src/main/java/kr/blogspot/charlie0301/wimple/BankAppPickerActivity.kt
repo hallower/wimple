@@ -78,6 +78,8 @@ class BankAppPickerActivity : AppCompatActivity() {
         val loadingContainer = findViewById<View>(R.id.loading_container)
 
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        BankNotifications.migrateLegacyMonitoredApps(this)
+        BankNotifications.pruneUninstalledApps(this)
         initialSelection.addAll(prefs.getStringSet(BankNotificationListener.KEY_BANK_NOTI_APPS, emptySet()) ?: emptySet())
         currentSelection.addAll(initialSelection)
 

@@ -176,27 +176,22 @@ class LocalReviewSettingsFragment : PreferenceFragmentCompat() {
         val appsPref = findPreference<MultiSelectListPreference>(
             BankNotificationListener.KEY_BANK_NOTI_APPS) ?: return
 
-        val customValues = BankNotifications.getCustomApps(ctx)
-        val pm = ctx.packageManager
-        val customEntries = customValues.map { pkg ->
-            try {
-                val info = pm.getApplicationInfo(pkg, 0)
-                pm.getApplicationLabel(info).toString()
-            } catch (_: PackageManager.NameNotFoundException) {
-                pkg
-            }
-        }
+        BankNotifications.migrateLegacyMonitoredApps(ctx)
+        val installedApps = BankNotifications.pruneUninstalledApps(ctx)
 
         val prefs = PreferenceManager.getDefaultSharedPreferences(ctx)
         val sortOrder = prefs.getString(BankNotificationListener.KEY_BANK_NOTI_SORT_ORDER, "added")
-        val sorted = ArrayList<Pair<String, String>>(customEntries.size)
+        val sorted = ArrayList<Pair<String, String>>(installedApps.size)
         when (sortOrder) {
             "name" -> {
-                for (i in customEntries.indices) sorted.add(customEntries[i] to customValues[i])
+                for ((pkg, label) in installedApps) sorted.add(label to pkg)
                 sorted.sortBy { it.first.lowercase() }
             }
             else -> {
-                for (i in customEntries.indices.reversed()) sorted.add(customEntries[i] to customValues[i])
+                for (i in installedApps.indices.reversed()) {
+                    val (pkg, label) = installedApps[i]
+                    sorted.add(label to pkg)
+                }
             }
         }
 
@@ -230,6 +225,13 @@ class LocalReviewSettingsFragment : PreferenceFragmentCompat() {
                 true
             }
         }
+    }
+
+    override fun onDisplayPreferenceDialog(preference: Preference) {
+        if (preference.key == BankNotificationListener.KEY_BANK_NOTI_APPS) {
+            refreshBankAppEntries()
+        }
+        super.onDisplayPreferenceDialog(preference)
     }
 
     override fun onResume() {

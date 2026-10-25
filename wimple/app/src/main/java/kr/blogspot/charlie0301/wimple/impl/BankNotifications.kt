@@ -450,6 +450,64 @@ object BankNotifications {
         Log.d(LOG_TAG, "[migrate] added ${missing.size} legacy preset apps to custom list: $missing")
     }
 
+    /**
+     * Removes any package names that are no longer installed on the device from both
+     * the custom-apps list ([KEY_CUSTOM_APPS]) and the monitored set
+     * ([kr.blogspot.charlie0301.wimple.BankNotificationListener.KEY_BANK_NOTI_APPS]).
+     *
+     * @return the remaining installed custom apps in insertion order as `(packageName, appLabel)` pairs.
+     */
+    fun pruneUninstalledApps(ctx: Context): List<Pair<String, String>> {
+        val pm = ctx.packageManager
+        val customValues = getCustomApps(ctx)
+        val installedCustom = ArrayList<String>(customValues.size)
+        val entries = ArrayList<Pair<String, String>>(customValues.size)
+        for (pkg in customValues) {
+            try {
+                val info = pm.getApplicationInfo(pkg, 0)
+                val label = pm.getApplicationLabel(info).toString()
+                installedCustom.add(pkg)
+                entries.add(pkg to label)
+            } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+                Log.d(LOG_TAG, "[prune] removing uninstalled custom app: $pkg")
+            }
+        }
+        if (installedCustom.size != customValues.size) {
+            setCustomApps(ctx, installedCustom)
+        }
+
+        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(ctx)
+        val monitored = prefs.getStringSet(
+            kr.blogspot.charlie0301.wimple.BankNotificationListener.KEY_BANK_NOTI_APPS,
+            emptySet()
+        ) ?: emptySet()
+        if (monitored.isNotEmpty()) {
+            val installedCustomSet = installedCustom.toHashSet()
+            val installedMonitored = monitored.filterTo(HashSet()) { pkg ->
+                if (pkg in installedCustomSet) {
+                    true
+                } else {
+                    try {
+                        pm.getApplicationInfo(pkg, 0)
+                        true
+                    } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+                        Log.d(LOG_TAG, "[prune] removing uninstalled monitored app: $pkg")
+                        false
+                    }
+                }
+            }
+            if (installedMonitored.size != monitored.size) {
+                prefs.edit()
+                    .putStringSet(
+                        kr.blogspot.charlie0301.wimple.BankNotificationListener.KEY_BANK_NOTI_APPS,
+                        installedMonitored
+                    )
+                    .apply()
+            }
+        }
+        return entries
+    }
+
     // -------------------- Rejected store --------------------
 
     /**
