@@ -177,7 +177,11 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
 
         this.setupButtons()
 
-        cal.setListener { amount -> binding.insertAmount.setText(DateFormatUtils.getDecimalFormat().format(amount)) }
+        cal.setListener { amount ->
+            val text = DateFormatUtils.getDecimalFormat().format(amount)
+            calculatorText = text
+            binding.insertAmount.setText(text)
+        }
         // The calculator is shared by every instance of this form; a new form starts from
         // zero rather than from the digits typed into the previous one. A form the system
         // rebuilds (dark mode, font size) gets its amount text back, so its digits stay too.
@@ -445,9 +449,11 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
         binding.btnSubmit.setOnClickListener(OnClickListener {
             binding.btnSubmit.isEnabled = false
 
-            // To handle typed amount by IME
-            this.setAmount(binding.insertAmount.text.toString())
-            binding.insertAmount.setText(cal.eq().toString())
+            // An amount typed on the keyboard first; then a sum left unfinished on the pad
+            // ("1200 + 300" without "=") is finished. The calculator writes the result into
+            // the field itself, in the form the amount is read back in below.
+            this.takeKeyboardAmount()
+            cal.eq()
 
             if (!this.validateForms()) {
                 binding.btnSubmit.isEnabled = true
@@ -571,6 +577,9 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
                 // remove virtual keyboard
                 binding.insertEntryTitle.clearFocus()
                 binding.insertMemo.clearFocus()
+                // The pad continues from what the keyboard typed, not from what the
+                // calculator last knew.
+                takeKeyboardAmount()
 
                 when (v.id) {
 
@@ -681,17 +690,35 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
     }
 
     private fun setAmount(amount: String) {
-        if (amount.isEmpty()) {
-            cal.setValue(0.0)
-            return
-        }
+        cal.setValue(parseTypedAmount(amount))
+    }
 
-        val amountValue: Double = try {
-            java.lang.Double.parseDouble(amount.replace(",", ""))
-        }catch (e:Exception){
-            0.0
+    /**
+     * What the calculator last wrote into the amount field. Text that differs from it was
+     * typed on the keyboard and is not known to the calculator yet.
+     */
+    private var calculatorText: String? = null
+
+    private fun takeKeyboardAmount() {
+        val shown = binding.insertAmount.text.toString()
+        if (shown != calculatorText) setAmount(shown)
+    }
+
+    /**
+     * The amount in a text typed or edited by hand. The field shows amounts with the phone's
+     * own separators, so that reading is tried first; a plain "1234.5" is the fallback.
+     */
+    private fun parseTypedAmount(text: String): Double {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return 0.0
+        val position = java.text.ParsePosition(0)
+        val parsed = try {
+            DateFormatUtils.getDecimalFormat().parse(trimmed, position)
+        } catch (e: Exception) {
+            null
         }
-        cal.setValue(amountValue)
+        if (parsed != null && position.index == trimmed.length) return parsed.toDouble()
+        return trimmed.replace(",", "").toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
     }
 
     private fun setAmount(amount: Double) {

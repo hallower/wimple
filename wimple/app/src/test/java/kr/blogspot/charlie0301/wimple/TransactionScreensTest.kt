@@ -392,6 +392,81 @@ class TransactionScreensTest {
         assertEquals("7", activity.amount().text.toString())
     }
 
+    /**
+     * "1200 + 300" and then Save, without "=": the sum is what is booked. Save used to throw
+     * the pending sum away and book the last number typed, 300.
+     */
+    @Test
+    fun anUnfinishedSum_isFinishedBySave() {
+        val activity = openForm()
+        tapAccount(activity.leftList(), 5)
+        tapAccount(activity.rightList(), 1)
+        activity.title().setText("커피")
+        tapPad(activity, R.id.insert_pad_1)
+        tapPad(activity, R.id.insert_pad_2)
+        tapPad(activity, R.id.insert_pad_100)
+        tapPad(activity, R.id.insert_pad_plus)
+        tapPad(activity, R.id.insert_pad_3)
+        tapPad(activity, R.id.insert_pad_100)
+
+        activity.submit().performClick()
+        drainUntil { fake.requested("POST", "api/entries/latest.json_array") || activity.snackbarText() != null }
+
+        val body = fake.body("POST", "api/entries/latest.json_array")
+        assertNotNull(activity.snackbarText(), body)
+        assertTrue(body, body!!.contains("\"money\":1500"))
+    }
+
+    /** An amount typed on the keyboard, not on the pad, is the amount booked. */
+    @Test
+    fun anAmountTypedOnTheKeyboard_isBooked() {
+        val activity = openForm()
+        tapAccount(activity.leftList(), 5)
+        tapAccount(activity.rightList(), 1)
+        activity.title().setText("커피")
+        tapPad(activity, R.id.insert_pad_7)
+        activity.amount().setText("2500")
+
+        activity.submit().performClick()
+        drainUntil { fake.requested("POST", "api/entries/latest.json_array") || activity.snackbarText() != null }
+
+        val body = fake.body("POST", "api/entries/latest.json_array")
+        assertNotNull(activity.snackbarText(), body)
+        assertTrue(body, body!!.contains("\"money\":2500"))
+    }
+
+    /** A keyboard amount is also what a pad operator continues from. */
+    @Test
+    fun aPadOperatorAfterAKeyboardAmount_continuesFromThatAmount() {
+        val activity = openForm()
+        activity.amount().setText("2500")
+
+        tapPad(activity, R.id.insert_pad_plus)
+        tapPad(activity, R.id.insert_pad_5)
+        tapPad(activity, R.id.insert_pad_100)
+        tapPad(activity, R.id.insert_pad_eq)
+
+        assertEquals("3,000", activity.amount().text.toString())
+    }
+
+    /** A refused Save used to leave "1.0E7" in the amount field for ten million. */
+    @Test
+    fun aRefusedSave_leavesALargeAmountReadable() {
+        val activity = openForm()
+        tapPad(activity, R.id.insert_pad_1)
+        repeat(3) { tapPad(activity, R.id.insert_pad_100) }
+        tapPad(activity, R.id.insert_pad_10)
+        assertEquals("10,000,000", activity.amount().text.toString())
+
+        activity.submit().performClick()
+        idleMain()
+
+        assertEquals(app.getString(R.string.insert_invalid_title), activity.snackbarText())
+        assertEquals("10,000,000", activity.amount().text.toString())
+        tapPad(activity, R.id.insert_pad_back)
+        assertEquals("1,000,000", activity.amount().text.toString())
+    }
+
     @Test
     fun calculatorPad_buildsAndEvaluatesAnAmount() {
         val activity = openForm()

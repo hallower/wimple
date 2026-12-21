@@ -1,68 +1,99 @@
 package kr.blogspot.charlie0301.wimple.impl.util;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 
+/**
+ * The keypad calculator of the amount field. Not an expression parser: every operator is
+ * carried out as soon as the next one (or "=") is pressed, and the running total is shown.
+ *
+ * The number being typed is kept as text, exactly as it was keyed in, and the total as a
+ * decimal number. Rebuilding the typed digits from a binary double is what used to turn
+ * ten million into "1" and 0.0005 into something else as soon as it was used again.
+ */
 public class Calculator {
 
     public interface CalculatorResultListener {
         void OnResultUpdate(double amount);
     }
 
-    //private static final String LOG_TAG = "Calculator";
-
     private enum OPERATOR {NONE, PLUS, MIN, MUL, DIV}
 
-    ;
+    /** A double holds 15 digits exactly; more would be shown wrong, so more are not taken. */
+    private static final int MAX_INTEGER_DIGITS = 15;
+    /** What the amount field shows and what is sent to the server. */
+    private static final int MAX_FRACTION_DIGITS = 4;
+    private static final int DIVISION_SCALE = 10;
 
     private OPERATOR op = OPERATOR.NONE;
-    private Double left = 0.0;
-    private Double right = 0.0;
+    private BigDecimal left = BigDecimal.ZERO;
+    /** The number being typed: digits, at most one point, a leading minus after "=". */
+    private final StringBuilder typed = new StringBuilder();
     private CalculatorResultListener listener;
-
-    private static final int NUMBER_SIZE = 20;
-    private int[] numbers = new int[NUMBER_SIZE];
-    private int pointPosition = -1;
-    private int insertingPosition = 0;
-
-    private boolean isPointInserting = false;
 
     public Calculator() {
         listener = null;
-        init();
     }
 
     private void init() {
         op = OPERATOR.NONE;
-        left = 0.0;
-        right = 0.0;
-
-        resetStackedValue();
+        left = BigDecimal.ZERO;
+        typed.setLength(0);
     }
 
-    private void resetStackedValue() {
-        for (int i = 0; i < numbers.length; i++) {
-            numbers[i] = 0;
-        }
+    private boolean isTyping() {
+        return typed.length() > 0;
+    }
 
-        pointPosition = -1;
-        insertingPosition = 0;
+    private BigDecimal typedValue() {
+        String text = typed.toString();
+        if (text.endsWith(".")) {
+            text = text.substring(0, text.length() - 1);
+        }
+        if (text.isEmpty() || text.equals("-")) {
+            return BigDecimal.ZERO;
+        }
+        return new BigDecimal(text);
+    }
+
+    private Double show(BigDecimal value) {
+        double shown = value.doubleValue();
+        if (listener != null) {
+            listener.OnResultUpdate(shown);
+        }
+        return shown;
+    }
+
+    private boolean hasRoomForADigit() {
+        int point = typed.indexOf(".");
+        if (point >= 0) {
+            return typed.length() - point - 1 < MAX_FRACTION_DIGITS;
+        }
+        int digits = typed.length() - (typed.length() > 0 && typed.charAt(0) == '-' ? 1 : 0);
+        return digits < MAX_INTEGER_DIGITS;
+    }
+
+    /** Appends [digit] [times] times, as far as there is room; a key too many is ignored. */
+    private Double append(int digit, int times) {
+        for (int i = 0; i < times && hasRoomForADigit(); i++) {
+            typed.append((char) ('0' + digit));
+        }
+        return show(typedValue());
     }
 
     public Double shift(int value) {
-
-        return doShift(value, 1);
+        if (value < 0 || value > 9) {
+            return show(typedValue());
+        }
+        return append(value, 1);
     }
 
     public Double zero(int len) {
-        Double ret;
-        if (op == OPERATOR.NONE &&
-                insertingPosition == 0) {
-            ret = left = 0.0;
-            resetStackedValue();
-        } else {
-            ret = doShift(0, len);
+        if (op == OPERATOR.NONE && !isTyping()) {
+            left = BigDecimal.ZERO;
+            return show(left);
         }
-        listener.OnResultUpdate(ret);
-        return ret;
+        return append(0, len);
     }
 
     public Double zero() {
@@ -73,208 +104,120 @@ public class Calculator {
         return zero(2);
     }
 
-    private Double getStackedValue() {
-        Double res = 0.0;
-        int minusMultiply = 1;
-        int startPos = 0;
-        int adjMul = 0;
-
-        if (numbers[0] == '-') {
-            minusMultiply = -1;
-            startPos = 1;
-            adjMul = -1;
-        }
-
-        if (pointPosition >= 0) {
-
-            for (int idx = startPos, mul = pointPosition + adjMul; idx <= pointPosition; idx++, mul--) {
-
-                if (mul <= 0) {
-                    res += numbers[idx];
-                } else {
-                    res += numbers[idx] * Math.pow(10, mul);
-                }
-            }
-
-            for (int idx = (pointPosition + 1), mul = 1; idx < insertingPosition; idx++, mul++) {
-                res += numbers[idx] * (1 / Math.pow(10, mul));
-            }
-
-        } else {
-
-            for (int idx = startPos, mul = insertingPosition - 1 + adjMul; idx < insertingPosition && idx < NUMBER_SIZE; idx++, mul--) {
-                if (mul == 0) {
-                    res += numbers[idx];
-                } else {
-                    res += numbers[idx] * Math.pow(10, mul);
-                }
-            }
-        }
-
-        return res * minusMultiply;
-    }
-
-    private void setStackedValue(Double number) {
-        String value = number.toString();
-        int length = value.length();
-
-        if ((number % 1) == 0) {
-            length = value.indexOf(".");
-        }
-        insertingPosition = length;
-
-        for (int idx = 0, wPos = 0; idx < length; idx++) {
-            if (idx < length) {
-                if (value.charAt(idx) == '.') {
-                    pointPosition = idx - 1;
-                    insertingPosition -= 1;
-                } else if (value.charAt(idx) == '-') {
-                    numbers[wPos++] = value.charAt(idx);
-                } else {
-                    numbers[wPos++] = value.charAt(idx) - '0';
-                }
-            }
-        }
-    }
-
-    private Double doShift(int value, int shift) {
-
-        if (insertingPosition >= NUMBER_SIZE) {
-            listener.OnResultUpdate(Double.NaN);
-            return Double.NaN;
-        }
-        numbers[insertingPosition] = value;
-        insertingPosition += shift;
-        Double ret = getStackedValue();
-        listener.OnResultUpdate(ret);
-        return ret;
-    }
-
-    private void resetPointInserting() {
-        isPointInserting = false;
-        pointPosition = -1;
-    }
-
+    /**
+     * Carries out the waiting operator on the number typed. Nothing typed means nothing to
+     * do: "1200 +" followed by another operator only changes the operator. A typed zero is
+     * a number like any other.
+     */
     private void calculate() {
-        right = getStackedValue();
-        resetStackedValue();
-
-        if (right == 0.0) {
+        if (!isTyping()) {
             return;
         }
+        BigDecimal right = typedValue();
+        typed.setLength(0);
 
         switch (op) {
             case NONE:
                 left = right;
                 break;
             case PLUS:
-                left += right;
+                left = left.add(right);
                 break;
             case MIN:
-                left -= right;
+                left = left.subtract(right);
                 break;
             case MUL:
-                left *= right;
+                left = left.multiply(right);
                 break;
             case DIV:
-                left /= right;
+                // Dividing by zero leaves the amount as it is.
+                if (right.signum() != 0) {
+                    left = left.divide(right, DIVISION_SCALE, RoundingMode.HALF_UP);
+                }
                 break;
         }
-        right = 0.0;
-        listener.OnResultUpdate(left);
+        show(left);
+    }
+
+    private Double operator(OPERATOR next) {
+        calculate();
+        this.op = next;
+        return left.doubleValue();
     }
 
     public Double plus() {
-        calculate();
-        resetPointInserting();
-        this.op = OPERATOR.PLUS;
-        return left;
+        return operator(OPERATOR.PLUS);
     }
 
     public Double minus() {
-        calculate();
-        resetPointInserting();
-        this.op = OPERATOR.MIN;
-        return left;
+        return operator(OPERATOR.MIN);
     }
 
     public Double multiply() {
-        calculate();
-        resetPointInserting();
-        this.op = OPERATOR.MUL;
-        return left;
+        return operator(OPERATOR.MUL);
     }
 
     public Double divide() {
-        calculate();
-        resetPointInserting();
-        this.op = OPERATOR.DIV;
-        return left;
+        return operator(OPERATOR.DIV);
     }
 
+    /**
+     * Finishes the calculation. The result then is the number being typed: more digits
+     * extend it and backspace shortens it, as before.
+     */
     public Double eq() {
         calculate();
-        resetPointInserting();
         this.op = OPERATOR.NONE;
-        setStackedValue(left);
-        return left;
+        left = left.setScale(MAX_FRACTION_DIGITS, RoundingMode.HALF_UP);
+        typed.setLength(0);
+        if (left.signum() != 0) {
+            typed.append(left.stripTrailingZeros().toPlainString());
+        }
+        return show(left);
     }
 
     public Double point() {
-        if (isPointInserting) {
-            return getStackedValue();
+        if (typed.indexOf(".") >= 0) {
+            return typedValue().doubleValue();
         }
-
-        resetPointInserting();
-        isPointInserting = true;
-
-        if ((insertingPosition - 1) < 0) {
-            pointPosition = 0;
-            insertingPosition += 1;
-        } else {
-            pointPosition = insertingPosition - 1;
+        if (!isTyping()) {
+            typed.append('0');
         }
-
-        Double ret = getStackedValue();
-        listener.OnResultUpdate(ret);
-        return ret;
+        typed.append('.');
+        return show(typedValue());
     }
 
     public Double clear() {
-        resetPointInserting();
         init();
-        Double ret = getStackedValue();
-        listener.OnResultUpdate(ret);
-        return ret;
+        return show(left);
     }
 
     public Double shiftBack() {
-        if (insertingPosition <= 0) {
-            return getStackedValue();
+        if (!isTyping()) {
+            return 0.0;
         }
-
-        insertingPosition -= 1;
-        numbers[insertingPosition] = 0;
-
-        if (pointPosition >= insertingPosition) {
-            pointPosition = -1;
-            resetPointInserting();
+        typed.setLength(typed.length() - 1);
+        if (typed.length() > 0 && typed.charAt(typed.length() - 1) == '.') {
+            typed.setLength(typed.length() - 1);
         }
-        Double ret = getStackedValue();
-        listener.OnResultUpdate(ret);
-        return ret;
+        if (typed.length() == 1 && typed.charAt(0) == '-') {
+            typed.setLength(0);
+        }
+        return show(typedValue());
     }
 
+    /** Starts over from [value]: the next digit begins a new number, an operator uses it. */
     public Double setValue(Double value) {
-        resetPointInserting();
         init();
-        left = value;
-        listener.OnResultUpdate(value);
-        return value;
+        if (value != null && !value.isNaN() && !value.isInfinite()) {
+            left = BigDecimal.valueOf(value);
+        }
+        return show(left);
     }
 
+    /** The listener is told at once what the display shows now. */
     public void setListener(CalculatorResultListener listener) {
         this.listener = listener;
-        listener.OnResultUpdate(left);
+        show(isTyping() ? typedValue() : left);
     }
 }
