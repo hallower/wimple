@@ -72,10 +72,12 @@ public class Section implements IDatabaseRecord {
     public Section(JSONObject section) {
         this(section.optString("section_id"), section.optString("title"), section.optString("memo"),
                 section.optString("currency"),
-                Double.valueOf(section.optString("total_assets")),
-                Double.valueOf(section.optString("total_liabilities")),
-                Integer.valueOf(section.optString("skin_id")),
-                Integer.valueOf(section.optString("decimal_places")),
+                // A missing or empty number is 0: this is read on a thread that only expects
+                // a malformed JSON, and anything else thrown there ends the app.
+                section.optDouble("total_assets", 0.0),
+                section.optDouble("total_liabilities", 0.0),
+                section.optInt("skin_id", 0),
+                section.optInt("decimal_places", 0),
                 section.optString("date_format"));
     }
 

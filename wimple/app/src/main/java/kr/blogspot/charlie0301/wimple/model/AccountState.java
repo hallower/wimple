@@ -55,7 +55,7 @@ public class AccountState implements IDatabaseRecord {
 
     public AccountState(JSONObject item, String category) {
         this(item.optString("account_id"), "name",
-                category, Double.valueOf(item.optString("money")));
+                category, item.optDouble("money", 0.0));
     }
 
     public String getAccountID() {

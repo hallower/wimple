@@ -53,9 +53,9 @@ public class Budget implements IDatabaseRecord {
 
     public Budget(JSONObject item) {
         this(item.optString("account_id"),
-                Double.valueOf(item.optString("budget")),
-                Double.valueOf(item.optString("money")),
-                Double.valueOf(item.optString("remains")),
+                item.optDouble("budget", 0.0),
+                item.optDouble("money", 0.0),
+                item.optDouble("remains", 0.0),
                 TYPE_ACCOUNT
         );
     }

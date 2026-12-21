@@ -68,7 +68,7 @@ public class Entry extends Item {
             this.rightAccount = entry.getString("r_account");
             this.rightAccountID = entry.getString("r_account_id");
             this.item = entry.getString("item");
-            this.amount = Double.valueOf(entry.getString("money"));
+            this.amount = entry.optDouble("money", 0.0);
             this.memo = entry.getString("memo");
             this.appID = entry.getString("app_id");
 

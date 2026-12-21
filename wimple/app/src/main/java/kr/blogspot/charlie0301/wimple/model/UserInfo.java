@@ -75,10 +75,10 @@ public class UserInfo implements IDatabaseRecord {
 
     public UserInfo(JSONObject json) {
         this(json.optString("user_id"), json.optString("username"),
-                Long.valueOf(json.optString("created_timestamp")),
+                json.optLong("created_timestamp", 0L),
                 json.optString("image_url"),
-                Integer.valueOf(json.optString("mileage")),
-                Integer.valueOf(json.optString("level")));
+                json.optInt("mileage", 0),
+                json.optInt("level", 0));
     }
 
     public String getID() {

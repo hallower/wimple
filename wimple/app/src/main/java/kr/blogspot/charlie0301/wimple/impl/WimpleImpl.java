@@ -82,7 +82,8 @@ public class WimpleImpl implements IWimpleImpl {
     // Data
     private final WimpleApiQuota apiQuota = new WimpleApiQuota();
     private final WimpleApiGate apiGate = new WimpleApiGate();
-    private String defaultSectionID;
+    // Empty, never null, until a section is known: it is passed on as it is.
+    private String defaultSectionID = "";
     private String defaultSectionName = "Default";
 
     private static IWimpleStatusListener statusListener = new IWimpleStatusListener() {
@@ -346,7 +347,7 @@ public class WimpleImpl implements IWimpleImpl {
     }
 
     public void setDefaultSectionID(String defaultSectionID) {
-        this.defaultSectionID = defaultSectionID;
+        this.defaultSectionID = defaultSectionID == null ? "" : defaultSectionID;
     }
 
     public String getDefaultSectionName() {
@@ -1986,7 +1987,8 @@ public class WimpleImpl implements IWimpleImpl {
                                     while (iterTotalKey.hasNext()) {
                                         String totalKey = iterTotalKey.next();
 
-                                        Long totalValue = Long.parseLong("" + rows.get(totalKey));
+                                        // A ledger with decimal places has totals like 1200.5.
+                                        double totalValue = rows.optDouble(totalKey, 0.0);
 
                                         if (0 == totalKey.compareTo("budget")) {
                                             budget = totalValue;
