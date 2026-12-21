@@ -307,6 +307,7 @@
 
     <!-- Local review queue activity (Phase 2) -->
     <string name="bank_noti_review_title">알림 검수</string>
+    <string name="bank_noti_review_queue_trimmed">확인하지 않은 알림이 너무 많아 가장 오래된 %1$d건을 정리했습니다.</string>
     <string name="bank_noti_review_empty">검수할 알림이 없습니다.</string>
     <string name="bank_noti_review_empty_no_apps">감지할 은행·카드 앱이 선택되지 않아 알림이 들어오지 않습니다.\n여기를 눌러 앱을 선택하세요.</string>
     <string name="bank_noti_review_dismiss">무시</string>

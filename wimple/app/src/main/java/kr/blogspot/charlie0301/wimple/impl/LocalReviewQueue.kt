@@ -22,6 +22,14 @@ object LocalReviewQueue {
     private const val LOG_TAG = "LocalReviewQueue"
     private const val PREFS_NAME = "wimple.localreview"
     private const val KEY_QUEUE_JSON = "queue_json"
+    private const val KEY_DROPPED_COUNT = "dropped_count"
+
+    /**
+     * The most rows kept waiting. The whole queue is one stored JSON text, read and rewritten
+     * on every change, so a queue nobody looks at must stop growing somewhere. Past this the
+     * oldest rows make room for new ones; [takeDroppedCount] lets the screen say so.
+     */
+    const val MAX_ITEMS = 300
 
     data class ReviewItem(
         val id: String,
@@ -58,28 +66,16 @@ object LocalReviewQueue {
         // Dedupe identical-to-last — same rationale as BankNotifications: Android can repost the
         // same notification on panel expand/collapse / OEM quirks, and we don't want the user
         // to see two identical review cards.
-        if (arr.length() > 0) {
-            val last = arr.optJSONObject(arr.length() - 1)
-            if (last != null
-                && last.optString("p") == pkg
-                && last.optString("title") == title
-                && last.optString("text") == text) {
-                Log.d(LOG_TAG, "[add] duplicate of last queued entry (pkg=$pkg), skipping")
-                return AddResult(arr.length(), added = false)
-            }
+        if (arr.length() > 0 && sameNotification(arr.optJSONObject(arr.length() - 1), pkg, title, text)) {
+            Log.d(LOG_TAG, "[add] duplicate of last queued entry (pkg=$pkg), skipping")
+            return AddResult(arr.length(), added = false)
         }
         // A repost keeps the original post time, so the same notification with the same time
         // anywhere in the queue is the same notification, even after others arrived in
         // between. A new transaction that happens to read the same is posted at another time.
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            if (o.optLong("t") == time
-                && o.optString("p") == pkg
-                && o.optString("title") == title
-                && o.optString("text") == text) {
-                Log.d(LOG_TAG, "[add] repost of a queued entry (pkg=$pkg), skipping")
-                return AddResult(arr.length(), added = false)
-            }
+        if (isRepost(arr, pkg, title, text, time)) {
+            Log.d(LOG_TAG, "[add] repost of a queued entry (pkg=$pkg), skipping")
+            return AddResult(arr.length(), added = false)
         }
 
         val obj = JSONObject().apply {
@@ -91,10 +87,59 @@ object LocalReviewQueue {
             put("text", text)
         }
         arr.put(obj)
-        prefs.edit().putString(KEY_QUEUE_JSON, arr.toString()).apply()
+        val kept = dropOldestBeyondLimit(arr)
+        val dropped = arr.length() - kept.length()
+        val edit = prefs.edit().putString(KEY_QUEUE_JSON, kept.toString())
+        if (dropped > 0) {
+            edit.putInt(KEY_DROPPED_COUNT, prefs.getInt(KEY_DROPPED_COUNT, 0) + dropped)
+            Log.w(LOG_TAG, "[add] queue full, dropped the oldest $dropped")
+        }
+        edit.apply()
 
-        Log.d(LOG_TAG, "[add] queued pkg=$pkg label='$appLabel' title='$title' (count=${arr.length()})")
-        return AddResult(arr.length(), added = true)
+        Log.d(LOG_TAG, "[add] queued pkg=$pkg label='$appLabel' title='$title' (count=${kept.length()})")
+        return AddResult(kept.length(), added = true)
+    }
+
+    private fun sameNotification(o: JSONObject?, pkg: String, title: String, text: String): Boolean =
+        o != null && o.optString("p") == pkg && o.optString("title") == title && o.optString("text") == text
+
+    private fun isRepost(arr: JSONArray, pkg: String, title: String, text: String, time: Long): Boolean {
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i)
+            if (o != null && o.optLong("t") == time && sameNotification(o, pkg, title, text)) return true
+        }
+        return false
+    }
+
+    /**
+     * [arr] cut down to [MAX_ITEMS] by leaving out the oldest rows. A row whose booking is on
+     * its way to the server is never left out: its answer still has to find it.
+     */
+    private fun dropOldestBeyondLimit(arr: JSONArray): JSONArray {
+        var excess = arr.length() - MAX_ITEMS
+        if (excess <= 0) return arr
+        val kept = JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (excess > 0 && !o.has("booking")) {
+                excess--
+                continue
+            }
+            kept.put(o)
+        }
+        return kept
+    }
+
+    /**
+     * How many rows were dropped for lack of room since this was last asked; asking resets
+     * it, so the screen tells the user once.
+     */
+    @Synchronized
+    fun takeDroppedCount(ctx: Context): Int {
+        val prefs = prefs(ctx)
+        val dropped = prefs.getInt(KEY_DROPPED_COUNT, 0)
+        if (dropped > 0) prefs.edit().remove(KEY_DROPPED_COUNT).apply()
+        return dropped
     }
 
     fun getAll(ctx: Context): List<ReviewItem> = arrayToList(loadArray(prefs(ctx)))
@@ -209,7 +254,7 @@ object LocalReviewQueue {
 
     @Synchronized
     fun clear(ctx: Context) {
-        prefs(ctx).edit().putString(KEY_QUEUE_JSON, "[]").apply()
+        prefs(ctx).edit().putString(KEY_QUEUE_JSON, "[]").remove(KEY_DROPPED_COUNT).apply()
     }
 
     // -------------------- Internals --------------------

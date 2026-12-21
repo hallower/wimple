@@ -148,6 +148,12 @@ class BankNotificationReviewActivity : AppCompatActivity() {
         confirmController.attach()
         refreshDualUseBanner()
         refresh()
+        // The queue made room by dropping its oldest rows while nobody was looking: say so
+        // once, so a missing old notification is not a mystery.
+        val dropped = LocalReviewQueue.takeDroppedCount(this)
+        if (dropped > 0) {
+            Toast.makeText(this, getString(R.string.bank_noti_review_queue_trimmed, dropped), Toast.LENGTH_LONG).show()
+        }
         // A phone that can run the model but has not fetched it yet: ask for the download
         // now. Rows are classified from confirmed entries until it is there.
         GenAiAvailability.ensureModel(applicationContext)

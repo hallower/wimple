@@ -300,6 +300,7 @@
 
     <!-- Local review queue activity (Phase 2) -->
     <string name="bank_noti_review_title">Notification review</string>
+    <string name="bank_noti_review_queue_trimmed">Too many unreviewed notifications: the oldest %1$d were removed.</string>
     <string name="bank_noti_review_empty">No notifications to review.</string>
     <string name="bank_noti_review_empty_no_apps">No bank/card apps are selected, so no notifications arrive.\nTap here to pick apps.</string>
     <string name="bank_noti_review_dismiss">Dismiss</string>

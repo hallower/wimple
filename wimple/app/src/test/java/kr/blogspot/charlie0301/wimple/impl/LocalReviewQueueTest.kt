@@ -22,6 +22,68 @@ class LocalReviewQueueTest {
         LocalReviewQueue.clear(context)
     }
 
+    // -------------------- size limit --------------------
+
+    private fun fill(count: Int, firstTime: Long = 1_000L) {
+        repeat(count) { LocalReviewQueue.add(context, "com.bank", "Bank", "title", "${it + 1}원 출금", firstTime + it) }
+    }
+
+    @Test
+    fun aFullQueue_keepsEveryRow_untilTheLimit() {
+        fill(LocalReviewQueue.MAX_ITEMS)
+
+        assertEquals(LocalReviewQueue.MAX_ITEMS, LocalReviewQueue.count(context))
+        assertEquals("1원 출금", LocalReviewQueue.getAll(context).first().text)
+        assertEquals(0, LocalReviewQueue.takeDroppedCount(context))
+    }
+
+    @Test
+    fun addingPastTheLimit_dropsTheOldest_andKeepsTheNewest() {
+        fill(LocalReviewQueue.MAX_ITEMS)
+
+        val result = LocalReviewQueue.add(context, "com.bank", "Bank", "title", "새 알림", 9_000_000L)
+        LocalReviewQueue.add(context, "com.bank", "Bank", "title", "더 새 알림", 9_000_001L)
+
+        assertTrue(result.added)
+        assertEquals(LocalReviewQueue.MAX_ITEMS, result.count)
+        val rows = LocalReviewQueue.getAll(context)
+        assertEquals(LocalReviewQueue.MAX_ITEMS, rows.size)
+        assertEquals("the two oldest made room", "3원 출금", rows.first().text)
+        assertEquals("더 새 알림", rows.last().text)
+        assertEquals("새 알림", rows[rows.size - 2].text)
+    }
+
+    @Test
+    fun droppedRows_areCounted_andReportedOnce() {
+        fill(LocalReviewQueue.MAX_ITEMS + 3)
+
+        assertEquals(3, LocalReviewQueue.takeDroppedCount(context))
+        assertEquals("asking resets it", 0, LocalReviewQueue.takeDroppedCount(context))
+    }
+
+    @Test
+    fun aRowBeingBooked_isNeverDroppedForRoom() {
+        fill(LocalReviewQueue.MAX_ITEMS)
+        val oldest = LocalReviewQueue.getAll(context).first()
+        LocalReviewQueue.setBooking(context, oldest.id, 5_000L)
+
+        LocalReviewQueue.add(context, "com.bank", "Bank", "title", "새 알림", 9_000_000L)
+
+        val rows = LocalReviewQueue.getAll(context)
+        assertEquals(LocalReviewQueue.MAX_ITEMS, rows.size)
+        assertEquals("its answer still has to find it", oldest.id, rows.first().id)
+        assertEquals("the next oldest went instead", "3원 출금", rows[1].text)
+    }
+
+    @Test
+    fun clearingTheQueue_alsoForgetsTheDroppedCount() {
+        fill(LocalReviewQueue.MAX_ITEMS + 1)
+
+        LocalReviewQueue.clear(context)
+
+        assertEquals(0, LocalReviewQueue.takeDroppedCount(context))
+    }
+
     @Test
     fun find_returnsTheStoredRow_andNullOnceItIsGone() {
         val added = LocalReviewQueue.add(context, "com.bank", "Bank", "title", "12,000원 출금", 1000L)

@@ -614,6 +614,29 @@ class BankNotificationReviewScreenTest {
         drainUntil { activity.findViewById<View>(R.id.classification_notice).visibility == View.GONE }
     }
 
+    /** Hundreds of notifications nobody looked at: the queue made room, and the screen says so once. */
+    @Test
+    fun rowsDroppedForRoom_areMentionedOnce_whenTheScreenOpens() {
+        initSession()
+        repeat(LocalReviewQueue.MAX_ITEMS + 2) {
+            LocalReviewQueue.add(app, cardPkg, "하나카드", "", "홍보 ${it}번", t0 + it)
+        }
+
+        val controller = Robolectric.buildActivity(BankNotificationReviewActivity::class.java).setup()
+        idleMain()
+
+        assertEquals(
+            app.getString(R.string.bank_noti_review_queue_trimmed, 2),
+            ShadowToast.getTextOfLatestToast()
+        )
+        assertEquals(LocalReviewQueue.MAX_ITEMS, controller.get().list().adapter.count)
+
+        ShadowToast.reset()
+        controller.pause().resume()
+        idleMain()
+        assertNull("said once, not on every return", ShadowToast.getLatestToast())
+    }
+
     @Test
     fun afterWeeksOfFailures_theScreenAsksToSendTheLog_once() {
         initSession()
