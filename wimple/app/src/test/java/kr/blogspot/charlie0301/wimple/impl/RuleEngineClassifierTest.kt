@@ -197,8 +197,8 @@ class RuleEngineClassifierTest {
 
     @Test
     fun extractionFailure_reason() {
-        // Passes the prefilter ("송금" is a transaction keyword) but states no direction.
-        val r = classify(mgN("송금 12,000원 1234-56-78****-9 12/21 10:00 홍길동"))
+        // Passes the prefilter ("환전" is a transaction keyword) but states no direction.
+        val r = classify(mgN("환전 12,000원 1234-56-78****-9 12/21 10:00 홍길동"))
         assertEquals(State.UNPARSED, r.state)
         assertEquals(BankNotificationClassifier.REASON_EXTRACT_FAILED, r.reason)
     }

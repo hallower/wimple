@@ -15,29 +15,45 @@ import kr.blogspot.charlie0301.wimple.model.Account
  *
  * Bump [VERSION] when [BankNotificationClassifier.isUnlearnableMerchant] gains rules that
  * should also be applied to stored data.
+ *
+ * v2 (issue #26 stage 4): on a device classifying with the rule engine, also drop mappings
+ * keyed on the user's own name ([OwnerNames]). AI devices keep them, so AI results don't
+ * change.
  */
 object LearningDataCleanup {
 
     private const val LOG_TAG = "LearningDataCleanup"
     private const val KEY_DONE_VERSION = "pref_learningDataCleanupVersion"
-    private const val VERSION = 1
+    internal const val VERSION = 2
 
     data class Removed(val mappings: Int, val examples: Int)
 
     /** Runs the cleanup once per [VERSION]. Does disk I/O — call off the main thread. */
-    fun runIfNeeded(ctx: Context, accounts: Collection<Account>): Removed? {
+    fun runIfNeeded(
+        ctx: Context,
+        accounts: Collection<Account>,
+        engine: ClassifierEngine = ClassifierEngineSelector.current(ctx)
+    ): Removed? {
         val prefs = PreferenceManager.getDefaultSharedPreferences(ctx)
         if (prefs.getInt(KEY_DONE_VERSION, 0) >= VERSION) return null
-        val removed = run(ctx, accounts)
+        val removed = run(ctx, accounts, engine)
         prefs.edit().putInt(KEY_DONE_VERSION, VERSION).apply()
         Log.i(LOG_TAG, "removed ${removed.mappings} mappings, ${removed.examples} examples")
         return removed
     }
 
-    fun run(ctx: Context, accounts: Collection<Account>): Removed {
+    fun run(
+        ctx: Context,
+        accounts: Collection<Account>,
+        engine: ClassifierEngine = ClassifierEngine.AI
+    ): Removed {
+        val owners = if (engine == ClassifierEngine.RULE) OwnerNames.names(ctx) else emptySet()
         val mappingDb = MerchantMappingDBHandler(ctx)
         val mappings = mappingDb.findAll()
-            .filter { BankNotificationClassifier.isUnlearnableMerchant(it.merchantNorm, null, accounts) }
+            .filter {
+                BankNotificationClassifier.isUnlearnableMerchant(it.merchantNorm, null, accounts) ||
+                    OwnerNames.matches(owners, it.merchantNorm)
+            }
             .count { mappingDb.delete(it.merchantNorm, it.kind) }
 
         val exampleDb = ExtractionExampleDBHandler(ctx)

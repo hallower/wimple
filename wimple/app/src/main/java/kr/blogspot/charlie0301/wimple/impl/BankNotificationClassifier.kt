@@ -1375,7 +1375,7 @@ object BankNotificationClassifier {
         // Step 2: mapping lookup.
         // RULE: exact → kind fallback → mapping key printed in the body (see ruleMappingLookup).
         val ruleHit = if (engine == ClassifierEngine.RULE) {
-            ruleMappingLookup(mappingHandler, item, extracted, accounts)
+            ruleMappingLookup(mappingHandler, item, extracted, accounts, OwnerNames.names(ctx))
         } else null
         val mapping = if (engine == ClassifierEngine.RULE) ruleHit?.mapping else extracted.merchant
             ?.takeUnless { isUnlearnableMerchant(it, item.appLabel, accounts) }
@@ -1657,6 +1657,37 @@ object BankNotificationClassifier {
     /** RULE: confirmations of the same account pair needed before a mapping hit is READY. */
     internal const val RULE_READY_MIN_CONFIRMS = 2
     private const val RULE_BODY_KEY_MIN_LEN = 3
+    /** RULE: a key confirmed with this many distinct account pairs is not used. */
+    internal const val RULE_SPREAD_PAIRS = 3
+
+    /**
+     * Whether a confirmation of [merchant] may be learned. The AI engine keeps the existing
+     * rule; the rule engine also refuses the user's own name (stage 4, see [OwnerNames]).
+     */
+    fun isLearnable(
+        ctx: Context,
+        merchant: String?,
+        appLabel: String?,
+        accounts: Collection<Account>,
+        engine: ClassifierEngine
+    ): Boolean {
+        if (isUnlearnableMerchant(merchant, appLabel, accounts)) return false
+        if (engine != ClassifierEngine.RULE) return true
+        return !OwnerNames.isOwner(ctx, merchant) && !isRuleNoise(merchant!!, accounts)
+    }
+
+    /**
+     * RULE only: a layout word ([RuleBasedExtractor.isStopWord]) or a piece of one of the
+     * user's own account titles ("새마을" of 새마을금고1234, "isa" of 증권ISA078) — what the
+     * rule extractor's counterparty fallback finds when the body names no merchant.
+     */
+    internal fun isRuleNoise(merchant: String, accounts: Collection<Account>): Boolean {
+        if (RuleBasedExtractor.isStopWord(merchant)) return true
+        val k = merchantKey(merchant)
+        return k.length >= 2 && accounts.any {
+            (it.what == "assets" || it.what == "liabilities") && merchantKey(it.title).contains(k)
+        }
+    }
 
     private fun ruleExtract(
         item: LocalReviewQueue.ReviewItem,
@@ -1688,13 +1719,21 @@ object BankNotificationClassifier {
         handler: MerchantMappingDBHandler,
         item: LocalReviewQueue.ReviewItem,
         extracted: ExtractedFields,
-        accounts: Collection<Account>
+        accounts: Collection<Account>,
+        owners: Set<String> = emptySet()
     ): RuleMappingHit? {
-        val merchant = extracted.merchant?.takeUnless { isUnlearnableMerchant(it, item.appLabel, accounts) }
+        // Stage 4: the user's own name and a key booked with RULE_SPREAD_PAIRS+ account pairs
+        // name a person the user moves money with in many ways, not a merchant — no hit.
+        fun usable(m: MerchantMappingDBHandler.Mapping) =
+            handler.distinctPairCount(m.merchantNorm) < RULE_SPREAD_PAIRS
+        val merchant = extracted.merchant
+            ?.takeUnless { isUnlearnableMerchant(it, item.appLabel, accounts) }
+            ?.takeUnless { OwnerNames.matches(owners, it) || isRuleNoise(it, accounts) }
         if (merchant != null) {
-            handler.find(merchant, extracted.kind)?.let { return RuleMappingHit(it, "exact") }
+            handler.find(merchant, extracted.kind)?.takeIf(::usable)?.let { return RuleMappingHit(it, "exact") }
             if (extracted.kind == "expense" || extracted.kind == "income") {
-                handler.find(merchant, "transfer")?.let { return RuleMappingHit(it, "kind_fallback") }
+                handler.find(merchant, "transfer")?.takeIf(::usable)
+                    ?.let { return RuleMappingHit(it, "kind_fallback") }
             }
         }
         val body = MerchantMappingDBHandler.normalize("${item.title} ${item.text}")
@@ -1702,7 +1741,9 @@ object BankNotificationClassifier {
             .filter { it.kind == extracted.kind || it.kind == "transfer" }
             .filter { it.merchantNorm.length >= RULE_BODY_KEY_MIN_LEN }
             .filterNot { isUnlearnableMerchant(it.merchantNorm, item.appLabel, accounts) }
+            .filterNot { OwnerNames.matches(owners, it.merchantNorm) || isRuleNoise(it.merchantNorm, accounts) }
             .filter { containsWord(body, it.merchantNorm) }
+            .filter(::usable)
             .sortedWith(
                 compareByDescending<MerchantMappingDBHandler.Mapping> { it.kind == extracted.kind }
                     .thenByDescending { it.merchantNorm.length }

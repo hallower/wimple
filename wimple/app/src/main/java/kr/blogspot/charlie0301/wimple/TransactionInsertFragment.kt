@@ -23,6 +23,7 @@ import android.widget.ArrayAdapter
 import android.widget.TextView
 import kr.blogspot.charlie0301.wimple.databinding.FragmentTransactionInsertTabBinding
 import kr.blogspot.charlie0301.wimple.impl.BankNotificationClassifier
+import kr.blogspot.charlie0301.wimple.impl.ClassifierEngineSelector
 import kr.blogspot.charlie0301.wimple.impl.LocalReviewQueue
 import kr.blogspot.charlie0301.wimple.impl.ShadowMode
 import kr.blogspot.charlie0301.wimple.impl.WimpleImpl
@@ -346,7 +347,8 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
             // Bank/account names ("MG새마을금고", "입출금통장", "계좌이체") must not key a mapping or
             // a shot: every later notification from that bank would inherit this row's accounts.
             val accounts = WimpleImpl.getInstance()?.cachedAccounts.orEmpty()
-            if (!BankNotificationClassifier.isUnlearnableMerchant(activeReviewMerchant, null, accounts)
+            if (BankNotificationClassifier.isLearnable(ctx, activeReviewMerchant, null, accounts,
+                    ClassifierEngineSelector.current(ctx))
                 && !kind.isNullOrBlank()
                 && ::leftAccountListAdapter.isInitialized
                 && ::rightAccountListAdapter.isInitialized) {

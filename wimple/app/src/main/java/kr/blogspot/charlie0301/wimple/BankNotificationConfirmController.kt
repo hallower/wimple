@@ -5,6 +5,8 @@ import android.os.Looper
 import android.util.Log
 import android.widget.Toast
 import kr.blogspot.charlie0301.wimple.impl.BankNotificationClassifier
+import kr.blogspot.charlie0301.wimple.impl.ClassifierEngine
+import kr.blogspot.charlie0301.wimple.impl.OwnerNames
 import kr.blogspot.charlie0301.wimple.impl.IWimpleResponseListener
 import kr.blogspot.charlie0301.wimple.impl.LocalReviewQueue
 import kr.blogspot.charlie0301.wimple.impl.ShadowMode
@@ -210,8 +212,11 @@ class BankNotificationConfirmController(
             val kind = ctx.result.kind.orEmpty()
             // Cancellations carry reversed accounts, and bank/account names ("MG새마을금고",
             // "계좌이체") aren't merchants — learning either poisons every later notification.
-            val learnable = !ctx.result.refund && !BankNotificationClassifier.isUnlearnableMerchant(
-                merchant, ctx.item.appLabel, WimpleImpl.getInstance()?.cachedAccounts.orEmpty()
+            // The rule engine also refuses the user's own name (issue #26 stage 4).
+            val engine = ClassifierEngine.fromWire(ctx.result.engine) ?: ClassifierEngine.AI
+            val learnable = !ctx.result.refund && BankNotificationClassifier.isLearnable(
+                activity, merchant, ctx.item.appLabel,
+                WimpleImpl.getInstance()?.cachedAccounts.orEmpty(), engine
             )
             if (learnable && merchant.isNotBlank() && kind.isNotBlank()) {
                 MerchantMappingDBHandler(activity).upsert(
@@ -231,6 +236,10 @@ class BankNotificationConfirmController(
                 }
             }
             // Issue #26 shadow mode (debug, dev toggle): score the rule engine against this booking.
+            // A merged own-account transfer names the user on both legs: remember the name.
+            if (ctx.partnerItem != null) {
+                OwnerNames.learnFromMergedTransfer(activity, listOf(ctx.item, ctx.partnerItem))
+            }
             if (ctx.partnerItem != null) {
                 ShadowMode.onMerged(activity, listOf(ctx.item.id, ctx.partnerItem.id),
                     ctx.result.amount ?: 0.0, ctx.lAcc, ctx.rAcc)

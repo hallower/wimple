@@ -180,7 +180,7 @@ object ShadowMode {
         val kind = rule.kind?.takeIf { it.isNotBlank() } ?: return
         if (rule.refund) return
         val accounts = BankNotificationClassifier.currentAccounts()
-        if (BankNotificationClassifier.isUnlearnableMerchant(key, appLabel, accounts)) return
+        if (!BankNotificationClassifier.isLearnable(ctx, key, appLabel, accounts, ClassifierEngine.RULE)) return
         mappings(ctx).upsert(key, kind, left.what, left.id, right.what, right.id)
     }
 

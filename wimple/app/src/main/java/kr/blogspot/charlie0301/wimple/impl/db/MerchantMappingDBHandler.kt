@@ -98,10 +98,29 @@ class MerchantMappingDBHandler(context: Context, dbName: String = DB_NAME) {
                     put(COL_HIT_COUNT, 1)
                 })
             }
+            // Issue #26 stage 4: every account pair this merchant was ever booked with, so the
+            // rule engine can tell a real merchant from a counterparty spread over many pairs.
+            db.insertWithOnConflict(PAIR_TABLE_NAME, null, ContentValues().apply {
+                put(COL_MERCHANT_NORM, key)
+                put(COL_L_ID, lAccountId)
+                put(COL_R_ID, rAccountId)
+            }, SQLiteDatabase.CONFLICT_IGNORE)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
+    }
+
+    /**
+     * Distinct account pairs [merchantNorm] was confirmed with (any kind), counted since this
+     * table was added. Used by the rule engine only.
+     */
+    fun distinctPairCount(merchantNorm: String): Int {
+        val key = normalize(merchantNorm)
+        if (key.isBlank()) return 0
+        helper.readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM $PAIR_TABLE_NAME WHERE $COL_MERCHANT_NORM = ?", arrayOf(key)
+        ).use { c -> return if (c.moveToFirst()) c.getInt(0) else 0 }
     }
 
     fun find(merchantNorm: String, kind: String): Mapping? {
@@ -172,6 +191,7 @@ class MerchantMappingDBHandler(context: Context, dbName: String = DB_NAME) {
     @Synchronized
     fun clear() {
         helper.writableDatabase.delete(TABLE_NAME, null, null)
+        helper.writableDatabase.delete(PAIR_TABLE_NAME, null, null)
     }
 
     private fun cursorToMapping(c: android.database.Cursor) = Mapping(
@@ -188,16 +208,22 @@ class MerchantMappingDBHandler(context: Context, dbName: String = DB_NAME) {
     private class Helper(ctx: Context, name: String) : SQLiteOpenHelper(ctx, name, null, DB_VERSION) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(CREATE_TABLE)
+            db.execSQL(CREATE_PAIR_TABLE)
         }
 
         // The shadow DB file is shared with ShadowEvalDBHandler: whichever helper opens it
         // first runs onCreate, so each one also creates its own table on open.
         override fun onOpen(db: SQLiteDatabase) {
-            if (!db.isReadOnly) db.execSQL(CREATE_TABLE)
+            if (!db.isReadOnly) {
+                db.execSQL(CREATE_TABLE)
+                // Added without a version bump: onUpgrade would drop the learned mappings.
+                db.execSQL(CREATE_PAIR_TABLE)
+            }
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             db.execSQL("DROP TABLE IF EXISTS $TABLE_NAME")
+            db.execSQL("DROP TABLE IF EXISTS $PAIR_TABLE_NAME")
             onCreate(db)
         }
     }
@@ -207,6 +233,7 @@ class MerchantMappingDBHandler(context: Context, dbName: String = DB_NAME) {
         private const val DB_VERSION = 1
 
         const val TABLE_NAME = "merchant_mapping"
+        const val PAIR_TABLE_NAME = "merchant_pair_history"
 
         const val COL_MERCHANT_NORM = "merchant_norm"
         const val COL_KIND = "kind"
@@ -228,6 +255,15 @@ class MerchantMappingDBHandler(context: Context, dbName: String = DB_NAME) {
                 $COL_LAST_USED INTEGER NOT NULL DEFAULT 0,
                 $COL_HIT_COUNT INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY ($COL_MERCHANT_NORM, $COL_KIND)
+            )
+        """
+
+        private const val CREATE_PAIR_TABLE = """
+            CREATE TABLE IF NOT EXISTS $PAIR_TABLE_NAME (
+                $COL_MERCHANT_NORM TEXT NOT NULL,
+                $COL_L_ID TEXT NOT NULL,
+                $COL_R_ID TEXT NOT NULL,
+                PRIMARY KEY ($COL_MERCHANT_NORM, $COL_L_ID, $COL_R_ID)
             )
         """
 

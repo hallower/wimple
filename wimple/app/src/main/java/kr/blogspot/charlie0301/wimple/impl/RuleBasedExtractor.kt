@@ -55,6 +55,33 @@ internal object RuleBasedExtractor {
 
     private val ACCOUNT_SUFFIX_REGEX = Regex("""\s*\S*통장\(\d+\)""")
     private val LETTER_REGEX = Regex("[A-Za-z가-힣]")
+    // Stage 4 (offline replay): label words of the notification layout that the counterparty
+    // fallback picked up as a "merchant". "누적이용금액" is in every 하나카드 body, so a mapping
+    // learned on it matched every later card notification by body_contains.
+    private val STOP_WORDS = setOf(
+        "누적이용금액", "이용금액", "누적", "안내", "알림", "잔액", "승인", "결제", "취소", "입금",
+        "출금", "이체", "일시불", "신용", "체크", "체크카드", "해외", "해외결제", "할부", "거래"
+    )
+    private val STOP_PARTS = listOf("매출취소", "이용금액", "결제금액", "승인금액")
+
+    /** Layout words that are never a merchant (rule engine). */
+    fun isStopWord(raw: String): Boolean {
+        val k = Normalizer.normalize(raw, Normalizer.Form.NFKC).replace(Regex("\\s+"), "").lowercase()
+        return k in STOP_WORDS || STOP_PARTS.any { k.contains(it) }
+    }
+
+    // Stage 4: notifications that state the movement as a verb instead of 입금/출금
+    // ("홍길동님께 12,000원 송금했어요", "12,000원 받았어요", "페이머니 50,000원 충전").
+    private val RECEIVE_VERB_REGEX = Regex("받았|받기 완료|받으셨")
+    private val SEND_VERB_REGEX = Regex("송금|보냈|보내기 완료|충전")
+
+    /** Kind from a movement verb: received → income; sent / topped up → expense. */
+    internal fun verbKind(s: String): String? = when {
+        RECEIVE_VERB_REGEX.containsMatchIn(s) -> "income"
+        SEND_VERB_REGEX.containsMatchIn(s) -> "expense"
+        else -> null
+    }
+
     private val INVISIBLE_REGEX = Regex("[\\u200B-\\u200F\\u2068\\u2069\\uFEFF]")
 
     fun extract(title: String, text: String): Extraction? {
@@ -62,7 +89,9 @@ internal object RuleBasedExtractor {
         val b = clean(text)
         val amount = BankNotificationClassifier.extractAmountFromText("$t\n$b") ?: return null
         val kind = BankNotificationClassifier.kindFromDirection(t, b)
-            ?: if (BankNotificationClassifier.isCardTransaction(t, b)) "expense" else return null
+            ?: (if (BankNotificationClassifier.isCardTransaction(t, b)) "expense" else null)
+            ?: verbKind("$t\n$b")
+            ?: return null
         val (merchant, rule) = merchant(b)
         return Extraction(BankNotificationClassifier.ExtractedFields(kind, merchant, amount), rule)
     }
@@ -74,10 +103,10 @@ internal object RuleBasedExtractor {
             val raw = rule.regex.find(b)?.groupValues?.get(1) ?: continue
             val v = raw.replace(ACCOUNT_SUFFIX_REGEX, "").trim()
             if (v.isNotEmpty() && LETTER_REGEX.containsMatchIn(v) &&
-                !BankNotificationClassifier.isUnlearnableMerchant(v)
+                !BankNotificationClassifier.isUnlearnableMerchant(v) && !isStopWord(v)
             ) return v to rule.name
         }
-        val counterparty = BankNotificationClassifier.counterpartyFromBody(b)
+        val counterparty = BankNotificationClassifier.counterpartyFromBody(b)?.takeUnless { isStopWord(it) }
         return counterparty to (if (counterparty != null) "counterparty" else "none")
     }
 
