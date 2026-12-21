@@ -2,6 +2,8 @@ package kr.blogspot.charlie0301.wimple
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.widget.Toast
 import kr.blogspot.charlie0301.wimple.impl.AiClassificationLog
 import kr.blogspot.charlie0301.wimple.impl.AiLogConsentManager
@@ -50,10 +52,15 @@ object ClassificationLogSender {
 
     private fun send(activity: Activity) {
         val intent = AiLogConsentManager.buildEmailIntent(activity)
-        if (intent.resolveActivity(activity.packageManager) != null) {
+        // No resolveActivity() gate: under package visibility it answered null for every mail
+        // app and the log could never be sent. The chooser resolves on its own; a device with
+        // no mail app at all throws, which is the only "no email app" case.
+        try {
+            activity.startActivity(
+                Intent.createChooser(intent, activity.getString(R.string.dev_ai_log_export_chooser))
+            )
             AiLogConsentManager.recordSent(activity)
-            activity.startActivity(intent)
-        } else {
+        } catch (_: ActivityNotFoundException) {
             Toast.makeText(activity, R.string.ai_log_consent_no_email_app, Toast.LENGTH_LONG).show()
         }
     }
