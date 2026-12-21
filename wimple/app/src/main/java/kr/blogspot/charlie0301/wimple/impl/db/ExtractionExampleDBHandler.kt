@@ -146,7 +146,8 @@ class ExtractionExampleDBHandler @JvmOverloads constructor(
         val norm = normalizeBody(example.notificationText)
         if (norm.isBlank() || example.kind.isBlank() || example.merchant.isBlank() || example.amount <= 0L) return
         val existing = findByNormAndKind(norm, example.kind)
-        if (existing != null && existing.hitCount >= example.hitCount) return
+        // The more recently confirmed row wins (same rule as the mapping restore).
+        if (existing != null && existing.lastUsed >= example.lastUsed) return
         val db = helper.writableDatabase
         db.insertWithOnConflict(
             TABLE_NAME, null,

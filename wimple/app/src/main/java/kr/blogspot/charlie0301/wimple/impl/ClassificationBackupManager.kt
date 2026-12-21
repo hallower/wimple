@@ -121,6 +121,18 @@ object ClassificationBackupManager {
                     })
                 }
             })
+            // Issue #26 stage 4: the pair history behind the rule engine's spread check, so
+            // a restored device filters the same keys as the one the backup came from.
+            put("merchantPairs", JSONArray().apply {
+                MerchantMappingDBHandler(ctx).pairHistory().forEach { p ->
+                    put(JSONObject().apply {
+                        put("merchantNorm", p.merchantNorm)
+                        put("lAccountId", p.lAccountId)
+                        put("rAccountId", p.rAccountId)
+                        put("lastUsed", p.lastUsed)
+                    })
+                }
+            })
             put("extractionExamples", JSONArray().apply {
                 examples.forEach { e ->
                     put(JSONObject().apply {
@@ -249,6 +261,22 @@ object ClassificationBackupManager {
                             )
                         )
                     }.onSuccess { mappingsRestored++ }
+                }
+            }
+
+            root.optJSONArray("merchantPairs")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    runCatching {
+                        val o = arr.getJSONObject(i)
+                        mappingHandler.restorePair(
+                            MerchantMappingDBHandler.PairRow(
+                                merchantNorm = o.getString("merchantNorm"),
+                                lAccountId = o.getString("lAccountId"),
+                                rAccountId = o.getString("rAccountId"),
+                                lastUsed = o.optLong("lastUsed", 0L)
+                            )
+                        )
+                    }
                 }
             }
 

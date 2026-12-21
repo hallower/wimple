@@ -218,8 +218,8 @@ class MerchantMappingDBHandlerTest {
     }
 
     @Test
-    fun restore_doesNotOverwriteWhenLocalHitCountIsHigherOrEqual() {
-        // Locally learned more (hit_count 5) since the backup (hit_count 2) was taken.
+    fun restore_doesNotOverwriteWhenLocalIsNewer() {
+        // Locally confirmed later (last_used 9000) than the backup row (last_used 1000).
         handler.upsert("GS25 강남점", "expense", "expenses", "x999", "assets", "x888", now = 9000L)
         repeat(4) { handler.upsert("GS25 강남점", "expense", "expenses", "x999", "assets", "x888", now = 9000L) }
         assertEquals(5, handler.find("GS25 강남점", "expense")!!.hitCount)
@@ -239,7 +239,74 @@ class MerchantMappingDBHandlerTest {
     }
 
     @Test
-    fun restore_overwritesWhenBackupHitCountIsHigher() {
+    fun restore_keepsRecentCorrection_overOlderBackupWithHigherHitCount() {
+        // The user corrected the accounts (hit_count restarts at 1) after the backup, which
+        // still holds the old pair confirmed 7 times. The correction must survive.
+        handler.upsert("GS25 강남점", "expense", "expenses", "x999", "assets", "x888", now = 9000L)
+        handler.restore(
+            MerchantMappingDBHandler.Mapping(
+                merchantNorm = "gs25 강남점", kind = "expense",
+                lAccountType = "expenses", lAccountId = "x101",
+                rAccountType = "assets", rAccountId = "x201",
+                lastUsed = 5000L, hitCount = 7
+            )
+        )
+        val found = handler.find("GS25 강남점", "expense")!!
+        assertEquals("x999", found.lAccountId)
+        assertEquals(1, found.hitCount)
+    }
+
+    // -------------------- pair history (issue #26 stage 4) --------------------
+
+    @Test
+    fun pairHistory_countsOnlyRecentPairs_andGoesWithTheLastMapping() {
+        val day = 24L * 3600 * 1000
+        val now = 400L * day
+        handler.upsert("김철수", "expense", "expenses", "x1", "assets", "x9", now = now - 300 * day)
+        handler.upsert("김철수", "expense", "expenses", "x2", "assets", "x9", now = now - 10 * day)
+        handler.upsert("김철수", "transfer", "assets", "x3", "assets", "x9", now = now - 5 * day)
+        assertEquals("the pair from 300 days ago is outside the window", 2, handler.distinctPairCount("김철수", now))
+        assertEquals(3, handler.pairHistory().size)
+
+        handler.delete("김철수", "expense")
+        assertEquals("a transfer mapping remains, so the history stays", 3, handler.pairHistory().size)
+        handler.delete("김철수", "transfer")
+        assertEquals("last mapping gone → history gone", 0, handler.pairHistory().size)
+    }
+
+    @Test
+    fun openingAnOldPairTable_addsTheLastUsedColumn() {
+        // A device that ran stage 4 before this change has the pair table without last_used.
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        val name = "old_pairs.db"
+        ctx.deleteDatabase(name)
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(ctx.getDatabasePath(name), null).use { db ->
+            db.version = 1
+            db.execSQL("CREATE TABLE merchant_pair_history (merchant_norm TEXT NOT NULL, l_account_id TEXT NOT NULL, r_account_id TEXT NOT NULL, PRIMARY KEY (merchant_norm, l_account_id, r_account_id))")
+            db.execSQL("INSERT INTO merchant_pair_history VALUES ('old', 'x1', 'x9')")
+        }
+        val h = MerchantMappingDBHandler(ctx, name)
+        h.upsert("old", "expense", "expenses", "x2", "assets", "x9", now = 5000L)
+        val rows = h.pairHistory().sortedBy { it.lAccountId }
+        assertEquals(2, rows.size)
+        assertEquals("pre-existing row gets last_used 0", 0L, rows[0].lastUsed)
+        assertEquals(5000L, rows[1].lastUsed)
+        assertEquals("only the recent pair counts", 1, h.distinctPairCount("old", now = 6000L))
+    }
+
+    @Test
+    fun restorePair_keepsTheNewerLastUsed() {
+        handler.upsert("GS25", "expense", "expenses", "x1", "assets", "x9", now = 5000L)
+        handler.restorePair(MerchantMappingDBHandler.PairRow("gs25", "x1", "x9", 1000L))
+        assertEquals(5000L, handler.pairHistory().single().lastUsed)
+        handler.restorePair(MerchantMappingDBHandler.PairRow("gs25", "x1", "x9", 9000L))
+        assertEquals(9000L, handler.pairHistory().single().lastUsed)
+        handler.restorePair(MerchantMappingDBHandler.PairRow("gs25", "x2", "x9", 100L))
+        assertEquals(2, handler.pairHistory().size)
+    }
+
+    @Test
+    fun restore_overwritesWhenBackupIsNewer() {
         handler.upsert("GS25 강남점", "expense", "expenses", "x999", "assets", "x888", now = 1000L)
         assertEquals(1, handler.find("GS25 강남점", "expense")!!.hitCount)
 

@@ -217,7 +217,7 @@ class ExtractionExampleDBHandlerTest {
     }
 
     @Test
-    fun restore_doesNotOverwriteWhenLocalHitCountIsHigherOrEqual() {
+    fun restore_doesNotOverwriteWhenLocalIsNewer() {
         handler.upsert("body", "expense", "Local", 100L, now = 9000L)
         handler.upsert("body", "expense", "Local", 100L, now = 9000L) // hit_count 2
 
@@ -235,7 +235,7 @@ class ExtractionExampleDBHandlerTest {
     }
 
     @Test
-    fun restore_overwritesWhenBackupHitCountIsHigher() {
+    fun restore_overwritesWhenBackupIsNewer() {
         handler.upsert("body", "expense", "Local", 100L, now = 1000L)
 
         handler.restore(

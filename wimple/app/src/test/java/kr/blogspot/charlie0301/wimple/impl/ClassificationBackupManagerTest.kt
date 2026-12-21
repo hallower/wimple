@@ -131,6 +131,20 @@ class ClassificationBackupManagerTest {
     }
 
     @Test
+    fun backup_carriesPairHistory_andRestoreBringsItBack() = runBlocking {
+        mappingHandler.upsert("김철수", "expense", "expenses", "x1", "assets", "x9", now = 5000L)
+        mappingHandler.upsert("김철수", "expense", "expenses", "x2", "assets", "x9", now = 6000L)
+        val json = ClassificationBackupManager.buildBackupJson(context)
+        assertEquals(2, org.json.JSONObject(json).getJSONArray("merchantPairs").length())
+
+        mappingHandler.clear()
+        assertEquals(0, mappingHandler.pairHistory().size)
+        ClassificationBackupManager.restore(context, json)
+        assertEquals(2, mappingHandler.pairHistory().size)
+        assertEquals(2, mappingHandler.distinctPairCount("김철수", now = 7000L))
+    }
+
+    @Test
     fun restore_malformedJson_returnsNull() = runBlocking {
         val result = ClassificationBackupManager.restore(context, "not json")
         assertNull(result)

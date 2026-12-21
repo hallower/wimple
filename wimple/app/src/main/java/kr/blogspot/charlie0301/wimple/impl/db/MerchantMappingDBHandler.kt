@@ -98,13 +98,15 @@ class MerchantMappingDBHandler(context: Context, dbName: String = DB_NAME) {
                     put(COL_HIT_COUNT, 1)
                 })
             }
-            // Issue #26 stage 4: every account pair this merchant was ever booked with, so the
-            // rule engine can tell a real merchant from a counterparty spread over many pairs.
+            // Issue #26 stage 4: every account pair this merchant was booked with (and when),
+            // so the rule engine can tell a real merchant from a counterparty spread over
+            // many pairs. REPLACE refreshes last_used for a pair seen again.
             db.insertWithOnConflict(PAIR_TABLE_NAME, null, ContentValues().apply {
                 put(COL_MERCHANT_NORM, key)
                 put(COL_L_ID, lAccountId)
                 put(COL_R_ID, rAccountId)
-            }, SQLiteDatabase.CONFLICT_IGNORE)
+                put(COL_LAST_USED, now)
+            }, SQLiteDatabase.CONFLICT_REPLACE)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -112,15 +114,53 @@ class MerchantMappingDBHandler(context: Context, dbName: String = DB_NAME) {
     }
 
     /**
-     * Distinct account pairs [merchantNorm] was confirmed with (any kind), counted since this
-     * table was added. Used by the rule engine only.
+     * Distinct account pairs [merchantNorm] was confirmed with (any kind) within the last
+     * [PAIR_WINDOW_MS]. Used by the rule engine only. The window keeps an old correction or
+     * a card changed years ago from disqualifying a merchant for good.
      */
-    fun distinctPairCount(merchantNorm: String): Int {
+    fun distinctPairCount(merchantNorm: String, now: Long = System.currentTimeMillis()): Int {
         val key = normalize(merchantNorm)
         if (key.isBlank()) return 0
         helper.readableDatabase.rawQuery(
-            "SELECT COUNT(*) FROM $PAIR_TABLE_NAME WHERE $COL_MERCHANT_NORM = ?", arrayOf(key)
+            "SELECT COUNT(*) FROM $PAIR_TABLE_NAME WHERE $COL_MERCHANT_NORM = ? AND $COL_LAST_USED >= ?",
+            arrayOf(key, (now - PAIR_WINDOW_MS).toString())
         ).use { c -> return if (c.moveToFirst()) c.getInt(0) else 0 }
+    }
+
+    data class PairRow(val merchantNorm: String, val lAccountId: String, val rAccountId: String, val lastUsed: Long)
+
+    /** Every pair-history row, for the backup. */
+    fun pairHistory(): List<PairRow> {
+        val out = ArrayList<PairRow>()
+        helper.readableDatabase.query(PAIR_TABLE_NAME, null, null, null, null, null, null).use { c ->
+            while (c.moveToNext()) out.add(
+                PairRow(
+                    c.getString(c.getColumnIndexOrThrow(COL_MERCHANT_NORM)),
+                    c.getString(c.getColumnIndexOrThrow(COL_L_ID)),
+                    c.getString(c.getColumnIndexOrThrow(COL_R_ID)),
+                    c.getLong(c.getColumnIndexOrThrow(COL_LAST_USED))
+                )
+            )
+        }
+        return out
+    }
+
+    /** Restore-only write for the pair history: keeps the newer last_used of local and backup. */
+    @Synchronized
+    fun restorePair(row: PairRow) {
+        val key = normalize(row.merchantNorm)
+        if (key.isBlank() || row.lAccountId.isBlank() || row.rAccountId.isBlank()) return
+        val db = helper.writableDatabase
+        db.insertWithOnConflict(PAIR_TABLE_NAME, null, ContentValues().apply {
+            put(COL_MERCHANT_NORM, key)
+            put(COL_L_ID, row.lAccountId)
+            put(COL_R_ID, row.rAccountId)
+            put(COL_LAST_USED, row.lastUsed)
+        }, SQLiteDatabase.CONFLICT_IGNORE)
+        db.execSQL(
+            "UPDATE $PAIR_TABLE_NAME SET $COL_LAST_USED = ? WHERE $COL_MERCHANT_NORM = ? AND $COL_L_ID = ? AND $COL_R_ID = ? AND $COL_LAST_USED < ?",
+            arrayOf(row.lastUsed, key, row.lAccountId, row.rAccountId, row.lastUsed)
+        )
     }
 
     fun find(merchantNorm: String, kind: String): Mapping? {
@@ -139,16 +179,17 @@ class MerchantMappingDBHandler(context: Context, dbName: String = DB_NAME) {
     /**
      * Restore-only write used by [kr.blogspot.charlie0301.wimple.impl.ClassificationBackupManager]:
      * writes every field exactly as given (including hit_count/last_used) via INSERT OR REPLACE,
-     * unlike [upsert] which always bumps hit_count by 1. Merges rather than clobbers — a row
-     * already present locally with an equal-or-higher hit_count (i.e. learned more recently
-     * than the backup) is left alone, so restoring an older backup can't erase newer learning.
+     * unlike [upsert] which always bumps hit_count by 1. Merges rather than clobbers — the row
+     * confirmed more recently (last_used) wins, so restoring an older backup can't erase newer
+     * learning. hit_count is not the measure: a correction to other accounts restarts it at 1
+     * (see [upsert]), so an old backup with a high count would otherwise undo the correction.
      */
     @Synchronized
     fun restore(mapping: Mapping) {
         val key = normalize(mapping.merchantNorm)
         if (key.isBlank() || mapping.kind.isBlank()) return
         val existing = find(key, mapping.kind)
-        if (existing != null && existing.hitCount >= mapping.hitCount) return
+        if (existing != null && existing.lastUsed >= mapping.lastUsed) return
         helper.writableDatabase.insertWithOnConflict(
             TABLE_NAME, null,
             ContentValues().apply {
@@ -181,11 +222,19 @@ class MerchantMappingDBHandler(context: Context, dbName: String = DB_NAME) {
         val key = normalize(merchantNorm)
         if (key.isBlank() || kind.isBlank()) return false
         val db = helper.writableDatabase
-        return db.delete(
+        val removed = db.delete(
             TABLE_NAME,
             "$COL_MERCHANT_NORM = ? AND $COL_KIND = ?",
             arrayOf(key, kind)
         ) > 0
+        // Once no mapping of any kind is left for the key, its pair history goes too, so a
+        // key the cleanup dropped (or the user re-learns from scratch) starts clean.
+        if (removed) {
+            db.rawQuery("SELECT 1 FROM $TABLE_NAME WHERE $COL_MERCHANT_NORM = ? LIMIT 1", arrayOf(key)).use { c ->
+                if (!c.moveToFirst()) db.delete(PAIR_TABLE_NAME, "$COL_MERCHANT_NORM = ?", arrayOf(key))
+            }
+        }
+        return removed
     }
 
     @Synchronized
@@ -218,8 +267,18 @@ class MerchantMappingDBHandler(context: Context, dbName: String = DB_NAME) {
                 db.execSQL(CREATE_TABLE)
                 // Added without a version bump: onUpgrade would drop the learned mappings.
                 db.execSQL(CREATE_PAIR_TABLE)
+                if (!hasColumn(db, PAIR_TABLE_NAME, COL_LAST_USED)) {
+                    db.execSQL("ALTER TABLE $PAIR_TABLE_NAME ADD COLUMN $COL_LAST_USED INTEGER NOT NULL DEFAULT 0")
+                }
             }
         }
+
+        private fun hasColumn(db: SQLiteDatabase, table: String, column: String): Boolean =
+            db.rawQuery("PRAGMA table_info($table)", null).use { c ->
+                val nameIdx = c.getColumnIndexOrThrow("name")
+                while (c.moveToNext()) if (c.getString(nameIdx) == column) return true
+                false
+            }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             db.execSQL("DROP TABLE IF EXISTS $TABLE_NAME")
@@ -234,6 +293,8 @@ class MerchantMappingDBHandler(context: Context, dbName: String = DB_NAME) {
 
         const val TABLE_NAME = "merchant_mapping"
         const val PAIR_TABLE_NAME = "merchant_pair_history"
+        /** Pairs older than this no longer count toward the spread check. */
+        const val PAIR_WINDOW_MS = 180L * 24 * 3600 * 1000
 
         const val COL_MERCHANT_NORM = "merchant_norm"
         const val COL_KIND = "kind"
@@ -263,6 +324,7 @@ class MerchantMappingDBHandler(context: Context, dbName: String = DB_NAME) {
                 $COL_MERCHANT_NORM TEXT NOT NULL,
                 $COL_L_ID TEXT NOT NULL,
                 $COL_R_ID TEXT NOT NULL,
+                $COL_LAST_USED INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY ($COL_MERCHANT_NORM, $COL_L_ID, $COL_R_ID)
             )
         """
