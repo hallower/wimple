@@ -214,6 +214,27 @@ object LocalReviewQueue {
         return changed
     }
 
+    /**
+     * Drops the cached classification of every row. A classification names accounts by id,
+     * and ids belong to one ledger: after a switch of ledger the rows are read again against
+     * the new ledger's accounts. The notifications themselves stay.
+     */
+    @Synchronized
+    fun resetAllClassifications(ctx: Context): Int {
+        val prefs = prefs(ctx)
+        val arr = loadArray(prefs)
+        var changed = 0
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.has("classification")) {
+                o.remove("classification")
+                changed++
+            }
+        }
+        if (changed > 0) prefs.edit().putString(KEY_QUEUE_JSON, arr.toString()).apply()
+        return changed
+    }
+
     /** Mark [id] as being booked (at [at]) or, with null, clear the mark. */
     @Synchronized
     fun setBooking(ctx: Context, id: String, at: Long?): Boolean {

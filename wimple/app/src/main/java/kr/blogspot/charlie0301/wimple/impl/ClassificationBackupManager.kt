@@ -42,6 +42,8 @@ object ClassificationBackupManager {
     private const val BACKUP_MIME_TYPE = "application/json"
     private const val SCHEMA_VERSION = 1
     private const val KEY_USER_ID = "whooingUserId"
+    // The ledger the mappings were learned in: account ids are numbered per ledger.
+    private const val KEY_SECTION_ID = "whooingSectionId"
 
     private const val KEY_LAST_BACKUP_CHECK = "pref_classificationBackupLastCheck"
     private const val BACKUP_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L
@@ -136,6 +138,8 @@ object ClassificationBackupManager {
             put("version", SCHEMA_VERSION)
             put("exportedAt", System.currentTimeMillis())
             currentUserId()?.let { put(KEY_USER_ID, it) }
+            MerchantMappingDBHandler.workingSection(ctx).takeIf { it.isNotBlank() }
+                ?.let { put(KEY_SECTION_ID, it) }
             put("merchantMappings", JSONArray().apply {
                 mappings.forEach { m ->
                     put(JSONObject().apply {
@@ -344,7 +348,12 @@ object ClassificationBackupManager {
             if (owner != null && me != null && owner != me) {
                 return@withContext RestoreResult(0, 0, otherUser = true)
             }
-            val mappingHandler = MerchantMappingDBHandler(ctx)
+            // The mappings go back to the ledger they were learned in, whichever is open now;
+            // a backup from before the ledger was recorded goes to the one in use.
+            val section = root.optString(KEY_SECTION_ID, "").takeIf { it.isNotBlank() }
+            val mappingHandler =
+                if (section == null) MerchantMappingDBHandler(ctx)
+                else MerchantMappingDBHandler(ctx, MerchantMappingDBHandler.storeName(ctx, section))
             val exampleHandler = ExtractionExampleDBHandler(ctx)
 
             var mappingsRestored = 0

@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.text.Normalizer
+import kr.blogspot.charlie0301.wimple.impl.WimpleImpl
 
 /**
  * Persisted "this notification merchant maps to these accounts" decisions, used by the local
@@ -22,7 +23,7 @@ import java.text.Normalizer
  * `INSERT OR REPLACE` would reset hit_count, so [upsert] does an UPDATE-then-INSERT inside a
  * transaction. SQLite's `INSERT ... ON CONFLICT DO UPDATE` is API 28+ only and minSdk is 26.
  */
-class MerchantMappingDBHandler(context: Context, dbName: String = DB_NAME) {
+class MerchantMappingDBHandler(context: Context, dbName: String = storeName(context)) {
 
     data class Mapping(
         val merchantNorm: String,
@@ -35,8 +36,9 @@ class MerchantMappingDBHandler(context: Context, dbName: String = DB_NAME) {
         val hitCount: Int
     )
 
-    // dbName: issue #26 shadow mode keeps its own mapping table in ShadowEvalDBHandler.DB_NAME
-    // so rule-engine learning on an AI phone never touches the real mappings.
+    // dbName: by default the store of the working ledger, see [storeName]. Issue #26 shadow
+    // mode keeps its own mapping table in ShadowEvalDBHandler.DB_NAME so rule-engine learning
+    // on an AI phone never touches the real mappings.
     private val helper = Helper(context.applicationContext, dbName)
 
     /**
@@ -245,6 +247,10 @@ class MerchantMappingDBHandler(context: Context, dbName: String = DB_NAME) {
         helper.writableDatabase.delete(PAIR_TABLE_NAME, null, null)
     }
 
+    /** Closes the file; only needed before it is deleted. */
+    @Synchronized
+    fun close() = helper.close()
+
     private fun cursorToMapping(c: android.database.Cursor) = Mapping(
         merchantNorm = c.getString(c.getColumnIndexOrThrow(COL_MERCHANT_NORM)),
         kind = c.getString(c.getColumnIndexOrThrow(COL_KIND)),
@@ -300,6 +306,85 @@ class MerchantMappingDBHandler(context: Context, dbName: String = DB_NAME) {
     companion object {
         private const val DB_NAME = "wimple_review.db"
         private const val DB_VERSION = 1
+
+        // ---- one store per ledger ----
+        //
+        // A mapping says "this merchant goes to these two accounts", and names the accounts
+        // by id. Ids are numbered per ledger (x1, x2, ... in each), so a mapping learned in
+        // one ledger points at some other account in the next: after a switch of ledger a
+        // known merchant was offered, one tap from booked, with the wrong accounts. Each
+        // ledger therefore has a file of its own, and a switch back finds its mappings again.
+        private const val SCOPE_PREFS = "wimple.learning.scope"
+        private const val KEY_STORE_PREFIX = "store_"
+        private const val SECTION_DB_PREFIX = "wimple_review_s_"
+        private val scopeLock = Any()
+
+        /** The ledger in use: the session in memory, or what it stored (a process no screen started). */
+        @JvmStatic
+        fun workingSection(ctx: Context): String {
+            val live = runCatching { WimpleImpl.getInstance()?.defaultSectionID }.getOrNull()
+            if (!live.isNullOrBlank()) return live
+            return ctx.getSharedPreferences(WimpleImpl.settingsKey, Context.MODE_PRIVATE)
+                .getString("section_id", "") ?: ""
+        }
+
+        /**
+         * The file holding the mappings of [section] (the working ledger by default). The
+         * file from before stores were kept per ledger goes to the ledger in use when this
+         * is first asked: that is where its mappings were learned. With no ledger chosen
+         * yet it is that same file, which the first ledger then takes over.
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun storeName(ctx: Context, section: String = workingSection(ctx)): String {
+            if (section.isBlank()) return DB_NAME
+            synchronized(scopeLock) {
+                val prefs = ctx.applicationContext.getSharedPreferences(SCOPE_PREFS, Context.MODE_PRIVATE)
+                prefs.getString(KEY_STORE_PREFIX + section, null)?.let { return it }
+                val editor = prefs.edit()
+                var name = sectionFile(section)
+                val legacyTaken = prefs.all.any { it.key.startsWith(KEY_STORE_PREFIX) && it.value == DB_NAME }
+                if (!legacyTaken) {
+                    val owner = workingSection(ctx).ifBlank { section }
+                    editor.putString(KEY_STORE_PREFIX + owner, DB_NAME)
+                    if (owner == section) name = DB_NAME
+                }
+                editor.putString(KEY_STORE_PREFIX + section, name).apply()
+                return name
+            }
+        }
+
+        // Hex of the id: a file name must not depend on what characters an id may hold.
+        private fun sectionFile(section: String): String =
+            SECTION_DB_PREFIX + section.toByteArray(Charsets.UTF_8).joinToString("") { "%02x".format(it) } + ".db"
+
+        /** Every ledger that has a store, with its file. */
+        @JvmStatic
+        fun stores(ctx: Context): Map<String, String> = synchronized(scopeLock) {
+            ctx.applicationContext.getSharedPreferences(SCOPE_PREFS, Context.MODE_PRIVATE).all
+                .filter { it.key.startsWith(KEY_STORE_PREFIX) && it.value is String }
+                .map { it.key.removePrefix(KEY_STORE_PREFIX) to it.value as String }
+                .toMap()
+        }
+
+        /** Logout: the mappings of every ledger go, and the files of all but the first. */
+        @JvmStatic
+        fun clearAll(ctx: Context) {
+            val app = ctx.applicationContext
+            synchronized(scopeLock) {
+                val files = stores(app).values.toMutableSet().apply { add(DB_NAME) }
+                for (file in files) {
+                    if (file != DB_NAME && !app.getDatabasePath(file).exists()) continue
+                    val store = MerchantMappingDBHandler(app, file)
+                    store.clear()
+                    if (file != DB_NAME) {
+                        store.close()
+                        app.deleteDatabase(file)
+                    }
+                }
+                app.getSharedPreferences(SCOPE_PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+            }
+        }
 
         const val TABLE_NAME = "merchant_mapping"
         const val PAIR_TABLE_NAME = "merchant_pair_history"

@@ -67,7 +67,7 @@ object SessionActions {
         // extraction shots) and need explicit cleanup.
         LocalReviewQueue.clear(appContext)
         AiClassificationLog.clear(appContext)
-        MerchantMappingDBHandler(appContext).clear()
+        MerchantMappingDBHandler.clearAll(appContext)
         ExtractionExampleDBHandler(appContext).clear()
         ShadowMode.clear(appContext)
         // The home-screen widget must not go on showing this account's month.
@@ -80,6 +80,17 @@ object SessionActions {
     fun switchSection(ctx: Context, sectionId: String, sectionName: String): Intent {
         val wimple = WimpleImpl.getInstance()
         val appContext = ctx.applicationContext
+
+        // What was learned belongs to the ledger it was learned in: the mappings stay in
+        // that ledger's own store (named here, while it is still the working one), and the
+        // suggestions worked out for the waiting notifications are dropped, since they
+        // name the old ledger's accounts.
+        val previous = MerchantMappingDBHandler.workingSection(appContext)
+        MerchantMappingDBHandler.storeName(appContext)
+        if (previous != sectionId) {
+            LocalReviewQueue.resetAllClassifications(appContext)
+            ShadowMode.clear(appContext)
+        }
 
         wimple.defaultSectionID = sectionId
         wimple.defaultSectionName = sectionName

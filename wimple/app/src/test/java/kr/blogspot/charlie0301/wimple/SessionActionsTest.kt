@@ -41,7 +41,7 @@ class SessionActionsTest {
     @After
     fun tearDown() {
         LocalReviewQueue.clear(app)
-        MerchantMappingDBHandler(app).clear()
+        MerchantMappingDBHandler.clearAll(app)
         AiClassificationLog.clear(app)
         wimple.resetForTest()
     }
@@ -99,5 +99,86 @@ class SessionActionsTest {
         assertEquals("tok", authPrefs(app).getString("token", null))
         assertEquals(SplashScreenActivity::class.java.name, restart.component?.className)
         assertFalse(restart.hasExtra("auth_again"))
+    }
+
+    // ---- learned data belongs to one ledger ----
+
+    private fun learnGs25(accountId: String) =
+        MerchantMappingDBHandler(app).upsert("GS25 강남점", "expense", "expenses", accountId, "assets", "x1")
+
+    private fun gs25Mapping() = MerchantMappingDBHandler(app).find("GS25 강남점", "expense")
+
+    @Test
+    fun aMappingLearnedInOneLedger_isNotOfferedInAnother_andIsThereAgainOnTheWayBack() {
+        wimple.setDefaultSectionID("s1")
+        learnGs25("x41")
+
+        SessionActions.switchSection(app, "s2", "회사")
+        assertEquals("the other ledger's x41 is some other account", null, gs25Mapping())
+        learnGs25("x7")
+        assertEquals("x7", gs25Mapping()?.lAccountId)
+
+        SessionActions.switchSection(app, "s1", "우리집")
+        assertEquals("x41", gs25Mapping()?.lAccountId)
+    }
+
+    @Test
+    fun theMappingsOfAnExistingInstall_stayWithTheLedgerTheyWereLearnedIn() {
+        // Learned before stores were kept per ledger: the old file.
+        wimple.setDefaultSectionID("s1")
+        MerchantMappingDBHandler(app, "wimple_review.db")
+            .upsert("GS25 강남점", "expense", "expenses", "x41", "assets", "x1")
+
+        assertEquals("x41", gs25Mapping()?.lAccountId)
+        SessionActions.switchSection(app, "s2", "회사")
+        assertEquals(null, gs25Mapping())
+        SessionActions.switchSection(app, "s1", "우리집")
+        assertEquals("x41", gs25Mapping()?.lAccountId)
+    }
+
+    @Test
+    fun aSwitchOfLedger_dropsTheWaitingSuggestions_butKeepsTheNotifications() {
+        wimple.setDefaultSectionID("s1")
+        LocalReviewQueue.add(app, "com.kbcard", "KB카드", "[KB카드] 출금", "GS25 12,000원")
+        val id = LocalReviewQueue.getAll(app).single().id
+        LocalReviewQueue.setClassification(app, id, "{\"l\":\"x41\"}")
+
+        SessionActions.switchSection(app, "s2", "회사")
+
+        val row = LocalReviewQueue.getAll(app).single()
+        assertEquals(id, row.id)
+        assertEquals("read again against the new ledger", null, row.classificationJson)
+    }
+
+    @Test
+    fun choosingTheLedgerAlreadyInUse_keepsTheSuggestions() {
+        wimple.setDefaultSectionID("s1")
+        LocalReviewQueue.add(app, "com.kbcard", "KB카드", "[KB카드] 출금", "GS25 12,000원")
+        val id = LocalReviewQueue.getAll(app).single().id
+        LocalReviewQueue.setClassification(app, id, "{}")
+
+        SessionActions.switchSection(app, "s1", "우리집")
+
+        assertEquals("{}", LocalReviewQueue.getAll(app).single().classificationJson)
+    }
+
+    @Test
+    fun logout_dropsTheMappingsOfEveryLedger() {
+        wimple.setDefaultSectionID("s1")
+        learnGs25("x41")
+        SessionActions.switchSection(app, "s2", "회사")
+        learnGs25("x7")
+        val s2File = MerchantMappingDBHandler.storeName(app, "s2")
+
+        SessionActions.logout(app)
+
+        assertTrue("the second ledger's mappings are gone",
+            MerchantMappingDBHandler(app, s2File).findAll().isEmpty())
+        seedSession(app, sectionId = "s1")
+        wimple.setApplicationContext(app)
+        wimple.setDefaultSectionID("s1")
+        assertEquals(null, gs25Mapping())
+        wimple.setDefaultSectionID("s2")
+        assertEquals(null, gs25Mapping())
     }
 }

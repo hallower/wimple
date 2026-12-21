@@ -244,6 +244,31 @@ class ClassificationBackupManagerTest {
     }
 
     @Test
+    fun restore_putsTheMappingsBackInTheLedgerTheyWereLearnedIn() = runBlocking {
+        val wimple = WimpleImpl.getInstance()
+        val before = wimple.defaultSectionID
+        try {
+            wimple.setDefaultSectionID("s1")
+            MerchantMappingDBHandler(context).upsert("GS25 강남점", "expense", "expenses", "x101", "assets", "x201", now = 1000L)
+            val json = ClassificationBackupManager.buildBackupJson(context)
+            MerchantMappingDBHandler.clearAll(context)
+
+            // Restored while another ledger is open.
+            wimple.setDefaultSectionID("s2")
+            val r = ClassificationBackupManager.restore(context, json)!!
+            assertEquals(1, r.mappingsRestored)
+            assertNull("x101 is some other account in this ledger",
+                MerchantMappingDBHandler(context).find("GS25 강남점", "expense"))
+
+            wimple.setDefaultSectionID("s1")
+            assertEquals("x101", MerchantMappingDBHandler(context).find("GS25 강남점", "expense")?.lAccountId)
+        } finally {
+            MerchantMappingDBHandler.clearAll(context)
+            wimple.setDefaultSectionID(before)
+        }
+    }
+
+    @Test
     fun restore_malformedJson_returnsNull() = runBlocking {
         val result = ClassificationBackupManager.restore(context, "not json")
         assertNull(result)
