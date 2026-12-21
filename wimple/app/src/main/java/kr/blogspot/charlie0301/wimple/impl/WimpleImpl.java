@@ -693,7 +693,8 @@ public class WimpleImpl implements IWimpleImpl {
                         if (msg.arg2 == SECTIONS_FROM_SERVER) leaveAMissingSection((Collection<Section>) obj);
                         refreshSectionName((Collection<Section>) obj);
                     }
-                    isInitializedFinished = true;
+                    // The answer that ended the session (405) does not make it ready.
+                    if (isAuthed) isInitializedFinished = true;
                     statusListener.onLoggedIn(booleanStatus);
                     responseListener.onGetAllSectionResponseReceived(booleanStatus, (Collection<Section>) obj);
                     break;
@@ -1195,8 +1196,9 @@ public class WimpleImpl implements IWimpleImpl {
                 setRemainedAPICall(json.getString("rest_of_api"));
                 JSONObject results = json.getJSONObject("results");
 
-                if (results.has("isolation") &&
-                        0 == results.getString("isolation").compareToIgnoreCase("n")) {
+                // An ordinary ledger is marked "n": that used to be refused, and the user was
+                // left without one.
+                if (results.optString("section_id").isEmpty()) {
                     Log.e(LOG_TAG, "[Default Sections] No Default Sections");
                     sm(CommandID.CMD_GET_SECTIONS_DEFAULT, 0, 0, list);
                     return;

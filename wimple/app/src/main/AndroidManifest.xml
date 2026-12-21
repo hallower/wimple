@@ -40,7 +40,7 @@
         <activity
             android:exported="true"
             android:name="kr.blogspot.charlie0301.wimple.SplashScreenActivity"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:label="@string/title_activity_splash_screen"
             android:screenOrientation="portrait"
             android:theme="@style/AppTheme.NoActionBar">

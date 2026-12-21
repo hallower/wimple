@@ -94,12 +94,11 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         Log.i(LOG_TAG, "WimpleActivity - onResume!!!")
         setupWimpleImpl()
         super.onResume()
+        // On the way to the login screen, or closing: what follows needs a session.
+        if (!WimpleImpl.getInstance().isAuthed) return
         kr.blogspot.charlie0301.wimple.impl.BankNotifications.retryIfPending(this)
         BankNotificationListener.rebindIfDropped(this)
-        if (!hasFetchedNotifications) {
-            hasFetchedNotifications = true
-            fetchNotificationBadge()
-        }
+        fetchNotificationBadgeOnce()
         // Task 5: opportunistic periodic backup — no-ops unless a day has passed since the
         // last check and there's learned data to save, so this is cheap on every resume.
         lifecycleScope.launch { ClassificationBackupManager.backupIfDue(this@WimpleActivity) }
@@ -137,6 +136,13 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
                 getString(R.string.toolbar_bubble_review_count, count)
             )
         }
+    }
+
+    /** Once the session is ready: asked before that, the answer was always "none". */
+    private fun fetchNotificationBadgeOnce() {
+        if (hasFetchedNotifications || !WimpleImpl.getInstance().isInitializedFinished) return
+        hasFetchedNotifications = true
+        fetchNotificationBadge()
     }
 
     private fun fetchNotificationBadge() {
@@ -308,6 +314,7 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         if (savedInstanceState != null) {
             Log.i(LOG_TAG, "WimpleActivity - onCreate!!!, savedInstanceState is NOT null")
             sentToLogin = savedInstanceState.getBoolean(KEY_SENT_TO_LOGIN, false)
+            shownFor = savedInstanceState.getString(KEY_SHOWN_FOR, "")
             val savedMenuId = savedInstanceState.getInt("currentMenuID", R.id.menu_transaction_insert)
             val restored = supportFragmentManager.findFragmentById(R.id.fragment_container)
 
@@ -349,6 +356,7 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
      * update. Both self-gate, so calling this on every onCreate path is cheap.
      */
     private fun showLaunchPrompts() {
+        if (!WimpleImpl.getInstance().isAuthed) return
         BackupRestoreOffer.offerOnFirstRun(this) {
             if (!isFinishing && !isDestroyed) LocalReviewSuggestion.showIfNeeded(this)
         }
@@ -469,6 +477,7 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         // forced every recreation back to the default screen.
         outState.putInt("currentMenuID", currentMenuID)
         outState.putBoolean(KEY_SENT_TO_LOGIN, sentToLogin)
+        outState.putString(KEY_SHOWN_FOR, shownFor)
     }
 
     /**
@@ -477,6 +486,25 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
      * app could not be left.
      */
     private var sentToLogin = false
+
+    /** The user and ledger the open screen was filled for; see [dropAnotherUsersScreen]. */
+    private var shownFor = ""
+
+    /**
+     * The session can end while this screen is in the background (405), where the restart at
+     * the login page is not allowed to open. The user then signs in over this screen, maybe
+     * as someone else or into another ledger: its rows and form belong to the old one.
+     */
+    private fun dropAnotherUsersScreen() {
+        val wimple = WimpleImpl.getInstance()
+        if (wimple.userID.isNullOrEmpty() || wimple.defaultSectionID.isNullOrEmpty()) return
+        val now = "${wimple.userID}/${wimple.defaultSectionID}"
+        if (shownFor.isNotEmpty() && shownFor != now && currentMenuID != 0) {
+            Log.i(LOG_TAG, "another user or ledger; starting the screen afresh")
+            installInitialFragment(currentMenuID)
+        }
+        shownFor = now
+    }
 
     private fun hideVirtualKeyboard() {
         //insertEntry insert_entry_title?.isFocusable = false
@@ -693,6 +721,7 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         // and triggers the rest of the bootstrap on its own.
         if (WimpleImpl.getInstance().isAuthed) {
             sentToLogin = false
+            dropAnotherUsersScreen()
             // Token loaded from SharedPreferences (or already authed in this process).
             Log.d(LOG_TAG, "WimpleActivity, authed — bootstrapping user info")
             WimpleImpl.getInstance().refreshUserInfo()
@@ -709,7 +738,10 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
             // Same choice as the splash screen: a section the user chose is kept. Asking
             // for the default section here used to replace it with the first cached or the
             // server's default section whenever the process had been killed.
-            if (!WimpleImpl.getInstance().isInitializedFinished) {
+            // No ledger although the start is over: it could not be fetched at the login. Asked
+            // for again on each return; the app showed nothing until it was ended before.
+            if (!WimpleImpl.getInstance().isInitializedFinished ||
+                WimpleImpl.getInstance().defaultSectionID.isNullOrEmpty()) {
                 val storedSectionId = getSharedPreferences(WimpleImpl.settingsKey, MODE_PRIVATE).getString("section_id", null)
                 if (storedSectionId.isNullOrEmpty()) {
                     WimpleImpl.getInstance().getDefaultSections(false)
@@ -806,6 +838,7 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
 
                     // to all
                     CommandID.WIMPLE_LOGGIN_SUCCESS -> {
+                        fetchNotificationBadgeOnce()
                         WimpleImpl.getInstance().monthlyItems
                         if (this@WimpleActivity.currentFragment is IWimpleFragment) {
                             val wfg = this@WimpleActivity.currentFragment as IWimpleFragment?
@@ -848,6 +881,7 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
 
         private const val LOG_TAG = "WimpleActivity"
         private const val KEY_SENT_TO_LOGIN = "sentToLogin"
+        private const val KEY_SHOWN_FOR = "shownFor"
         private const val whooingURL = "https://whooing.com"
 
         /**

@@ -50,6 +50,20 @@ class SplashScreenActivity : AppCompatActivity() {
         super.onResume()
     }
 
+    /** On screen, as far as the system says; the main screen is only opened from here. */
+    private var visible = false
+
+    override fun onStart() {
+        super.onStart()
+        visible = true
+        moveToMainWhenReady()
+    }
+
+    override fun onStop() {
+        visible = false
+        super.onStop()
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -187,6 +201,16 @@ class SplashScreenActivity : AppCompatActivity() {
             } else {
                 Log.d(LOG_TAG, "logged in - get all section, section id = $savedSectionID")
                 wimple.getAllSections(true)
+                // The ledger is known and its data is on the phone. A server that does not
+                // answer held this screen for up to 15 s for each of its addresses; the main
+                // screen asks for the ledgers itself when they have not come yet.
+                if (wimple.isAuthed) binding.root.postDelayed({
+                    if (!isLogInProcessDone && wimple.isAuthed) {
+                        Log.w(LOG_TAG, "no answer yet; going on with what is stored")
+                        isLogInProcessDone = true
+                        moveToMainWhenReady()
+                    }
+                }, SLOW_SERVER_MS)
             }
         }
     }
@@ -436,6 +460,9 @@ class SplashScreenActivity : AppCompatActivity() {
     }
 
     private fun finishedAuthentication() {
+        // The answer that ended the session (405) comes here too, while the restart at the
+        // login page is on its way: that is no login, and the main screen is not to open.
+        if (!wimple.isAuthed) return
         isLogInProcessDone = true
 
         sm(CommandID.SHOW_STATUS, applicationContext.resources.getString(R.string.loggin_end))
@@ -451,6 +478,9 @@ class SplashScreenActivity : AppCompatActivity() {
         // Left (Back, or closed for a failed lock) while the login ran: the main screen
         // used to open anyway once it finished.
         if (isFinishing || isDestroyed) return
+        // In the background the system may refuse to open the main screen, and this one was
+        // closed all the same; or it jumped to the front of another app. onStart moves on.
+        if (!visible) return
         movedToMain = true
         moveToMain()
     }
@@ -526,6 +556,7 @@ class SplashScreenActivity : AppCompatActivity() {
         private const val KEY_TERMS_AGREED = "terms_agreed"
         private const val EXTRA_AUTH_AGAIN = "auth_again"
         private const val KEY_AFTER_UNLOCK = "after_unlock"
+        private const val SLOW_SERVER_MS = 7_000L
 
         /**
          * This screen is the launcher, open to every app. Its "log in again" request carries

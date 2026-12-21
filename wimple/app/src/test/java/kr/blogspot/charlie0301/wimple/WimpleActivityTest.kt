@@ -206,6 +206,73 @@ class WimpleActivityTest {
         assertEquals(SplashScreenActivity::class.java.name, shadowOf(activity).nextStartedActivity?.component?.className)
     }
 
+    /** The ledger could not be fetched at the login: it is asked for again on the next return. */
+    @Test
+    fun aLedgerNotFetchedAtTheLogin_isAskedForAgainOnReturn() {
+        seedSession(app, sectionId = null)
+        fake.failing += "api/sections/default.json"
+        val controller = launch()
+        drainUntil { wimple.isInitializedFinished }
+        assertEquals("", wimple.defaultSectionID)
+
+        fake.failing.clear()
+        controller.pause().stop().restart().start().resume()
+
+        drainUntil { wimple.defaultSectionID == "s7" }
+    }
+
+    /** Signed in again as someone else over the open screen: the old user's screen is not kept. */
+    @Test
+    fun anotherUserSigningInOverTheOpenScreen_getsAFreshScreen() {
+        seedSession(app)
+        val controller = launch()
+        val before = currentFragment(controller.get())
+        controller.pause()
+        wimple.resetForTest()
+        seedSession(app, userId = "u2")
+        controller.resume()
+        idleMain()
+
+        assertTrue(currentFragment(controller.get()) is TransactionInsertFragment)
+        assertFalse(before === currentFragment(controller.get()))
+    }
+
+    @Test
+    fun theSameUserSigningInAgain_keepsTheOpenScreen() {
+        seedSession(app)
+        val controller = launch()
+        val before = currentFragment(controller.get())
+        controller.pause()
+        wimple.resetForTest()
+        seedSession(app)
+        controller.resume()
+        idleMain()
+
+        assertTrue(before === currentFragment(controller.get()))
+    }
+
+    /** Brought back by the system, without the launch screen: the ledger list is not in yet. */
+    @Test
+    fun whooingNotificationBadge_isFetched_onceTheSessionIsReady() {
+        seedSession(app)
+        fake.delays["api/sections.json"] = 700
+        launch()
+        assertFalse(wimple.isInitializedFinished)
+
+        drainUntil { fake.requested("api/notifications.json") }
+    }
+
+    /** The launch dialogs wait for a login: the backup's owner cannot be checked before. */
+    @Test
+    fun withoutASession_theFirstRunCheckIsNotUsedUp() {
+        AppFlowTestSupport.authPrefs(app).edit().remove("backup_first_run_checked").apply()
+
+        launch()
+        AppFlowTestSupport.settle(200)
+
+        assertFalse(AppFlowTestSupport.authPrefs(app).getBoolean("backup_first_run_checked", false))
+    }
+
     @Test
     fun openMenuExtra_routesToThatScreen_andIsUsedOnce() {
         seedSession(app)

@@ -202,6 +202,72 @@ class SplashScreenActivityTest {
         drainUntil { mainScreenOpened(activity) }
     }
 
+    /** Every screen [activity] asked for since the start, oldest first. */
+    private fun startedScreens(activity: SplashScreenActivity) =
+        generateSequence { shadowOf(activity).nextStartedActivity }.map { it.component?.className }.toList()
+
+    /**
+     * The token was revoked on Whooing: the 405 restarts the app at the login page. The same
+     * answer also counted as "login done", and the main screen was opened beside it.
+     */
+    @Test
+    fun aRevokedToken_atTheStart_goesToTheLoginPage_andNotToTheMainScreen() {
+        agreeTerms(app)
+        seedSession(app, sectionId = "s1")
+        fake.custom["api/sections.json"] = """{"code":405,"message":"token"}"""
+
+        val activity = launch().get()
+        drainUntil { !wimple.isAuthed }
+        AppFlowTestSupport.settle(500)
+
+        assertEquals(listOf<String?>(SplashScreenActivity::class.java.name), startedScreens(activity))
+        assertFalse(wimple.isInitializedFinished)
+    }
+
+    /** A server that does not answer held the splash screen for up to 15 s per address. */
+    @Test
+    fun aServerThatDoesNotAnswer_doesNotHoldTheApp_whenALedgerIsKnown() {
+        agreeTerms(app)
+        seedSession(app, sectionId = "s1")
+        fake.delays["api/sections.json"] = 2500
+
+        val activity = launch().get()
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
+
+        assertTrue(mainScreenOpened(activity))
+    }
+
+    /** Home pressed during the login: the app must not jump to the front, nor close unseen. */
+    @Test
+    fun leftInTheBackground_theMainScreenWaitsForTheReturn() {
+        agreeTerms(app)
+        seedSession(app, sectionId = "s1")
+        fake.delays["api/sections.json"] = 700
+        val controller = launch()
+        controller.pause().stop()
+        assertFalse(wimple.isInitializedFinished)
+        drainUntil { wimple.isInitializedFinished }
+        AppFlowTestSupport.settle(300)
+        assertFalse(controller.get().isFinishing)
+        assertFalse(mainScreenOpened(controller.get()))
+
+        controller.restart().start().resume()
+        drainUntil { mainScreenOpened(controller.get()) }
+    }
+
+    /** "isolation":"n" means an ordinary ledger; it was read as "no default ledger". */
+    @Test
+    fun aDefaultLedgerMarkedNotIsolated_isTaken() {
+        agreeTerms(app)
+        seedSession(app, sectionId = null)
+        fake.defaultSection = fake.defaultSection.replace("\"title\":\"우리집\"", "\"title\":\"우리집\",\"isolation\":\"n\"")
+
+        val activity = launch().get()
+        drainUntil { mainScreenOpened(activity) }
+
+        assertEquals("s7", authPrefs(app).getString("section_id", null))
+    }
+
     // -------------------- login page --------------------
 
     @Test
