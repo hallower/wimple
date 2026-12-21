@@ -487,6 +487,127 @@ class TransactionScreensTest {
         assertTrue(shown(), shown().startsWith(day(1)))
     }
 
+    /** An entry of 0 is not booked. */
+    @Test
+    fun aZeroAmount_isNotBooked() {
+        val activity = openForm()
+        tapAccount(activity.leftList(), 5)
+        tapAccount(activity.rightList(), 1)
+        activity.title().setText("커피")
+
+        activity.submit().performClick()
+        settle()
+
+        assertFalse(fake.requested("POST", "api/entries/latest.json_array"))
+        assertEquals(app.getString(R.string.insert_invalid_amount), activity.snackbarText())
+    }
+
+    private fun queuedNotification(): String {
+        LocalReviewQueue.add(app, "com.kbcard", "KB카드", "[KB카드] 출금", "스타벅스 4,500원")
+        return LocalReviewQueue.getAll(app).single().id
+    }
+
+    private fun reviewPrefill(id: String) =
+        Intent(app, WimpleActivity::class.java)
+            .putExtra(WimpleActivity.EXTRA_OPEN_MENU, R.id.menu_transaction_insert)
+            .putExtra(WimpleActivity.EXTRA_PREFILL_TITLE, "스타벅스")
+            .putExtra(WimpleActivity.EXTRA_PREFILL_AMOUNT, 4500.0)
+            .putExtra(WimpleActivity.EXTRA_REVIEW_ITEM_ID, id)
+            .putExtra(WimpleActivity.EXTRA_REVIEW_MERCHANT, "스타벅스")
+            .putExtra(WimpleActivity.EXTRA_REVIEW_KIND, "expense")
+
+    private fun editEntryE1(activity: WimpleActivity) {
+        WimpleActivity.sm(CommandID.MODIFY_ENTRY, Entry(JSONObject(entryRow("e1", yesterday, "점심"))))
+        idleMain()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        drainUntil { accountsLoaded(activity) }
+        ready()
+        settle()
+    }
+
+    /**
+     * A notification opened for manual entry while an entry was being edited is booked as a
+     * new entry. The form stayed in edit mode, and Save overwrote the edited entry with it.
+     */
+    @Test
+    fun aNotificationOpenedWhileEditing_isBookedAsNew_andTheEditedEntryIsLeftAlone() {
+        val id = queuedNotification()
+        val controller = launch(R.id.menu_transaction_list)
+        val activity = controller.get()
+        editEntryE1(activity)
+        assertEquals(app.getString(R.string.mode_entry_modify), activity.submit().text.toString())
+
+        controller.newIntent(reviewPrefill(id))
+        idleMain()
+        assertEquals(app.getString(R.string.mode_entry_insert), activity.submit().text.toString())
+        tapAccount(activity.leftList(), 5)
+        tapAccount(activity.rightList(), 1)
+        activity.submit().performClick()
+        drainUntil { fake.requested("POST", "api/entries/latest.json_array") }
+
+        assertFalse(fake.requested("PUT", "api/entries/e1.json_array"))
+        drainUntil { LocalReviewQueue.count(app) == 0 }
+    }
+
+    /**
+     * An entry edited after a notification was opened, and left, for manual entry: the
+     * modification is no booking of that notification. It stays queued and nothing is learned.
+     */
+    @Test
+    fun editingAnEntry_endsTheReviewSessionTheFormWasIn() {
+        val id = queuedNotification()
+        val controller = launch(R.id.menu_transaction_insert)
+        val activity = controller.get()
+        drainUntil { accountsLoaded(activity) }
+        controller.newIntent(reviewPrefill(id))
+        idleMain()
+
+        editEntryE1(activity)
+        activity.submit().performClick()
+        drainUntil { activity.snackbarText() == app.getString(R.string.modify_success) }
+        // Then an ordinary entry: it must not close the notification's session either.
+        settle()
+        tapAccount(activity.leftList(), 5)
+        tapAccount(activity.rightList(), 1)
+        activity.title().setText("월세")
+        activity.amount().setText("500000")
+        activity.submit().performClick()
+        drainUntil { activity.snackbarText() == app.getString(R.string.insert_success) }
+        settle()
+
+        assertEquals(1, LocalReviewQueue.count(app))
+        org.junit.Assert.assertNull(kr.blogspot.charlie0301.wimple.impl.db.MerchantMappingDBHandler(app).find("스타벅스", "expense"))
+    }
+
+    /** A memo deleted in the form is deleted on the entry: an empty memo is sent too. */
+    @Test
+    fun aModification_sendsTheMemoEvenWhenEmpty() {
+        val activity = launch(R.id.menu_transaction_list).get()
+        editEntryE1(activity)
+
+        activity.submit().performClick()
+        drainUntil { fake.requested("PUT", "api/entries/e1.json_array") }
+
+        val body = fake.body("PUT", "api/entries/e1.json_array")!!
+        assertTrue(body, body.split("&").contains("memo="))
+    }
+
+    /** A recent item whose account is not listed leaves that side empty, not on the last pick. */
+    @Test
+    fun aRecentItemWithAnUnlistedAccount_leavesThatSideToBeChosen() {
+        fake.latestItems = """{"code":200,"rest_of_api":"193","results":[
+            {"item_id":"i9","l_account":"expenses","l_account_id":"x999","r_account":"assets","r_account_id":"x1","item":"폐업가게","money":"7000","entry_date":"20261201"}]}"""
+        val activity = openForm()
+        tapAccount(activity.leftList(), 5)
+        val picked = activity.leftTitle()
+
+        activity.latestList().performItemClick(activity.latestList(), 0, 0L)
+        idleMain()
+
+        assertFalse(picked == activity.leftTitle())
+        assertEquals(app.getString(R.string.insert_left_accounts), activity.leftTitle())
+    }
+
     /** An amount typed on the keyboard, not on the pad, is the amount booked. */
     @Test
     fun anAmountTypedOnTheKeyboard_isBooked() {
@@ -622,6 +743,11 @@ class TransactionScreensTest {
         // Once deleted, the server no longer lists the row when the list loads more.
         fake.entries = """{"code":200,"rest_of_api":"194","results":{"rows":[${entryRow("e1", today, "점심")}]}}"""
         assertTrue(activity.listFragment().onContextItemSelected(menuItem))
+        // A deletion cannot be undone: it is confirmed first.
+        idleMain()
+        assertFalse(fake.requested("DELETE", "api/entries/"))
+        val confirm = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+        confirm.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
         drainUntil { fake.requested("DELETE", "api/entries/e2/") }
         drainUntil { activity.entryList().adapter.count == 1 }
 

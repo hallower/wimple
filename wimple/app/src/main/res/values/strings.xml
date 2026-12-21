@@ -482,4 +482,10 @@
     <string name="ai_log_consent_never">다시 묻지 않기</string>
     <string name="ai_log_consent_no_email_app">이메일 앱을 찾을 수 없습니다.</string>
     <string name="chart_other">기타</string>
+    <string name="delete_entry_confirm">\'%1$s\' 항목을 삭제할까요? 되돌릴 수 없습니다.</string>
+    <string name="a11y_previous_day">하루 전</string>
+    <string name="a11y_next_day">하루 뒤</string>
+    <string name="a11y_clear_title">제목 지우기</string>
+    <string name="a11y_pad_back">한 글자 지우기</string>
+    <string name="a11y_pad_clear">금액 지우기</string>
 </resources>

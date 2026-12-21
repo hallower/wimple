@@ -413,6 +413,9 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
             val lv = v as ItemListView
             val acmi = menuInfo as AdapterContextMenuInfo
             val item = lv.getItemAtPosition(acmi.position) as Item
+            // The row pressed, kept as it is: the list can be refilled while the menu is open
+            // (the server's answer, monthly items), and the position then names another row.
+            contextItem = item
 
             menu.setHeaderTitle(item.item)
 
@@ -421,23 +424,36 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
         //super.onCreateContextMenu(menu, v, menuInfo);
     }
 
+    private var contextItem: Item? = null
+
+    /** A deletion cannot be undone: it is asked once more, naming the row. */
+    private fun confirmDelete(selectedItem: Item) {
+        val ctx = context ?: return
+        androidx.appcompat.app.AlertDialog.Builder(ctx)
+            .setMessage(getString(R.string.delete_entry_confirm, selectedItem.item))
+            .setPositiveButton(R.string.context_menu_delete_item) { _, _ -> delete(selectedItem) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun delete(selectedItem: Item) {
+        Log.d(LOG_TAG, "removing item id=${selectedItem.id}")
+        // 9 : item, 7 : entry
+        if (selectedItem.dateValue.startsWith("9")) {
+            wimple.removeMonthlyItem(selectedItem.id)
+        } else {
+            wimple.removeEntry(selectedItem.id)
+        }
+    }
+
     override fun onContextItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
             R.string.context_menu_delete_item -> {
-                val info = item.menuInfo as AdapterContextMenuInfo
-
-                val selectedItem = entryAdapter.getItem(info.position) as Item
-
-                Log.d(LOG_TAG, "removing item pos=${info.position}, name=${selectedItem.item}")
-                //mAdapter.remove(info.position);
-
-                // 9 : item, 7 : entry
-                if (selectedItem.dateValue.startsWith("9")) {
-                    wimple.removeMonthlyItem(selectedItem.id)
-                } else {
-                    wimple.removeEntry(selectedItem.id)
-                }
-
+                val selectedItem = contextItem
+                    ?: (item.menuInfo as? AdapterContextMenuInfo)?.let { entryAdapter.getItem(it.position) as? Item }
+                    ?: return true
+                contextItem = null
+                confirmDelete(selectedItem)
                 return true
             }
 

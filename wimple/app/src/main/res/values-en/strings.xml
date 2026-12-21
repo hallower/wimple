@@ -456,4 +456,10 @@
     <string name="ai_log_consent_never">Don\'t ask again</string>
     <string name="ai_log_consent_no_email_app">No email app found.</string>
     <string name="chart_other">Other</string>
+    <string name="delete_entry_confirm">Delete \'%1$s\'? This cannot be undone.</string>
+    <string name="a11y_previous_day">Previous day</string>
+    <string name="a11y_next_day">Next day</string>
+    <string name="a11y_clear_title">Clear title</string>
+    <string name="a11y_pad_back">Delete one digit</string>
+    <string name="a11y_pad_clear">Clear amount</string>
 </resources>

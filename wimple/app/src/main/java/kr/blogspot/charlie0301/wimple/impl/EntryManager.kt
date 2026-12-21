@@ -535,11 +535,10 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
                 "r_account" to right.what,
                 "r_account_id" to right.id,
                 "item" to title,
-                "money" to formatMoney(amount)
+                "money" to formatMoney(amount),
+                // Sent also when empty: left out, a memo deleted in the form stayed on the entry.
+                "memo" to memo
             )
-            if (memo.isNotEmpty()) {
-                params.add("memo" to memo)
-            }
             return formEncode(*params.toTypedArray())
         }
 

@@ -66,6 +66,27 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
     private var pendingLeftAccountId: String? = null
     private var pendingRightAccountId: String? = null
     private var activeReviewItemId: String? = null
+
+    /**
+     * The review row as it was when Save was pressed. The answer is matched to it, not to
+     * whatever row the form holds when the answer arrives: a row opened meanwhile used to
+     * be learned from and removed in place of the one booked, which then stayed queued.
+     */
+    private data class SubmittedReview(
+        val itemId: String,
+        val partnerItemId: String?,
+        val merchant: String?,
+        val kind: String?,
+        val notificationText: String?,
+        val notificationTitle: String?,
+        val left: Account?,
+        val right: Account?,
+        val finalMerchant: String,
+        val amount: Double
+    )
+    private var submittedReview: SubmittedReview? = null
+    // A prefill arrived after Save was pressed: the form holds that one now, not the booked one.
+    private var prefilledSinceSubmit = false
     private var activeReviewPartnerItemId: String? = null
     private var activeReviewMerchant: String? = null
     private var activeReviewKind: String? = null
@@ -264,6 +285,14 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
         date: Long? = null
     ) {
         if (_binding == null) return
+        prefilledSinceSubmit = true
+        // A prefill is a new entry. Opened while an entry was being edited, the form stayed in
+        // edit mode, and Save overwrote the entry being edited with the notification's.
+        if (this.toolMode != CurrentToolMode.INSERT) {
+            this.editingItem = null
+            this.toolMode = CurrentToolMode.INSERT
+            this.setSubmitButton(this.toolMode)
+        }
         // A review row starts from a clean form: the same fragment instance is reused from
         // one row to the next, and a row with no merchant or amount must not inherit the
         // previous row's title, amount, date or accounts.
@@ -360,23 +389,23 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
      *   3. Clear the review fields so the next non-review submit doesn't re-fire this.
      */
     private fun closeReviewSessionOnSuccess() {
-        val itemId = activeReviewItemId ?: return
+        val booked = submittedReview ?: return
+        submittedReview = null
+        val itemId = booked.itemId
         val ctx = context
         if (ctx != null) {
-            val kind = activeReviewKind
+            val kind = booked.kind
             // Bank/account names ("MG새마을금고", "입출금통장", "계좌이체") must not key a mapping or
             // a shot: every later notification from that bank would inherit this row's accounts.
             val accounts = WimpleImpl.getInstance()?.cachedAccounts.orEmpty()
-            if (BankNotificationClassifier.isLearnable(ctx, activeReviewMerchant, null, accounts,
+            if (BankNotificationClassifier.isLearnable(ctx, booked.merchant, null, accounts,
                     ClassifierEngineSelector.current(ctx))
-                && !kind.isNullOrBlank()
-                && ::leftAccountListAdapter.isInitialized
-                && ::rightAccountListAdapter.isInitialized) {
-                val left = leftAccountListAdapter.selected
-                val right = rightAccountListAdapter.selected
+                && !kind.isNullOrBlank()) {
+                val left = booked.left
+                val right = booked.right
                 if (left != null && right != null) {
                     MerchantMappingDBHandler(ctx).upsert(
-                        activeReviewMerchant!!, kind,
+                        booked.merchant!!, kind,
                         left.what, left.id,
                         right.what, right.id
                     )
@@ -386,32 +415,36 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
             // final values, since the user may have corrected merchant or amount. The shot
             // table is separate from the merchant mapping above — that one keys on merchant
             // for AI bypass, this one is keyed on body for prompt grounding.
-            val notiText = activeReviewNotificationText
-            val finalMerchant = binding.insertEntryTitle.text?.toString()?.trim().orEmpty()
-            val finalAmount = amountValue.takeIf { it > 0.0 }?.toLong() ?: 0L
+            val notiText = booked.notificationText
+            val finalMerchant = booked.finalMerchant
+            val finalAmount = booked.amount.takeIf { it > 0.0 }?.toLong() ?: 0L
             if (!notiText.isNullOrBlank()
                 && !kind.isNullOrBlank()
                 && !BankNotificationClassifier.isUnlearnableMerchant(finalMerchant, null, accounts)
                 && finalAmount > 0L) {
                 ExtractionExampleDBHandler(ctx).upsert(
                     notiText, kind, finalMerchant, finalAmount,
-                    notificationTitle = activeReviewNotificationTitle.orEmpty()
+                    notificationTitle = booked.notificationTitle.orEmpty()
                 )
             }
             // Issue #26 shadow mode (debug, dev toggle): score the rule engine against this booking.
-            if (::leftAccountListAdapter.isInitialized && ::rightAccountListAdapter.isInitialized) {
-                val left = leftAccountListAdapter.selected
-                val right = rightAccountListAdapter.selected
-                if (left != null && right != null) {
-                    ShadowMode.onBooked(ctx, itemId, ShadowMode.VIA_MANUAL, kind, finalMerchant,
-                        amountValue.takeIf { it > 0.0 }, left, right, activeReviewPartnerItemId)
-                }
+            if (booked.left != null && booked.right != null) {
+                ShadowMode.onBooked(ctx, itemId, ShadowMode.VIA_MANUAL, kind, finalMerchant,
+                    booked.amount.takeIf { it > 0.0 }, booked.left, booked.right, booked.partnerItemId)
             }
             LocalReviewQueue.removeById(ctx, itemId)
-            activeReviewPartnerItemId?.let {
+            booked.partnerItemId?.let {
                 LocalReviewQueue.removeById(ctx, it)
             }
         }
+        // The toolbar badge counts the queue; this row has just left it.
+        (activity as? WimpleActivity)?.refreshReviewQueueBadge()
+        // The form still holds this row: its session ends. A row opened since keeps its own.
+        if (activeReviewItemId == itemId) endReviewSession()
+    }
+
+    /** Ends the review session the form is in, if any: what follows is an ordinary entry. */
+    private fun endReviewSession() {
         activeReviewItemId = null
         activeReviewPartnerItemId = null
         activeReviewMerchant = null
@@ -425,8 +458,6 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
         if (_binding != null) {
             binding.reviewNotificationPanel.visibility = View.GONE
         }
-        // The toolbar badge counts the queue; this row has just left it.
-        (activity as? WimpleActivity)?.refreshReviewQueueBadge()
     }
 
     private fun setupTitleAndSubmit() {
@@ -501,11 +532,27 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
                 }
 
             } else {
+                prefilledSinceSubmit = false
+                submittedReview = activeReviewItemId?.let { id ->
+                    SubmittedReview(
+                        itemId = id,
+                        partnerItemId = activeReviewPartnerItemId,
+                        merchant = activeReviewMerchant,
+                        kind = activeReviewKind,
+                        notificationText = activeReviewNotificationText,
+                        notificationTitle = activeReviewNotificationTitle,
+                        left = this.leftAccountListAdapter.selected,
+                        right = this.rightAccountListAdapter.selected,
+                        finalMerchant = binding.insertEntryTitle.text?.toString()?.trim().orEmpty(),
+                        amount = amount
+                    )
+                }
                 val res = this.wimple.makeEntry(this.datePicker.selectedDate,
                         this.leftAccountListAdapter.selected, this.rightAccountListAdapter.selected,
                         binding.insertEntryTitle.text.toString(), amount, binding.insertMemo.text.toString())
 
                 if (!res) {
+                    submittedReview = null
                     binding.btnSubmit.isEnabled = true
                     WimpleActivity.sm(CommandID.TOAST_LONG, this.resources.getString(R.string.insert_failed))
                 } else {
@@ -806,9 +853,8 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
     private fun setEntry(entry: Item) {
         selected = entry
         binding.insertEntryTitle.setText(entry.item)
-        if (entry is Entry) {
-            binding.insertMemo.setText(entry.memo)
-        }
+        // A monthly item has no memo: the last edited entry's, hidden by default, was booked with it.
+        binding.insertMemo.setText(if (entry is Entry) entry.memo else "")
         this.setAmount(entry.amount)
 
         if (this.toolMode == CurrentToolMode.EDITING) {
@@ -826,6 +872,10 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
         val selectedLeftGroup = this.leftAccountListAdapter.setSelected(leftAccountID)
         if (selectedLeftGroup == -1) {
             Log.e(LOG_TAG, "Can't select left category!!!, $leftAccountID")
+            // An account not listed (closed, or not open on this date) leaves the side empty:
+            // keeping the one chosen before booked the entry on it.
+            this.leftAccountListAdapter.clearSelection()
+            binding.insertCategoryLeftTitle.text = this.resources.getString(R.string.insert_left_accounts)
             return false
         }
 
@@ -841,6 +891,8 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
         val selectedRightGroup = this.rightAccountListAdapter.setSelected(rightAccountID)
         if (selectedRightGroup == -1) {
             Log.e(LOG_TAG, "Can't select right category!!!, $rightAccountID")
+            this.rightAccountListAdapter.clearSelection()
+            binding.insertCategoryRightTitle.text = this.resources.getString(R.string.insert_right_accounts)
             return false
         }
 
@@ -870,15 +922,15 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
             return false
         }
 
-        /*
-		Double amount = getAmountValue();
-		if(amount <= 0){
-			Log.e(LOG_TAG, "Invalid entry amount.");
-			Toast.makeText(context, context.getResources().getString(R.string.insert_invalid_amount),
-					Toast.LENGTH_SHORT).show();
-			return false;
-		}
-		 */
+        // 0, a sum below zero or an amount that cannot be read is not booked. An unread
+        // notification opened for manual entry starts at 0, and a pick that keeps the amount
+        // let it be booked as a 0 entry, which closed the queue row.
+        val amount = this.amountValue
+        if (amount.isNaN() || amount.isInfinite() || amount <= 0.0) {
+            Log.e(LOG_TAG, "Invalid entry amount.")
+            WimpleActivity.sm(CommandID.TOAST_SHORT, this.resources.getString(R.string.insert_invalid_amount))
+            return false
+        }
 
         if (!this.leftAccountListAdapter.isSelected) {
             Log.e(LOG_TAG, "left side account is not selected!!!")
@@ -925,6 +977,9 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
         // that the next account-reload could re-stamp into the form.
         pendingLeftAccountId = null
         pendingRightAccountId = null
+        // A cleared form is no longer the notification it was opened for: a session left
+        // open was closed by the next, unrelated entry, and learned from it.
+        endReviewSession()
 
         if (CurrentToolMode.EDITING == this.toolMode) {
             this.editingItem = null
@@ -1096,10 +1151,12 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
                     // review-session ids; clearForms then drops the form widgets' state.
                     closeReviewSessionOnSuccess()
                     WimpleActivity.sm(CommandID.TOAST_SHORT, this.resources.getString(R.string.insert_success))
-                    this.clearForms()
+                    // A notification opened while this one was being sent is in the form now.
+                    if (!prefilledSinceSubmit) this.clearForms()
                     this.wimple.getLatestItems(true)
                     this.wimple.getMonthlyItems(true)
                 } else {
+                    submittedReview = null
                     WimpleActivity.sm(CommandID.TOAST_LONG, this.resources.getString(R.string.insert_failed))
                 }
 
@@ -1111,6 +1168,8 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
                 if (null == obj || obj !is Item)
                     return
 
+                // Editing an entry is no review: the queue row must not be closed by it.
+                endReviewSession()
                 this.toolMode = CurrentToolMode.EDITING
                 this.setSubmitButton(this.toolMode)
 
@@ -1125,6 +1184,7 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
                 if (null == obj || obj !is Item)
                     return
 
+                endReviewSession()
                 this.toolMode = CurrentToolMode.MONTHLY_INSERT
                 this.setSubmitButton(this.toolMode)
 
