@@ -35,6 +35,9 @@ class FakeWhooingServer : Closeable {
     /** Path prefixes (without the leading slash) that answer a server error. */
     val failing = mutableSetOf<String>()
 
+    /** Path prefix (without the leading slash) to the body answered for it, before the defaults. */
+    val custom = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     /** Milliseconds every response is held back, to observe a screen while a request is out. */
     @Volatile
     var delayMs = 0L
@@ -71,6 +74,7 @@ class FakeWhooingServer : Closeable {
                 bodies.add(request.body.readUtf8())
                 val p = path.substringBefore('?').removePrefix("/")
                 if (failing.any { p.startsWith(it) }) return json("""{"code":500,"message":"server"}""")
+                custom.entries.firstOrNull { p.startsWith(it.key) }?.let { return json(it.value) }
                 val body = when {
                     method == "POST" && p == "api/entries/latest.json_array" -> postEntry
                     method == "PUT" && p.startsWith("api/entries/") -> putEntry

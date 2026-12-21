@@ -179,8 +179,9 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
 
         cal.setListener { amount -> binding.insertAmount.setText(DateFormatUtils.getDecimalFormat().format(amount)) }
         // The calculator is shared by every instance of this form; a new form starts from
-        // zero rather than from the digits typed into the previous one.
-        cal.clear()
+        // zero rather than from the digits typed into the previous one. A form the system
+        // rebuilds (dark mode, font size) gets its amount text back, so its digits stay too.
+        if (savedInstanceState == null) cal.clear()
 
         // Apply review-queue prefill (title + amount from the cached classification) if the
         // fragment was opened via BankNotificationReviewActivity → "수동 입력". Args are
@@ -933,8 +934,10 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
                     return
                 }
 
-                // The lists are rebuilt (a date change filters the accounts by date); the
-                // accounts picked by hand are picked again afterwards, when still listed.
+                // The lists are rebuilt (a date change filters the accounts by date, and every
+                // return to the screen reloads them); what is selected now is selected again
+                // afterwards, when still listed. It comes before the latest item's accounts:
+                // the user may have changed an account by hand after picking the item.
                 val pickedLeft = leftAccountListAdapter.takeIf { it.isSelected }?.selected?.id
                 val pickedRight = rightAccountListAdapter.takeIf { it.isSelected }?.selected?.id
 
@@ -985,7 +988,7 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
                     for (idx in 0 until this.leftAccountListAdapter.groupCount)
                         binding.insertCategoryLeft.expandGroup(idx)
 
-                    val selectedID = this.selected?.leftAccountID?.takeIf { it.isNotEmpty() } ?: pickedLeft
+                    val selectedID = pickedLeft ?: this.selected?.leftAccountID?.takeIf { it.isNotEmpty() }
                     if (selectedID != null && !this.selectLeftCategory(selectedID)) {
                         binding.insertCategoryLeftTitle.text = this.resources.getString(R.string.insert_left_accounts)
                     }
@@ -1011,7 +1014,7 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
                     for (idx in 0 until this.rightAccountListAdapter.groupCount)
                         binding.insertCategoryRight.expandGroup(idx)
 
-                    val selectedID = this.selected?.rightAccountID?.takeIf { it.isNotEmpty() } ?: pickedRight
+                    val selectedID = pickedRight ?: this.selected?.rightAccountID?.takeIf { it.isNotEmpty() }
                     if (selectedID != null && !this.selectRightCategory(selectedID)) {
                         binding.insertCategoryRightTitle.text = this.resources.getString(R.string.insert_right_accounts)
                     }

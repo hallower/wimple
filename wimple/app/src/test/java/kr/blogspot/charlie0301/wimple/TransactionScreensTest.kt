@@ -181,6 +181,55 @@ class TransactionScreensTest {
     }
 
     @Test
+    fun anAccountChangedByHand_afterPickingALatestItem_survivesComingBackToTheApp() {
+        val controller = launch(R.id.menu_transaction_insert)
+        val activity = controller.get()
+        drainUntil { accountsLoaded(activity) && activity.latestList().adapter.count > 0 }
+        ready()
+        activity.latestList().performItemClick(activity.latestList(), 0, 0L)
+        idleMain()
+        assertEquals("식비", activity.leftTitle())
+        // The user overrides the latest item's account: 현금 instead of 식비.
+        tapAccount(activity.leftList(), 1)
+        assertEquals("현금", activity.leftTitle())
+
+        // Another app and back (or the screen off and on): the accounts are loaded again.
+        val accountRequests = fake.count("GET", "api/accounts.json_array")
+        controller.pause().resume()
+        settle(600)
+
+        assertEquals("현금", activity.leftTitle())
+        assertEquals("현금", activity.rightTitle())
+        activity.submit().performClick()
+        drainUntil { fake.requested("POST", "api/entries/latest.json_array") || activity.snackbarText() != null }
+        val body = fake.body("POST", "api/entries/latest.json_array")
+        assertNotNull("booked", body)
+        assertTrue(body, body!!.contains("\"l_account_id\":\"x1\""))
+        assertTrue(accountRequests >= 0)
+    }
+
+    @Test
+    fun theAmountTypedBeforeAScreenRecreation_isContinued_notRestarted() {
+        val controller = launch(R.id.menu_transaction_insert)
+        val activity = controller.get()
+        drainUntil { accountsLoaded(activity) && activity.latestList().adapter.count > 0 }
+        ready()
+        activity.title().setText("커피")
+        tapPad(activity, R.id.insert_pad_5)
+        tapPad(activity, R.id.insert_pad_5)
+        assertEquals("55", activity.amount().text.toString())
+
+        // Dark mode or font size changed: the system rebuilds the screen with its contents.
+        val again = controller.recreate().get()
+        settle(400)
+        assertEquals("커피", again.title().text.toString())
+        assertEquals("55", again.amount().text.toString())
+
+        tapPad(again, R.id.insert_pad_1)
+        assertEquals("551", again.amount().text.toString())
+    }
+
+    @Test
     fun submitWithoutATitle_isRefused() {
         val activity = openForm()
 

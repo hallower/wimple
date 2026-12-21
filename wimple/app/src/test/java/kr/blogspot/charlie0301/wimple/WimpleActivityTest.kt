@@ -103,6 +103,20 @@ class WimpleActivityTest {
     }
 
     @Test
+    fun aSectionNameStoredWithTheSuffix_byAnOlderVersion_isShownOnce_andRepaired() {
+        // Older versions stored "가계부 Section" when the user switched sections; the header
+        // then read "가계부 Section Section".
+        seedSession(app)
+        val suffix = app.getString(R.string.section)
+        AppFlowTestSupport.authPrefs(app).edit().putString("section_name", "가계부 $suffix").apply()
+
+        val activity = launch().get()
+
+        drainUntil { wimple.isInitializedFinished && headerText(activity, R.id.section_title) == "가계부 $suffix" }
+        assertEquals("가계부", AppFlowTestSupport.authPrefs(app).getString("section_name", null))
+    }
+
+    @Test
     fun restartAfterProcessDeath_keepsTheChosenSection() {
         // The user works in the second of two sections; the system recreates the main
         // screen directly (no splash) after killing the process in the background.
@@ -231,6 +245,29 @@ class WimpleActivityTest {
             text
         )
         assertEquals("저장했습니다", text.text.toString())
+    }
+
+    /**
+     * A message that arrives while another is showing waits its turn. The snackbar library holds
+     * the waiting one only weakly, so a memory clean-up in that gap used to lose it for good.
+     */
+    @Test
+    fun aMessageWaitingBehindAnother_survivesAMemoryCleanUp() {
+        seedSession(app)
+        val activity = launch().get()
+        WimpleActivity.sm(CommandID.TOAST_SHORT, "첫 번째")
+        idleMain()
+
+        WimpleActivity.sm(CommandID.TOAST_SHORT, "두 번째")
+        val main = shadowOf(Looper.getMainLooper())
+        repeat(200) {
+            System.gc()
+            if (main.isIdle) main.idleFor(java.time.Duration.ofMillis(20)) else main.runOneTask()
+        }
+
+        val shown = activity.findViewById<TextView>(com.google.android.material.R.id.snackbar_text)
+        assertNotNull("the second message was lost", shown)
+        assertEquals("두 번째", shown.text.toString())
     }
 
     @Test

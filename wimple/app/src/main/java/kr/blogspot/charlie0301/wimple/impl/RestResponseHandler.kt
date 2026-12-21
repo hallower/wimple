@@ -47,13 +47,17 @@ internal class RestResponseHandler {
                 }
             }
             405 -> {
-                // Several requests may fail with the same revoked token; clear and restart once.
-                if (!WimpleImpl.getInstance().isAuthed()) {
-                    Log.e(kr.blogspot.charlie0301.wimple.impl.RestResponseHandler.LOG_TAG, "Reauthentication(405) already under way")
-                    return
+                // Several requests may fail with the same revoked token, each on its own
+                // thread and at the same moment (the start fires five at once): the check and
+                // the clearing are one step, so only the first restarts the app.
+                synchronized(REAUTH_LOCK) {
+                    if (!WimpleImpl.getInstance().isAuthed()) {
+                        Log.e(kr.blogspot.charlie0301.wimple.impl.RestResponseHandler.LOG_TAG, "Reauthentication(405) already under way")
+                        return
+                    }
+                    Log.e(kr.blogspot.charlie0301.wimple.impl.RestResponseHandler.LOG_TAG, "Server requests reauthentication(405), restarting this app!!!")
+                    WimpleImpl.getInstance().cleanAuth()
                 }
-                Log.e(kr.blogspot.charlie0301.wimple.impl.RestResponseHandler.LOG_TAG, "Server requests reauthentication(405), restarting this app!!!")
-                WimpleImpl.getInstance().cleanAuth()
 
                 val intent = Intent(this.context, SplashScreenActivity::class.java)
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
@@ -67,5 +71,6 @@ internal class RestResponseHandler {
     companion object {
 
         const val LOG_TAG = "RestResponseHandler"
+        private val REAUTH_LOCK = Any()
     }
 }

@@ -26,6 +26,8 @@ object BankNotifications {
      */
     private const val KEY_REJECTED_JSON = "rejected_json"
     private const val POST_PAYMENT_PATH = "api/entries/outside.json"
+    /** 4xx answers about the session or the quota, not about the notifications sent. */
+    private val TRANSIENT_CLIENT_CODES = setOf(401, 402, 403, 405, 429)
 
     // Rejected-store retention bounds: drop entries older than 2 weeks, and keep at most 100
     // total (oldest-first eviction). The intent is the user reviews failures soon after they
@@ -337,6 +339,15 @@ object BankNotifications {
                         Log.d(LOG_TAG, "[send] ${g.pkg} ok, results.cnt=$cnt (of ${g.items.length()} sent)")
                     }
                     // Don't add to failedIndices — items get cleared from pending.
+                }
+                code in TRANSIENT_CLIENT_CODES -> {
+                    // Not a verdict on these notifications: the quota is used up (402), the
+                    // token was revoked (405, the app restarts at the login) or the request
+                    // was refused for the moment. The same bytes are accepted later.
+                    val msg = json?.optString("message") ?: "no message"
+                    Log.w(LOG_TAG, "[send] ${g.pkg} refused for now code=$code msg='$msg' - " +
+                        "${g.items.length()} items will be kept for retry")
+                    failedIndices.addAll(g.originalIndices)
                 }
                 code in 400..499 -> {
                     // Permanent rejection — "지원하지 않는 형식입니다." per Whooing docs.

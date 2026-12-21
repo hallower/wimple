@@ -430,6 +430,33 @@ class WimpleImplCoreTest {
     }
 
     @Test
+    fun invalidToken_reportedByManyRequestsAtOnce_restartsOnlyOnce() {
+        // At start several requests are out together; a revoked token fails them all at the
+        // same moment, each on its own thread.
+        repeat(20) { round ->
+            app.getSharedPreferences(WimpleImpl.settingsKey, Context.MODE_PRIVATE).edit()
+                .putString("token", "tok").putString("token_secret", "sec").putString("userid", "u1").apply()
+            wimple.resetForTest()
+            wimple.setApplicationContext(app)
+            assertTrue(wimple.isAuthed())
+            val threads = 8
+            val barrier = java.util.concurrent.CyclicBarrier(threads)
+            val workers = (1..threads).map {
+                Thread {
+                    barrier.await()
+                    wimple.handleRESTErrorResponse(405)
+                }.apply { start() }
+            }
+            workers.forEach { it.join(5000) }
+
+            var restarts = 0
+            while (shadowOf(app).nextStartedActivity != null) restarts++
+            assertEquals("round $round", 1, restarts)
+            assertFalse(wimple.isAuthed())
+        }
+    }
+
+    @Test
     fun failedTokenExchange_keepsTheExistingSession() {
         server.enqueue(MockResponse().setResponseCode(400).setBody("""{"code":400}"""))
 

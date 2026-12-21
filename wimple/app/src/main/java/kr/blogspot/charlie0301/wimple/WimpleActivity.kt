@@ -709,6 +709,24 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
     }
 
 
+    /**
+     * The newest snackbar, held here on purpose. While one message is still on screen the
+     * library keeps the next one only through a weak reference, so without this a memory
+     * clean-up in that gap silently drops the message.
+     */
+    private var pendingSnackbar: Snackbar? = null
+
+    private fun showSnackbar(message: String, duration: Int) {
+        val snackbar = Snackbar.make(binding.drawerLayout, message, duration).setAction("Action", null)
+        snackbar.addCallback(object : Snackbar.Callback() {
+            override fun onDismissed(transientBottomBar: Snackbar?, event: Int) {
+                if (pendingSnackbar === transientBottomBar) pendingSnackbar = null
+            }
+        })
+        pendingSnackbar = snackbar
+        snackbar.show()
+    }
+
     @SuppressLint("HandlerLeak")
     private fun setupHandler() {
         val handler = object : Handler() {
@@ -725,11 +743,9 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
 
                 when (command) {
 
-                    CommandID.TOAST_LONG -> Snackbar.make(binding.drawerLayout, obj.toString(), Snackbar.LENGTH_LONG)
-                            .setAction("Action", null).show()
+                    CommandID.TOAST_LONG -> showSnackbar(obj.toString(), Snackbar.LENGTH_LONG)
 
-                    CommandID.TOAST_SHORT -> Snackbar.make(binding.drawerLayout, obj.toString(), Snackbar.LENGTH_SHORT)
-                            .setAction("Action", null).show()
+                    CommandID.TOAST_SHORT -> showSnackbar(obj.toString(), Snackbar.LENGTH_SHORT)
 
                     CommandID.UPDATE_USER_INFO -> {
                         setMyInfoOnMenu(obj as UserInfo)

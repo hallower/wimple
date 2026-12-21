@@ -355,6 +355,24 @@ public class WimpleImpl implements IWimpleImpl {
         return defaultSectionName + " " + ctx.getResources().getString(R.string.section);
     }
 
+    /**
+     * The working section's name as the section list has it. The stored name can be stale:
+     * the section was renamed on the server, or an older version stored it with the
+     * " Section" suffix already attached (the header then showed the suffix twice).
+     */
+    private void refreshSectionName(Collection<Section> sections) {
+        if (sections == null || defaultSectionID == null || defaultSectionID.isEmpty()) return;
+        for (Section section : sections) {
+            if (section == null || !defaultSectionID.equals(section.getId())) continue;
+            String title = section.getTitle();
+            if (title != null && !title.isEmpty() && !title.equals(defaultSectionName)) {
+                defaultSectionName = title;
+                if (authStore != null) authStore.saveSection(defaultSectionID, title);
+            }
+            return;
+        }
+    }
+
     public void setDefaultSectionName(String defaultSectionName) {
         if (null == defaultSectionName ||
                 0 == defaultSectionName.length())
@@ -610,6 +628,9 @@ public class WimpleImpl implements IWimpleImpl {
 
                 case CommandID.CMD_GET_SECTIONS:
                 case CommandID.CMD_GET_SECTIONS_DEFAULT:
+                    if (booleanStatus && obj instanceof Collection) {
+                        refreshSectionName((Collection<Section>) obj);
+                    }
                     isInitializedFinished = true;
                     statusListener.onLoggedIn(booleanStatus);
                     responseListener.onGetAllSectionResponseReceived(booleanStatus, (Collection<Section>) obj);
