@@ -218,7 +218,9 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
                 val list = ArrayList<Entry>()
                 var path = "?section_id=$sectionID&start_date=$oldestDate&end_date=$latestDate"
 
-                path += if (0 > count) {
+                // The comparison used to be the other way round: a requested count was
+                // ignored, and a negative one would have been sent as it was.
+                path += if (count > 0) {
                     "&limit=$count"
                 } else {
                     "&limit=40"
@@ -281,7 +283,7 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
             val list = ArrayList<Entry>()
             var path = "?section_id=$sectionID"
 
-            if (0 > count) {
+            if (count > 0) {
                 path += "&limit=$count"
             }
 

@@ -46,6 +46,18 @@ class WimpleListenerBinderTest {
         return received.last()
     }
 
+    /** A failed temp-token request carries no token; the listener must take that. */
+    @Test
+    fun aFailedTempTokenRequest_arrivesWithoutAToken_andDoesNotThrow() {
+        var seen: Pair<Boolean, String?>? = null
+        binder.onAuthTempToken { ok, token -> seen = ok to token }
+        val listener: kr.blogspot.charlie0301.wimple.impl.IWimpleResponseListener = binder.buildResponseListener()
+
+        listener.onGetAuthTempToken(false, null)
+
+        assertEquals(false to null, seen)
+    }
+
     @Test
     fun statusEvents_becomeLoginMessages() {
         val status = binder.buildStatusListener()

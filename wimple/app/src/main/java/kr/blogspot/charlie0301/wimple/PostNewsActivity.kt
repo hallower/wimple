@@ -180,7 +180,7 @@ class PostNewsActivity : AppCompatActivity() {
         wimple.setApplicationContext(applicationContext)
 
         wimple.setResponseListener(object : IWimpleResponseListener {
-            override fun onGetAuthTempToken(status: Boolean, tempToken: String) {}
+            override fun onGetAuthTempToken(status: Boolean, tempToken: String?) {}
             override fun onGetAuthAccessToken(status: Boolean, result: Map<String, String>) {}
             override fun onGetUserInfoResponseReceived(status: Boolean, info: UserInfo) {}
             override fun onGetAllSectionResponseReceived(status: Boolean, list: Collection<Section>) {}

@@ -46,7 +46,8 @@ class WimpleListenerBinder(
     // ----- response callback slots -----
 
     // Auth callbacks default to no-op: only the splash flow cares about them.
-    private var authTempToken: (Boolean, String) -> Unit = { _, _ -> }
+    // The token is null when the request failed.
+    private var authTempToken: (Boolean, String?) -> Unit = { _, _ -> }
     private var authAccessToken: (Boolean, Map<String, String>) -> Unit = { _, _ -> }
 
     private var userInfo: (Boolean, UserInfo) -> Unit = { status, info ->
@@ -114,7 +115,7 @@ class WimpleListenerBinder(
     fun onNetworkEstablished(block: () -> Unit) = apply { networkEstablished = block }
     fun onNetworkLost(block: () -> Unit) = apply { networkLost = block }
 
-    fun onAuthTempToken(block: (Boolean, String) -> Unit) = apply { authTempToken = block }
+    fun onAuthTempToken(block: (Boolean, String?) -> Unit) = apply { authTempToken = block }
     fun onAuthAccessToken(block: (Boolean, Map<String, String>) -> Unit) = apply { authAccessToken = block }
     fun onUserInfo(block: (Boolean, UserInfo) -> Unit) = apply { userInfo = block }
     fun onAllSection(block: (Boolean, Collection<Section>) -> Unit) = apply { allSection = block }
@@ -156,7 +157,7 @@ class WimpleListenerBinder(
     }
 
     internal fun buildResponseListener(): IWimpleResponseListener = object : IWimpleResponseListener {
-        override fun onGetAuthTempToken(status: Boolean, tempToken: String) =
+        override fun onGetAuthTempToken(status: Boolean, tempToken: String?) =
             authTempToken(status, tempToken)
         override fun onGetAuthAccessToken(status: Boolean, result: Map<String, String>) =
             authAccessToken(status, result)

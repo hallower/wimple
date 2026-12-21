@@ -296,6 +296,40 @@ class WimpleImplCoreTest {
 
     // -------------------- entries --------------------
 
+    /** The row count a caller asks for is what the server is asked for; none means the default page. */
+    @Test
+    fun entries_askForTheRequestedNumberOfRows() {
+        initialise()
+
+        server.enqueue(json("""{"code":200,"results":{"rows":[]}}"""))
+        assertTrue(wimple.getAllEntries("20261221", "20261121", 10))
+        val sized = server.takeRequest(5, TimeUnit.SECONDS)!!.path!!
+        drain { wimple.getApiAvailableSemaphore("getAllEntries").availablePermits() == 1 }
+
+        server.enqueue(json("""{"code":200,"results":{"rows":[]}}"""))
+        assertTrue(wimple.getAllEntries("20261221", "20261121", 0))
+        val defaulted = server.takeRequest(5, TimeUnit.SECONDS)!!.path!!
+        drain { wimple.getApiAvailableSemaphore("getAllEntries").availablePermits() == 1 }
+
+        assertTrue(sized, sized.contains("limit=10"))
+        assertTrue(defaulted, defaulted.contains("limit=40"))
+    }
+
+    @Test
+    fun latestEntries_askForTheRequestedNumberOfRows() {
+        initialise()
+
+        server.enqueue(json("""{"code":200,"results":[]}"""))
+        assertTrue(wimple.getLatestEntries(5, false))
+        val sized = server.takeRequest(5, TimeUnit.SECONDS)!!.path!!
+        server.enqueue(json("""{"code":200,"results":[]}"""))
+        assertTrue(wimple.getLatestEntries(0, false))
+        val unsized = server.takeRequest(5, TimeUnit.SECONDS)!!.path!!
+
+        assertTrue(sized, sized.contains("limit=5"))
+        assertFalse(unsized, unsized.contains("limit"))
+    }
+
     @Test
     fun makeEntry_postsTheEntry_andAnswersTheCallback() {
         initialise()
