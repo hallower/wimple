@@ -154,25 +154,12 @@ class LocalReviewSettingsFragment : PreferenceFragmentCompat() {
             AlertDialog.Builder(ctx)
                 .setTitle(R.string.bank_noti_backup_restore_confirm_title)
                 .setMessage(getString(R.string.bank_noti_backup_restore_confirm_message, whenText))
-                .setPositiveButton(android.R.string.ok) { _, _ -> performRestore(ctx, uri) }
+                .setPositiveButton(android.R.string.ok) { _, _ -> BackupRestoreOffer.restoreFrom(host, uri) }
                 .setNeutralButton(R.string.bank_noti_backup_restore_pick_other) { _, _ ->
                     BackupRestoreOffer.pickAndRestore(host)
                 }
                 .setNegativeButton(android.R.string.cancel, null)
                 .show()
-        }
-    }
-
-    private fun performRestore(ctx: Context, uri: android.net.Uri) {
-        lifecycleScope.launch {
-            val json = ClassificationBackupManager.readBackupJson(ctx, uri)
-            val result = json?.let { ClassificationBackupManager.restore(ctx, it) }
-            if (!isAdded) return@launch
-            if (result == null) {
-                Toast.makeText(ctx, R.string.bank_noti_backup_restore_failed, Toast.LENGTH_LONG).show()
-            } else {
-                Toast.makeText(ctx, BackupRestoreOffer.restoreMessage(ctx, result), Toast.LENGTH_LONG).show()
-            }
         }
     }
 

@@ -245,6 +245,8 @@
     <string name="backup_restore_prompt_title">Previous backup found</string>
     <string name="backup_restore_prompt_message">Found a backup of previously learned classification data. Restore it now?\n\nA backup made on a device with a different classification method (with or without AI) may apply only in part.</string>
     <string name="backup_restore_prompt_restore">Restore</string>
+    <string name="backup_restore_unknown_owner_title">Whose backup is this?</string>
+    <string name="backup_restore_unknown_owner_message">This backup file does not record which Whooing account it belongs to. Restore it only if it was made with the account you are logged in to now.</string>
     <string name="backup_restore_prompt_skip">Skip</string>
     <string name="backup_pick_prompt_title">Choose a backup file</string>
     <string name="backup_pick_prompt_message">If you backed up your classification data before, choose the backup file to restore it.\n\nAfter the app is reinstalled it can\'t find the old backup by itself, so you need to choose it. The file is usually in the Documents/Wimple folder and its name starts with wimple_classification_backup.</string>

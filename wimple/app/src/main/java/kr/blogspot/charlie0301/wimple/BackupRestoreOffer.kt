@@ -239,18 +239,52 @@ object BackupRestoreOffer {
         }
     }
 
-    private fun restoreFrom(activity: AppCompatActivity, uri: Uri, then: () -> Unit) {
+    /**
+     * Reads [uri] and restores it, telling the user what happened; [then] runs afterwards
+     * whatever the outcome. A backup of another account is refused by the restore itself. A
+     * backup written before the owner was recorded could be anybody's, so the user is asked
+     * first whether it is theirs.
+     */
+    fun restoreFrom(activity: AppCompatActivity, uri: Uri, then: () -> Unit = {}) {
         val ctx = activity.applicationContext
         activity.lifecycleScope.launch {
             val json = ClassificationBackupManager.readBackupJson(ctx, uri)
-            val message = when {
+            val refusal = when {
                 json == null -> ctx.getString(R.string.bank_noti_backup_restore_failed)
                 !isBackupJson(json) -> ctx.getString(R.string.backup_pick_not_a_backup)
-                else -> ClassificationBackupManager.restore(ctx, json)?.let { restoreMessage(ctx, it) }
-                    ?: ctx.getString(R.string.bank_noti_backup_restore_failed)
+                else -> null
             }
-            Toast.makeText(ctx, message, Toast.LENGTH_LONG).show()
-            then()
+            if (json == null || refusal != null) {
+                Toast.makeText(ctx, refusal, Toast.LENGTH_LONG).show()
+                then()
+                return@launch
+            }
+            val restore = {
+                activity.lifecycleScope.launch {
+                    val message = ClassificationBackupManager.restore(ctx, json)?.let { restoreMessage(ctx, it) }
+                        ?: ctx.getString(R.string.bank_noti_backup_restore_failed)
+                    Toast.makeText(ctx, message, Toast.LENGTH_LONG).show()
+                    then()
+                }
+            }
+            val ownerUnknown = ClassificationBackupManager.backupUserId(json) == null &&
+                ClassificationBackupManager.currentUserId() != null
+            if (!ownerUnknown) {
+                restore()
+                return@launch
+            }
+            if (activity.isFinishing || activity.isDestroyed) {
+                // Nobody to ask: leave the data alone.
+                then()
+                return@launch
+            }
+            AlertDialog.Builder(activity)
+                .setTitle(R.string.backup_restore_unknown_owner_title)
+                .setMessage(R.string.backup_restore_unknown_owner_message)
+                .setCancelable(false)
+                .setPositiveButton(R.string.backup_restore_prompt_restore) { _, _ -> restore() }
+                .setNegativeButton(android.R.string.cancel) { _, _ -> then() }
+                .show()
         }
     }
 

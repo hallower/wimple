@@ -70,13 +70,16 @@ class BackupPickFlowTest {
 
     private fun learnedRows() = MerchantMappingDBHandler(app).findAll().size
 
-    /** A backup holding one learned merchant, served for [backupUri]; the stores are empty again. */
+    private val oneMapping = """{"merchantNorm":"스타벅스","kind":"expense","lAccountType":"expenses","lAccountId":"x41",
+        "rAccountType":"assets","rAccountId":"x1","lastUsed":1,"hitCount":2}"""
+
+    /**
+     * A backup holding one learned merchant, served for [backupUri]. Unless [content] says
+     * otherwise it was written by the account that is logged in (u1).
+     */
     private fun aBackupFileExists(content: String? = null) {
-        val json = content ?: run {
-            MerchantMappingDBHandler(app).upsert("스타벅스", "expense", "expenses", "x41", "assets", "x1")
-            kr.blogspot.charlie0301.wimple.impl.ClassificationBackupManager.buildBackupJson(app)
-                .also { clearLearned() }
-        }
+        val json = content
+            ?: """{"version":1,"whooingUserId":"u1","merchantMappings":[$oneMapping],"extractionExamples":[]}"""
         shadowOf(app.contentResolver).registerInputStreamSupplier(backupUri) { json.byteInputStream() }
     }
 
@@ -159,6 +162,77 @@ class BackupPickFlowTest {
         activity.pickerAnswers(pickerRequest(activity), backupUri)
 
         drainUntil { learnedRows() == 1 }
+    }
+
+    // -------------------- whose backup is it --------------------
+
+    /** A backup written before the owner was recorded: it could be anybody's. */
+    private fun aBackupWithoutAnOwnerExists() =
+        aBackupFileExists(content = """{"version":1,"merchantMappings":[$oneMapping],"extractionExamples":[]}""")
+
+    @Test
+    fun aBackupOfThisAccount_isRestoredWithoutAnyQuestion() {
+        aBackupFileExists()
+        val activity = launch().get()
+        ShadowDialog.reset()
+
+        BackupRestoreOffer.pickAndRestore(activity)
+        activity.pickerAnswers(pickerRequest(activity), backupUri)
+
+        drainUntil { learnedRows() == 1 }
+        assertNull(ShadowDialog.getLatestDialog())
+    }
+
+    @Test
+    fun aBackupOfAnotherAccount_isRefused() {
+        aBackupFileExists(content = """{"version":1,"whooingUserId":"somebody-else","merchantMappings":[$oneMapping],"extractionExamples":[]}""")
+        val activity = launch().get()
+        ShadowDialog.reset()
+
+        BackupRestoreOffer.pickAndRestore(activity)
+        activity.pickerAnswers(pickerRequest(activity), backupUri)
+
+        drainUntil { ShadowToast.getTextOfLatestToast() == app.getString(R.string.bank_noti_backup_restore_other_user) }
+        assertEquals(0, learnedRows())
+        assertNull("refused outright, nothing to ask", ShadowDialog.getLatestDialog())
+    }
+
+    /** It used to be merged into whoever was logged in, without a word. */
+    @Test
+    fun aBackupWithoutAnOwner_isRestoredOnlyAfterTheUserSaysItIsTheirs() {
+        aBackupWithoutAnOwnerExists()
+        val activity = launch().get()
+        ShadowDialog.reset()
+        var continued = 0
+
+        BackupRestoreOffer.pickAndRestore(activity) { continued++ }
+        activity.pickerAnswers(pickerRequest(activity), backupUri)
+
+        drainUntil { ShadowDialog.getLatestDialog()?.isShowing == true }
+        assertEquals("nothing is restored before the answer", 0, learnedRows())
+        assertEquals(0, continued)
+
+        latestDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        drainUntil { learnedRows() == 1 }
+        drainUntil { continued == 1 }
+    }
+
+    @Test
+    fun aBackupWithoutAnOwner_isLeftAlone_whenTheUserDeclines_andTheFlowGoesOn() {
+        aBackupWithoutAnOwnerExists()
+        val activity = launch().get()
+        ShadowDialog.reset()
+        var continued = 0
+
+        BackupRestoreOffer.pickAndRestore(activity) { continued++ }
+        activity.pickerAnswers(pickerRequest(activity), backupUri)
+        drainUntil { ShadowDialog.getLatestDialog()?.isShowing == true }
+
+        latestDialog().getButton(DialogInterface.BUTTON_NEGATIVE).performClick()
+        idleMain()
+
+        assertEquals(1, continued)
+        assertEquals(0, learnedRows())
     }
 
     // -------------------- the screen is recreated while the picker is in front --------------------
