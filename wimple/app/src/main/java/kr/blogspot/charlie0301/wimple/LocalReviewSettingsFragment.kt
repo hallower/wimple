@@ -118,7 +118,10 @@ class LocalReviewSettingsFragment : PreferenceFragmentCompat() {
         }
         val uri = ClassificationBackupManager.findExistingBackupUri(ctx)
         if (uri == null) {
-            Toast.makeText(ctx, R.string.bank_noti_backup_restore_none_found, Toast.LENGTH_SHORT).show()
+            // Not found by name (e.g. written by a previous install): let the user pick it.
+            (activity as? androidx.appcompat.app.AppCompatActivity)?.let {
+                BackupRestoreOffer.pickAndRestore(it)
+            } ?: Toast.makeText(ctx, R.string.bank_noti_backup_restore_none_found, Toast.LENGTH_SHORT).show()
             return
         }
         val timestamp = ClassificationBackupManager.lastBackupTimestamp(ctx)
@@ -379,7 +382,7 @@ class LocalReviewSettingsFragment : PreferenceFragmentCompat() {
         val forwardOn = prefs.getBoolean(BankNotificationListener.KEY_BANK_NOTI_FORWARD, false)
         if (!forwardOn) {
             toggle.isChecked = true
-            maybeShowAppPickerForAiEnable(ctx, prefs)
+            offerRestoreThenAppPicker(ctx, prefs)
             return
         }
         AlertDialog.Builder(ctx)
@@ -387,10 +390,22 @@ class LocalReviewSettingsFragment : PreferenceFragmentCompat() {
             .setMessage(R.string.bank_noti_local_review_dual_warning_message)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 toggle.isChecked = true
-                maybeShowAppPickerForAiEnable(ctx, prefs)
+                offerRestoreThenAppPicker(ctx, prefs)
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+    }
+
+    /** Nothing learned yet: offer the backup restore first, then the bank-app picker. */
+    private fun offerRestoreThenAppPicker(ctx: Context, prefs: android.content.SharedPreferences) {
+        val host = activity as? androidx.appcompat.app.AppCompatActivity
+        if (host == null) {
+            maybeShowAppPickerForAiEnable(ctx, prefs)
+            return
+        }
+        BackupRestoreOffer.offerOnEnable(host) {
+            if (isAdded) maybeShowAppPickerForAiEnable(ctx, prefs)
+        }
     }
 
     /**

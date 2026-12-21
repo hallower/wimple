@@ -162,8 +162,14 @@ object ClassificationBackupManager {
 
     // -------------------- discovery + restore --------------------
 
-    /** Fixed-name lookup — no persisted URI/permission required, so this also finds a backup
-     *  left behind by a previous install of this app (see class doc). */
+    /**
+     * Name lookup — no persisted URI/permission required. Without storage permission
+     * MediaStore lists only files this install owns: a backup written by a previous install
+     * (before an uninstall) is NOT found here; [kr.blogspot.charlie0301.wimple.BackupRestoreOffer]
+     * lets the user pick it instead. The name is matched as a prefix because MediaStore
+     * renames a new file ("… (1).json") when the old one still occupies the name; without
+     * that, every periodic backup after a reinstall would create yet another file.
+     */
     fun findExistingBackupUri(ctx: Context): Uri? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         return try {
@@ -171,9 +177,9 @@ object ClassificationBackupManager {
             ctx.contentResolver.query(
                 collection,
                 arrayOf(MediaStore.MediaColumns._ID),
-                "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
-                arrayOf(BACKUP_DISPLAY_NAME, BACKUP_RELATIVE_PATH),
-                null
+                "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
+                arrayOf("${BACKUP_DISPLAY_NAME.removeSuffix(".json")}%.json", BACKUP_RELATIVE_PATH),
+                "${MediaStore.MediaColumns.DATE_MODIFIED} DESC"
             )?.use { c ->
                 if (c.moveToFirst()) {
                     val id = c.getLong(c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID))

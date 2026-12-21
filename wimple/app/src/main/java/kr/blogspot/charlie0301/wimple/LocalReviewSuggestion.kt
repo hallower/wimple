@@ -139,6 +139,12 @@ object LocalReviewSuggestion {
             R.string.local_review_suggestion_enabled,
             Toast.LENGTH_SHORT
         ).show()
+        // Nothing learned yet: offer the backup restore first (file picker when the backup
+        // can't be found, e.g. after a reinstall), then continue to the bank-app picker.
+        BackupRestoreOffer.offerOnEnable(activity) { openPickerIfNoApps(activity, prefs) }
+    }
+
+    private fun openPickerIfNoApps(activity: AppCompatActivity, prefs: SharedPreferences) {
         // 앱 선택 없이 AI 분류 베타만 켠 경우 금융앱 선택창을 띄워 KEY_BANK_NOTI_APPS를 채운다.
         // 이미 외부입력 플로우를 거쳐 앱이 선택돼 있으면 스킵한다.
         val apps = prefs.getStringSet(BankNotificationListener.KEY_BANK_NOTI_APPS, emptySet()) ?: emptySet()

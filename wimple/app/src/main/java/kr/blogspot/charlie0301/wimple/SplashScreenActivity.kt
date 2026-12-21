@@ -23,6 +23,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import kr.blogspot.charlie0301.wimple.databinding.ActivitySplashScreenBinding
@@ -33,7 +34,6 @@ import kr.blogspot.charlie0301.wimple.impl.WimpleImpl
 import kr.blogspot.charlie0301.wimple.impl.util.DateFormatUtils
 import kr.blogspot.charlie0301.wimple.model.*
 import java.util.*
-import java.util.concurrent.Executors
 import androidx.core.net.toUri
 
 
@@ -47,6 +47,7 @@ class SplashScreenActivity : AppCompatActivity() {
     private var cacheRefreshed = false
     private var isLogInProcessDone = false
     private var isBiometricAuthDone = true
+    private var movedToMain = false
 
     override fun onResume() {
         settings = applicationContext.getSharedPreferences(WimpleImpl.settingsKey, MODE_PRIVATE)
@@ -199,19 +200,21 @@ class SplashScreenActivity : AppCompatActivity() {
                     .setSubtitle(applicationContext.resources.getString(R.string.biometric_sign_in_description))
                     .setNegativeButtonText(applicationContext.resources.getString(R.string.user_cancel))
                     .build()
-                val biometricPrompt = BiometricPrompt(this, Executors.newSingleThreadExecutor(),
+                // Callbacks on the main thread, like the login result (finishedAuthentication):
+                // the two "done" flags are then never read and written concurrently. With a
+                // background executor both sides could miss each other and leave the app
+                // stuck on the splash screen.
+                val biometricPrompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
                     object : BiometricPrompt.AuthenticationCallback() {
                         override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                             super.onAuthenticationError(errorCode, errString)
-                            runOnUiThread {
-                                exitApplication("${applicationContext.resources.getString(R.string.need_biometric_authentication)} ( $errString )")
-                            }
+                            exitApplication("${applicationContext.resources.getString(R.string.need_biometric_authentication)} ( $errString )")
                         }
 
                         override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                             super.onAuthenticationSucceeded(result)
-                            if (isLogInProcessDone) moveToMain()
                             isBiometricAuthDone = true
+                            moveToMainWhenReady()
                         }
                     })
 
@@ -456,11 +459,17 @@ class SplashScreenActivity : AppCompatActivity() {
         isLogInProcessDone = true
 
         sm(CommandID.SHOW_STATUS, applicationContext.resources.getString(R.string.loggin_end))
-        if(isBiometricAuthDone){
-            moveToMain()
-        }else{
+        if (!isBiometricAuthDone) {
             sm(CommandID.SHOW_STATUS, applicationContext.resources.getString(R.string.loggin_wait_for_authentication))
         }
+        moveToMainWhenReady()
+    }
+
+    /** Main thread only. Moves on once both login and (if asked) biometric auth are done. */
+    private fun moveToMainWhenReady() {
+        if (movedToMain || !isLogInProcessDone || !isBiometricAuthDone) return
+        movedToMain = true
+        moveToMain()
     }
 
     private fun exitApplication(toastMessage: String) {
