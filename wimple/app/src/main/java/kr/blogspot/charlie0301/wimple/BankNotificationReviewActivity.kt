@@ -148,6 +148,9 @@ class BankNotificationReviewActivity : AppCompatActivity() {
         confirmController.attach()
         refreshDualUseBanner()
         refresh()
+        // A phone that can run the model but has not fetched it yet: ask for the download
+        // now. Rows are classified from confirmed entries until it is there.
+        GenAiAvailability.ensureModel(applicationContext)
         startClassificationPass()
         // Rows added or removed while the screen is in front (a notification arriving, a
         // booking finishing) show up at once, and new rows get classified without leaving.

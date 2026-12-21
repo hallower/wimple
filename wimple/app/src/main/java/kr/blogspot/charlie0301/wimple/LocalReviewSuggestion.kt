@@ -149,6 +149,7 @@ object LocalReviewSuggestion {
         prefs.edit()
             .putBoolean(BankNotificationListener.KEY_BANK_NOTI_LOCAL_REVIEW, true)
             .apply()
+        GenAiAvailability.ensureModel(activity.applicationContext)
         Toast.makeText(
             activity,
             R.string.local_review_suggestion_enabled,

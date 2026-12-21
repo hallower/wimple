@@ -279,11 +279,29 @@ class LocalReviewSettingsFragment : PreferenceFragmentCompat() {
         super.onDisplayPreferenceDialog(preference)
     }
 
+    /** Follows a model download while this screen is in front: the summary changes with it. */
+    private val statusListener =
+        android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == GenAiAvailability.KEY_CACHED_STATUS && isAdded) applyState()
+        }
+
+    override fun onPause() {
+        context?.let {
+            PreferenceManager.getDefaultSharedPreferences(it)
+                .unregisterOnSharedPreferenceChangeListener(statusListener)
+        }
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
         applyState()
         refreshBankAppEntries()
         refreshBackupSummary()
+        context?.let {
+            PreferenceManager.getDefaultSharedPreferences(it)
+                .registerOnSharedPreferenceChangeListener(statusListener)
+        }
         // Kick a fresh availability check on every entry — cheap binder call into AICore.
         // When it completes we re-apply state so DOWNLOADABLE / DOWNLOADING / AVAILABLE
         // resolve to the right summary even if the cached value was stale.
@@ -427,6 +445,7 @@ class LocalReviewSettingsFragment : PreferenceFragmentCompat() {
         val forwardOn = prefs.getBoolean(BankNotificationListener.KEY_BANK_NOTI_FORWARD, false)
         if (!forwardOn) {
             toggle.isChecked = true
+            GenAiAvailability.ensureModel(ctx.applicationContext)
             offerRestoreThenAppPicker(ctx, prefs)
             return
         }
@@ -435,6 +454,7 @@ class LocalReviewSettingsFragment : PreferenceFragmentCompat() {
             .setMessage(R.string.bank_noti_local_review_dual_warning_message)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 toggle.isChecked = true
+                GenAiAvailability.ensureModel(ctx.applicationContext)
                 offerRestoreThenAppPicker(ctx, prefs)
             }
             .setNegativeButton(android.R.string.cancel, null)

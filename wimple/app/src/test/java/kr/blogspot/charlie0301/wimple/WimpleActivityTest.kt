@@ -17,6 +17,7 @@ import kr.blogspot.charlie0301.wimple.AppFlowTestSupport.seedSession
 import kr.blogspot.charlie0301.wimple.AppFlowTestSupport.skipLaunchPrompts
 import kr.blogspot.charlie0301.wimple.impl.LocalReviewQueue
 import kr.blogspot.charlie0301.wimple.impl.WimpleImpl
+import kr.blogspot.charlie0301.wimple.impl.util.GenAiAvailability
 import kr.blogspot.charlie0301.wimple.model.Item
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -245,6 +246,47 @@ class WimpleActivityTest {
             text
         )
         assertEquals("저장했습니다", text.text.toString())
+    }
+
+    /**
+     * The launch suggestion on a phone that can run the model but has not fetched it yet.
+     * Accepting it promises a one-time download; nothing used to start one.
+     */
+    @Test
+    fun acceptingTheSuggestion_onAPhoneWithTheModelNotFetchedYet_startsTheDownload() {
+        seedSession(app)
+        val downloads = java.util.concurrent.atomic.AtomicInteger()
+        GenAiAvailability.backend = object : GenAiAvailability.Backend {
+            override suspend fun checkStatus() = GenAiAvailability.Status.DOWNLOADABLE
+            override fun download(): kotlinx.coroutines.flow.Flow<GenAiAvailability.DownloadEvent> {
+                downloads.incrementAndGet()
+                return kotlinx.coroutines.flow.flowOf(GenAiAvailability.DownloadEvent.STARTED)
+            }
+        }
+        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(app)
+        prefs.edit()
+            .putString(GenAiAvailability.KEY_CACHED_STATUS, GenAiAvailability.Status.DOWNLOADABLE.name)
+            .putInt(LocalReviewSuggestion.KEY_LAST_VERSION, 0)
+            .commit()
+        android.provider.Settings.Secure.putString(
+            app.contentResolver, "enabled_notification_listeners",
+            "${app.packageName}/${BankNotificationListener::class.java.name}"
+        )
+        try {
+            launch()
+            drainUntil { org.robolectric.shadows.ShadowDialog.getLatestDialog()?.isShowing == true }
+            assertEquals("nothing is fetched before the user says yes", 0, downloads.get())
+
+            val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            idleMain()
+
+            assertTrue(prefs.getBoolean(BankNotificationListener.KEY_BANK_NOTI_LOCAL_REVIEW, false))
+            drainUntil { downloads.get() == 1 }
+        } finally {
+            GenAiAvailability.resetForTest()
+            android.provider.Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", "")
+        }
     }
 
     /**
