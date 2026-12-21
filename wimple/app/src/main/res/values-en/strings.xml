@@ -96,6 +96,7 @@
     <string name="entry_modify_notice">Modify a trasanction</string>
     <string name="month_item_modify_notice">The monthly transaction is choosed.</string>
     <string name="modify_success">Modfiication is succeed.</string>
+    <string name="ledger_not_ready">The ledger is still loading. Please try again in a moment.</string>
     <string name="modify_failed">Tranasction is not modified, Please check network condition.</string>
     <string name="entry_header_asset_p">Assets+</string>
     <string name="entry_header_asset_m">Assets-</string>

@@ -139,6 +139,41 @@ class TransactionScreensTest {
         idleMain()
     }
 
+    /**
+     * The form is usable before the ledger's sections have arrived, and a booking is refused
+     * until then. That refusal used to read "not submitted, check the network".
+     */
+    @Test
+    fun submittingBeforeTheLedgerIsLoaded_saysSo_keepsTheForm_andWorksOnceLoaded() {
+        // An earlier run left the accounts and latest items in the local cache; then the
+        // process was killed, and the screen comes back before the session is loaded again.
+        val earlier = launch(R.id.menu_transaction_insert)
+        drainUntil { accountsLoaded(earlier.get()) && earlier.get().latestList().adapter.count > 0 }
+        ready()
+        earlier.pause().stop().destroy()
+        wimple.resetForTest()
+        fake.delays["api/sections"] = 2500
+
+        val activity = launch(R.id.menu_transaction_insert).get()
+        drainUntil { accountsLoaded(activity) && activity.latestList().adapter.count > 0 }
+        assertFalse("the ledger is still loading", wimple.isInitializedFinished)
+        activity.latestList().performItemClick(activity.latestList(), 0, 0L)
+        idleMain()
+
+        activity.submit().performClick()
+        idleMain()
+
+        assertEquals(app.getString(R.string.ledger_not_ready), activity.snackbarText())
+        assertFalse(fake.requested("POST", "api/entries/latest.json_array"))
+        assertEquals("what was typed is kept", "점심", activity.title().text.toString())
+        assertTrue(activity.submit().isEnabled)
+
+        ready()
+        activity.submit().performClick()
+        drainUntil { fake.requested("POST", "api/entries/latest.json_array") }
+        drainUntil { activity.snackbarText() == app.getString(R.string.insert_success) }
+    }
+
     @Test
     fun entryForm_loadsTheAccountsAndLatestItems() {
         val activity = openForm()

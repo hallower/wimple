@@ -454,6 +454,15 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
                 return@OnClickListener
             }
 
+            // The form can be filled from the local cache before the session is loaded
+            // again (the process was killed and the screen restored). A booking is refused
+            // until then; say that, not "check the network", and keep what was typed.
+            if (!this.wimple.isInitializedFinished) {
+                binding.btnSubmit.isEnabled = true
+                WimpleActivity.sm(CommandID.TOAST_SHORT, this.resources.getString(R.string.ledger_not_ready))
+                return@OnClickListener
+            }
+
             val amount = this.amountValue
             /*
 				if(amount < 0){

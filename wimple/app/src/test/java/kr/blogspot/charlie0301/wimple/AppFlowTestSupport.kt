@@ -42,6 +42,9 @@ class FakeWhooingServer : Closeable {
     @Volatile
     var delayMs = 0L
 
+    /** Path prefix (without the leading slash) to the milliseconds its answers are held back. */
+    val delays = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
     var tempToken = """{"token":"tmp1"}"""
     var accessToken = """{"token":"newtok","token_secret":"newsec","user_id":"u9"}"""
     var user = """{"code":200,"rest_of_api":"199","results":
@@ -73,8 +76,9 @@ class FakeWhooingServer : Closeable {
                 methods.add(method)
                 bodies.add(request.body.readUtf8())
                 val p = path.substringBefore('?').removePrefix("/")
-                if (failing.any { p.startsWith(it) }) return json("""{"code":500,"message":"server"}""")
-                custom.entries.firstOrNull { p.startsWith(it.key) }?.let { return json(it.value) }
+                val held = delays.entries.firstOrNull { p.startsWith(it.key) }?.value ?: delayMs
+                if (failing.any { p.startsWith(it) }) return json("""{"code":500,"message":"server"}""", held)
+                custom.entries.firstOrNull { p.startsWith(it.key) }?.let { return json(it.value, held) }
                 val body = when {
                     method == "POST" && p == "api/entries/latest.json_array" -> postEntry
                     method == "PUT" && p.startsWith("api/entries/") -> putEntry
@@ -91,7 +95,7 @@ class FakeWhooingServer : Closeable {
                     p == "api/notifications.json" -> notifications
                     else -> """{"code":200,"rest_of_api":"100","results":[]}"""
                 }
-                return json(body)
+                return json(body, held)
             }
         }
         server.start()
@@ -116,10 +120,10 @@ class FakeWhooingServer : Closeable {
         WimpleImpl.setServiceHostForTest("https://whooing.com/")
     }
 
-    private fun json(body: String) = MockResponse()
+    private fun json(body: String, heldMs: Long) = MockResponse()
         .setResponseCode(200)
         .setHeader("Content-Type", "application/json; charset=utf-8")
-        .setHeadersDelay(delayMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        .setHeadersDelay(heldMs, java.util.concurrent.TimeUnit.MILLISECONDS)
         .setBody(body)
 }
 

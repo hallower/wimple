@@ -95,6 +95,7 @@
     <string name="entry_modify_notice">기존 거래내역을 수정합니다.</string>
     <string name="month_item_modify_notice">매월 입력 거래를 추가합니다.</string>
     <string name="modify_success">거래가 성공적으로 수정 되었습니다.</string>
+    <string name="ledger_not_ready">가계부 정보를 아직 불러오는 중입니다. 잠시 후 다시 시도해 주세요.</string>
     <string name="modify_failed">거래 수정이 되지 않았습니다. 수정 내용과 네트워크 상태를 확인해 주세요.</string>
     <string name="entry_header_asset_p">자산+</string>
     <string name="entry_header_asset_m">자산-</string>
