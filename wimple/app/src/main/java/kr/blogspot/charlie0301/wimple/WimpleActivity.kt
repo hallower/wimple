@@ -268,6 +268,8 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
     override fun onCreate(savedInstanceState: Bundle?) {
         Log.i(LOG_TAG, "WimpleActivity - onCreate!!!")
         super.onCreate(savedInstanceState)
+        // A backup file picked while this screen was being recreated is restored here.
+        BackupRestoreOffer.attach(this, savedInstanceState)
 
         binding = ActivityWimpleBinding.inflate(layoutInflater)
         setContentView(binding.root)

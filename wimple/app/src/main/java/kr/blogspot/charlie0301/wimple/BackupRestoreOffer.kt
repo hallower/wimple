@@ -17,7 +17,6 @@ import kotlinx.coroutines.withContext
 import kr.blogspot.charlie0301.wimple.impl.ClassificationBackupManager
 import kr.blogspot.charlie0301.wimple.impl.WimpleImpl
 import org.json.JSONObject
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Restoring classification data: on the first launch after an install (once logged in) and
@@ -39,7 +38,20 @@ object BackupRestoreOffer {
      */
     private const val KEY_FIRST_RUN_CHECKED = "backup_first_run_checked"
 
-    private val pickerSeq = AtomicInteger()
+    /**
+     * The one name the file picker's answer is filed under. It has to be the same after the
+     * screen is recreated: the answer is handed to whoever registers under this name again.
+     */
+    private const val PICK_REGISTRY_KEY = "backup_pick"
+
+    /**
+     * Set while the file picker is in front: what comes after the pick. The picker is
+     * another app, and the screen that opened it may be recreated before the answer arrives.
+     * The code waiting for the answer is gone then; this note is what the new screen reads.
+     */
+    private const val KEY_PICK_PENDING = "pref_backupPickPending"
+    private const val PICK_PLAIN = "plain"
+    private const val PICK_THEN_ENABLE_FLOW = "enable"
 
     /** A backup this user may restore: its file and what it holds. */
     private class Found(val uri: Uri, val rows: Int)
@@ -143,8 +155,34 @@ object BackupRestoreOffer {
                     .setNegativeButton(R.string.backup_restore_prompt_skip) { _, _ -> settle(); then() }
                     .show()
             } else {
-                promptPick(activity, onPick = { settle() }, then = { settle(); then() })
+                promptPick(activity, onPick = { settle() }, then = { settle(); then() }, enableFlow = true)
             }
+        }
+    }
+
+    /**
+     * Call from the host screen's onCreate. When the screen was recreated while the file
+     * picker was in front, takes the picker's answer over: restores the chosen file and, for
+     * a pick that was a step of turning automatic entry on, goes on to the bank-app picker.
+     */
+    fun attach(activity: AppCompatActivity, savedInstanceState: android.os.Bundle?) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        val pending = prefs.getString(KEY_PICK_PENDING, null) ?: return
+        if (savedInstanceState == null) {
+            // A fresh start: the picker's answer can only come back to a restored screen.
+            prefs.edit().remove(KEY_PICK_PENDING).apply()
+            return
+        }
+        val next: () -> Unit = {
+            if (pending == PICK_THEN_ENABLE_FLOW && !activity.isFinishing && !activity.isDestroyed) {
+                LocalReviewSuggestion.openPickerIfNoApps(activity, prefs)
+            }
+        }
+        var launcher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
+        launcher = activity.activityResultRegistry.register(PICK_REGISTRY_KEY, OpenBackupDocument()) { uri ->
+            launcher?.unregister()
+            prefs.edit().remove(KEY_PICK_PENDING).apply()
+            if (uri == null) next() else restoreFrom(activity, uri, next)
         }
     }
 
@@ -152,14 +190,19 @@ object BackupRestoreOffer {
      * Explains that a backup can be chosen by hand, then opens the picker. [onPick] runs when
      * the user chooses to pick; [then] runs when the prompt is skipped or the pick is over.
      */
-    fun promptPick(activity: AppCompatActivity, onPick: () -> Unit = {}, then: () -> Unit = {}) {
+    fun promptPick(
+        activity: AppCompatActivity,
+        onPick: () -> Unit = {},
+        then: () -> Unit = {},
+        enableFlow: Boolean = false
+    ) {
         AlertDialog.Builder(activity)
             .setTitle(R.string.backup_pick_prompt_title)
             .setMessage(R.string.backup_pick_prompt_message)
             .setCancelable(false)
             .setPositiveButton(R.string.backup_pick_prompt_pick) { _, _ ->
                 onPick()
-                pickAndRestore(activity, then)
+                pickAndRestore(activity, enableFlow, then)
             }
             .setNegativeButton(R.string.backup_restore_prompt_skip) { _, _ -> then() }
             .show()
@@ -168,21 +211,29 @@ object BackupRestoreOffer {
     /**
      * Opens the system file picker at Documents/Wimple and restores the chosen file. [then]
      * runs afterwards whatever happened (cancelled, not a backup, restored).
+     *
+     * [enableFlow] marks a pick that is a step of turning automatic entry on. Should the
+     * screen be recreated while the picker is in front, [then] is gone with it; [attach]
+     * then restores the file and continues that flow itself.
      */
-    fun pickAndRestore(activity: AppCompatActivity, then: () -> Unit = {}) {
+    fun pickAndRestore(activity: AppCompatActivity, enableFlow: Boolean = false, then: () -> Unit = {}) {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
         // Registered on the registry directly (not in onCreate) so it can be launched from a
         // dialog at any time; unregistered as soon as the result arrives.
         var launcher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
-        launcher = activity.activityResultRegistry.register(
-            "backup_pick_${pickerSeq.incrementAndGet()}", OpenBackupDocument()
-        ) { uri ->
+        launcher = activity.activityResultRegistry.register(PICK_REGISTRY_KEY, OpenBackupDocument()) { uri ->
             launcher?.unregister()
+            prefs.edit().remove(KEY_PICK_PENDING).apply()
             if (uri == null) then() else restoreFrom(activity, uri, then)
         }
         try {
+            prefs.edit()
+                .putString(KEY_PICK_PENDING, if (enableFlow) PICK_THEN_ENABLE_FLOW else PICK_PLAIN)
+                .apply()
             launcher.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
         } catch (_: Exception) {
             launcher.unregister()
+            prefs.edit().remove(KEY_PICK_PENDING).apply()
             Toast.makeText(activity, R.string.backup_pick_no_picker, Toast.LENGTH_LONG).show()
             then()
         }
