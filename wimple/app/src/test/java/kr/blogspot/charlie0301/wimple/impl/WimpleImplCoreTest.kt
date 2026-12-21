@@ -370,7 +370,8 @@ class WimpleImplCoreTest {
         }
 
         assertTrue(wimple.getAllEntries("20261221", "20261201"))
-        assertTrue(wimple.getAllEntries("20261221", "20261201"))
+        // Refused while the first runs; the caller is told no response is coming.
+        assertFalse(wimple.getAllEntries("20261221", "20261201"))
         drain { responses.entries != null }
         assertEquals(1, requestsAfterInitialise())
 

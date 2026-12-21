@@ -58,13 +58,22 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
     private fun updateLatestItems(forceUpdateMonthlyItems: Boolean) {
         // TODO : what is best? performance
         Log.e(LOG_TAG, "Force Refresh!!!")
-        setShowingNotification(show = true, isLatest = true)
-        wimple.getAllEntries(DateFormatUtils.getCurrentDateString(), DateFormatUtils.getLastMonthDateString(0L), 0)
+        requestLatestEntries()
         wimple.syncEntryCacheIfNeeded()
 
         if (monthlyDisplay) {
             wimple.getMonthlyItems(forceUpdateMonthlyItems)
         }
+    }
+
+    /**
+     * Asks for the last month of entries and shows the "updating" banner only when a
+     * response is actually coming: before the session is initialised, or while another
+     * entry request runs, the request is refused and the banner would never go away.
+     */
+    private fun requestLatestEntries() {
+        val requested = wimple.getAllEntries(DateFormatUtils.getCurrentDateString(), DateFormatUtils.getLastMonthDateString(0L), 0)
+        setShowingNotification(show = requested, isLatest = true)
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?,
@@ -109,8 +118,10 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
                     Log.d(LOG_TAG, "Get More!!!, percentage=$percentage")
 
                     if (entryAdapter.count == 0) {
-                        setShowingNotification(show = true, isLatest = false)
-                        wimple.getAllEntries(DateFormatUtils.getCurrentDateString(), DateFormatUtils.getLastMonthDateString(0L), 0)
+                        val requested = wimple.getAllEntries(DateFormatUtils.getCurrentDateString(), DateFormatUtils.getLastMonthDateString(0L), 0)
+                        setShowingNotification(show = requested, isLatest = false)
+                        // No response will release the permit for a refused request.
+                        if (!requested) available.release()
                     } else {
                         val entry = entryAdapter.getItem(entryAdapter.count - 1) as Item
                         var lastDate = entry.dateValue
@@ -129,12 +140,14 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
                             Log.d(LOG_TAG, "No More!!!")
                             isAllOldActivityFetched = true
                             countLastDateRequest = 4
+                            available.release()
                             return
                         }
                         //Log.d(LOG_TAG, "2 lastDate=" + lastDate + ", prevLastDate=" + prevLastDate + ", count=" + countLastDateRequest);
 
-                        setShowingNotification(show = true, isLatest = false)
-                        wimple.getAllEntries(DateFormatUtils.getServerDateString(lastDate), DateFormatUtils.getLastMonthDateString(lastDate), 0)
+                        val requested = wimple.getAllEntries(DateFormatUtils.getServerDateString(lastDate), DateFormatUtils.getLastMonthDateString(lastDate), 0)
+                        setShowingNotification(show = requested, isLatest = false)
+                        if (!requested) available.release()
                     }
                 }
             }
@@ -222,7 +235,7 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
 		 */
 
             CommandID.WIMPLE_LOGGIN_SUCCESS, CommandID.GET_ALL_SECTION_RECEIVED -> {
-                wimple.getAllEntries(DateFormatUtils.getCurrentDateString(), DateFormatUtils.getLastMonthDateString(0L), 0)
+                requestLatestEntries()
             }
 
             CommandID.GET_ENTRIES_RECEIVED -> {

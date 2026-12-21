@@ -178,6 +178,9 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
         this.setupButtons()
 
         cal.setListener { amount -> binding.insertAmount.setText(DateFormatUtils.getDecimalFormat().format(amount)) }
+        // The calculator is shared by every instance of this form; a new form starts from
+        // zero rather than from the digits typed into the previous one.
+        cal.clear()
 
         // Apply review-queue prefill (title + amount from the cached classification) if the
         // fragment was opened via BankNotificationReviewActivity → "수동 입력". Args are
@@ -459,7 +462,8 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
 				}*/
 
             if (this.toolMode == CurrentToolMode.EDITING) {
-                this.toolMode = CurrentToolMode.INSERT
+                // Stays in edit mode until the server answers: a failed modification can
+                // then be retried as a modification, not booked again as a new entry.
 
                 /*
 					 * server doesn't receive yyyyMMdd.xxxx format
@@ -479,8 +483,6 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
                     binding.tiUpdateNotification.visibility = View.VISIBLE
                     binding.tiListNotificationText.text = this.resources.getString(R.string.modify_exist_item)
                 }
-
-                this.editingItem = null
 
             } else {
                 val res = this.wimple.makeEntry(this.datePicker.selectedDate,
@@ -931,6 +933,11 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
                     return
                 }
 
+                // The lists are rebuilt (a date change filters the accounts by date); the
+                // accounts picked by hand are picked again afterwards, when still listed.
+                val pickedLeft = leftAccountListAdapter.takeIf { it.isSelected }?.selected?.id
+                val pickedRight = rightAccountListAdapter.takeIf { it.isSelected }?.selected?.id
+
                 val assets = ArrayList<Account>()
                 val liabilities = ArrayList<Account>()
                 val capital = ArrayList<Account>()
@@ -942,7 +949,7 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
                     if (0 == item.type.compareTo("group"))
                         continue
 
-                    when (item.what[0]) {
+                    when (item.what.firstOrNull()) {
                         'a'    // assets
                         -> assets.add(item)
                         'l'    // liabilities
@@ -978,10 +985,9 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
                     for (idx in 0 until this.leftAccountListAdapter.groupCount)
                         binding.insertCategoryLeft.expandGroup(idx)
 
-                    if (this.selected != null) {
-                        val selectedID = this.selected!!.leftAccountID
-                        if (selectedID.isNotEmpty())
-                            this.selectLeftCategory(selectedID)
+                    val selectedID = this.selected?.leftAccountID?.takeIf { it.isNotEmpty() } ?: pickedLeft
+                    if (selectedID != null && !this.selectLeftCategory(selectedID)) {
+                        binding.insertCategoryLeftTitle.text = this.resources.getString(R.string.insert_left_accounts)
                     }
                 }
 
@@ -1005,10 +1011,9 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
                     for (idx in 0 until this.rightAccountListAdapter.groupCount)
                         binding.insertCategoryRight.expandGroup(idx)
 
-                    if (this.selected != null) {
-                        val selectedID = this.selected!!.rightAccountID
-                        if (selectedID.isNotEmpty())
-                            this.selectRightCategory(selectedID)
+                    val selectedID = this.selected?.rightAccountID?.takeIf { it.isNotEmpty() } ?: pickedRight
+                    if (selectedID != null && !this.selectRightCategory(selectedID)) {
+                        binding.insertCategoryRightTitle.text = this.resources.getString(R.string.insert_right_accounts)
                     }
 
                     // Apply any review-queue prefill that was waiting for the adapters to
@@ -1073,7 +1078,7 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
                 if (null == obj || obj !is Item)
                     return
 
-                CurrentToolMode.MONTHLY_INSERT
+                this.toolMode = CurrentToolMode.MONTHLY_INSERT
                 this.setSubmitButton(this.toolMode)
 
                 this.editingItem = obj

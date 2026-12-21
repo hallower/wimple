@@ -26,6 +26,9 @@ class FakeWhooingServer : Closeable {
     /** Request paths in the order they arrived, query string included. */
     val paths = CopyOnWriteArrayList<String>()
 
+    /** Request methods, parallel to [paths]. */
+    val methods = CopyOnWriteArrayList<String>()
+
     /** Request bodies in the order they arrived. */
     val bodies = CopyOnWriteArrayList<String>()
 
@@ -46,16 +49,31 @@ class FakeWhooingServer : Closeable {
         "assets":[{"account_id":"x1","type":"account","title":"현금","memo":"","open_date":"20200101","close_date":"29991231","category":""}],
         "expenses":[{"account_id":"x41","type":"account","title":"식비","memo":"","open_date":"20200101","close_date":"29991231","category":""}]}}"""
     var notifications = """{"code":200,"rest_of_api":"195","results":{"notification":{"badgeCount":0}}}"""
+    var entries = """{"code":200,"rest_of_api":"194","results":{"rows":[]}}"""
+    var latestItems = """{"code":200,"rest_of_api":"193","results":[]}"""
+    var monthlyItems = """{"code":200,"rest_of_api":"192","results":{"slot1":[]}}"""
+    var postEntry = """{"code":200,"rest_of_api":"191","results":[{"entry_id":"e9","entry_date":"20261221"}]}"""
+    var putEntry = """{"code":200,"rest_of_api":"190","results":{"entry_id":"e1","l_account":"expenses","l_account_id":"x41",
+        "r_account":"assets","r_account_id":"x1","item":"점심","money":"10000","memo":"","app_id":"140","entry_date":"20261220"}}"""
+    var deleteEntry = """{"code":200,"rest_of_api":"189","results":[]}"""
 
     init {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path ?: ""
+                val method = request.method ?: "GET"
                 paths.add(path)
+                methods.add(method)
                 bodies.add(request.body.readUtf8())
                 val p = path.substringBefore('?').removePrefix("/")
                 if (failing.any { p.startsWith(it) }) return json("""{"code":500,"message":"server"}""")
                 val body = when {
+                    method == "POST" && p == "api/entries/latest.json_array" -> postEntry
+                    method == "PUT" && p.startsWith("api/entries/") -> putEntry
+                    method == "DELETE" && p.startsWith("api/entries/") -> deleteEntry
+                    p == "api/entries.json_array" -> entries
+                    p == "api/entries/latest_items.json_array" -> latestItems
+                    p == "api/monthly_items.json_array" -> monthlyItems
                     p.startsWith("app_auth/request_token") -> tempToken
                     p.startsWith("app_auth/access_token") -> accessToken
                     p == "api/user.json" -> user
@@ -73,6 +91,17 @@ class FakeWhooingServer : Closeable {
     }
 
     fun requested(prefix: String) = paths.any { it.removePrefix("/").startsWith(prefix) }
+
+    fun requested(method: String, prefix: String) =
+        paths.indices.any { methods[it] == method && paths[it].removePrefix("/").startsWith(prefix) }
+
+    fun count(method: String, prefix: String) =
+        paths.indices.count { methods[it] == method && paths[it].removePrefix("/").startsWith(prefix) }
+
+    /** The decoded body of the first request matching [method] and [prefix], or null. */
+    fun body(method: String, prefix: String): String? =
+        paths.indices.firstOrNull { methods[it] == method && paths[it].removePrefix("/").startsWith(prefix) }
+            ?.let { java.net.URLDecoder.decode(bodies[it], "UTF-8") }
 
     override fun close() {
         server.shutdown()
@@ -135,5 +164,15 @@ object AppFlowTestSupport {
 
     fun idleMain() {
         shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    /** Runs both loopers for [ms], for work that has no single observable end. */
+    fun settle(ms: Long = 300) {
+        val deadline = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < deadline) {
+            shadowOf(WimpleImpl.getInstance().dispatchLooperForTest()).idle()
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(20)
+        }
     }
 }

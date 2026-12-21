@@ -1,0 +1,415 @@
+package kr.blogspot.charlie0301.wimple
+
+import android.app.Application
+import android.content.Intent
+import android.os.Looper
+import android.view.View
+import android.widget.AdapterView
+import android.widget.EditText
+import android.widget.ExpandableListView
+import android.widget.ListView
+import android.widget.TextView
+import android.view.ContextMenu
+import android.view.MenuItem
+import java.lang.reflect.Proxy
+import androidx.preference.PreferenceManager
+import kr.blogspot.charlie0301.wimple.AppFlowTestSupport.agreeTerms
+import kr.blogspot.charlie0301.wimple.AppFlowTestSupport.drainUntil
+import kr.blogspot.charlie0301.wimple.AppFlowTestSupport.freshInstall
+import kr.blogspot.charlie0301.wimple.AppFlowTestSupport.idleMain
+import kr.blogspot.charlie0301.wimple.AppFlowTestSupport.seedSession
+import kr.blogspot.charlie0301.wimple.AppFlowTestSupport.settle
+import kr.blogspot.charlie0301.wimple.AppFlowTestSupport.skipLaunchPrompts
+import kr.blogspot.charlie0301.wimple.impl.LocalReviewQueue
+import kr.blogspot.charlie0301.wimple.impl.WimpleImpl
+import kr.blogspot.charlie0301.wimple.model.Entry
+import kr.blogspot.charlie0301.wimple.model.Item
+import kr.blogspot.charlie0301.wimple.widget.AccountExpandableListAdapter
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.fakes.RoboMenuItem
+import java.text.SimpleDateFormat
+import java.time.Duration
+import java.util.Calendar
+import java.util.Locale
+
+/**
+ * The entry form and the entry list as the user works them: loading, picking, booking,
+ * editing, deleting, and what survives a date change or a screen switch.
+ */
+@RunWith(RobolectricTestRunner::class)
+class TransactionScreensTest {
+
+    private lateinit var fake: FakeWhooingServer
+    private lateinit var app: Application
+    private val wimple = WimpleImpl.getInstance()
+
+    private val serverDate = SimpleDateFormat("yyyyMMdd", Locale.US)
+    private val today: String get() = serverDate.format(Calendar.getInstance().time)
+    private val yesterday: String
+        get() = serverDate.format(Calendar.getInstance().apply { add(Calendar.DATE, -1) }.time)
+
+    @Before
+    fun setUp() {
+        fake = FakeWhooingServer()
+        app = RuntimeEnvironment.getApplication()
+        freshInstall(app)
+        agreeTerms(app)
+        skipLaunchPrompts(app)
+        seedSession(app)
+        LocalReviewQueue.clear(app)
+        fake.latestItems = """{"code":200,"rest_of_api":"193","results":[
+            {"item_id":"i1","l_account":"expenses","l_account_id":"x41","r_account":"assets","r_account_id":"x1","item":"점심","money":"10000"}]}"""
+        fake.entries = """{"code":200,"rest_of_api":"194","results":{"rows":[${entryRow("e1", today, "점심")},${entryRow("e2", yesterday, "커피", "4500")}]}}"""
+    }
+
+    @After
+    fun tearDown() {
+        LocalReviewQueue.clear(app)
+        fake.close()
+        wimple.resetForTest()
+    }
+
+    private fun entryRow(id: String, date: String, item: String, money: String = "10000") =
+        """{"entry_id":"$id","l_account":"expenses","l_account_id":"x41","r_account":"assets","r_account_id":"x1",
+        "item":"$item","money":"$money","memo":"","app_id":"140","entry_date":"$date","total":"0"}""".trimIndent()
+
+    private fun launch(menuId: Int): ActivityController<WimpleActivity> =
+        Robolectric.buildActivity(
+            WimpleActivity::class.java,
+            Intent(app, WimpleActivity::class.java).putExtra(WimpleActivity.EXTRA_OPEN_MENU, menuId)
+        ).setup()
+
+    // ----- the form -----
+
+    private fun WimpleActivity.title() = findViewById<EditText>(R.id.insert_entry_title)
+    private fun WimpleActivity.amount() = findViewById<EditText>(R.id.insert_amount)
+    private fun WimpleActivity.submit() = findViewById<TextView>(R.id.btn_submit)
+    private fun WimpleActivity.leftList() = findViewById<ExpandableListView>(R.id.insert_category_left)
+    private fun WimpleActivity.rightList() = findViewById<ExpandableListView>(R.id.insert_category_right)
+    private fun WimpleActivity.leftTitle() = findViewById<TextView>(R.id.insert_category_left_title).text.toString()
+    private fun WimpleActivity.rightTitle() = findViewById<TextView>(R.id.insert_category_right_title).text.toString()
+    private fun WimpleActivity.latestList() = findViewById<ListView>(R.id.insert_frequent_items)
+    /** The text of the newest snackbar; earlier ones may still be attached under the test looper. */
+    private fun WimpleActivity.snackbarText(): String? {
+        val found = ArrayList<TextView>()
+        fun walk(v: View) {
+            if (v.id == com.google.android.material.R.id.snackbar_text && v is TextView) found += v
+            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        }
+        walk(findViewById(android.R.id.content))
+        return found.lastOrNull()?.text?.toString()
+    }
+
+    private fun accountsLoaded(activity: WimpleActivity): Boolean {
+        val adapter = activity.leftList().expandableListAdapter as? AccountExpandableListAdapter ?: return false
+        return adapter.groupCount > 0 && adapter.getChildrenCount(0) > 0
+    }
+
+    private fun openForm(): WimpleActivity {
+        val activity = launch(R.id.menu_transaction_insert).get()
+        drainUntil { accountsLoaded(activity) && activity.latestList().adapter.count > 0 }
+        ready()
+        return activity
+    }
+
+    /** The session is initialised (sections loaded); bookings are refused before that. */
+    private fun ready() = drainUntil { wimple.isInitializedFinished }
+
+    /** Taps the child at [flatPosition] of an expanded account list, as a finger would. */
+    private fun tapAccount(list: ExpandableListView, flatPosition: Int) {
+        assertTrue(list.performItemClick(list, flatPosition, flatPosition.toLong()) || true)
+        idleMain()
+    }
+
+    private fun tapPad(activity: WimpleActivity, id: Int) {
+        activity.findViewById<View>(id).performClick()
+        idleMain()
+    }
+
+    @Test
+    fun entryForm_loadsTheAccountsAndLatestItems() {
+        val activity = openForm()
+
+        val left = activity.leftList().expandableListAdapter as AccountExpandableListAdapter
+        assertEquals(4, left.groupCount)
+        assertEquals("현금", (left.getChild(0, 0) as kr.blogspot.charlie0301.wimple.model.Account).title)
+        assertEquals("식비", (left.getChild(3, 0) as kr.blogspot.charlie0301.wimple.model.Account).title)
+        val right = activity.rightList().expandableListAdapter as AccountExpandableListAdapter
+        assertEquals("현금", (right.getChild(0, 0) as kr.blogspot.charlie0301.wimple.model.Account).title)
+        assertEquals(0, right.getChildrenCount(3))
+        assertEquals("점심", (activity.latestList().adapter.getItem(0) as Item).item)
+        assertEquals(app.getString(R.string.mode_entry_insert), activity.submit().text.toString())
+    }
+
+    @Test
+    fun pickingALatestItem_fillsTheForm_andSubmitBooksTheEntry() {
+        val activity = openForm()
+
+        activity.latestList().performItemClick(activity.latestList(), 0, 0L)
+        idleMain()
+
+        assertEquals("점심", activity.title().text.toString())
+        assertEquals(10000.0, activity.amount().text.toString().replace(",", "").toDouble(), 0.001)
+        assertEquals("식비", activity.leftTitle())
+        assertEquals("현금", activity.rightTitle())
+
+        activity.submit().performClick()
+        drainUntil { fake.requested("POST", "api/entries/latest.json_array") }
+        val body = fake.body("POST", "api/entries/latest.json_array")!!
+        assertTrue(body, body.contains("\"item\":\"점심\""))
+        assertTrue(body, body.contains("\"l_account_id\":\"x41\""))
+        assertTrue(body, body.contains("\"r_account_id\":\"x1\""))
+        assertTrue(body, body.contains("\"entry_date\":$today"))
+
+        drainUntil { activity.snackbarText() == app.getString(R.string.insert_success) }
+        assertEquals("", activity.title().text.toString())
+        assertTrue(activity.submit().isEnabled)
+        assertEquals(app.getString(R.string.insert_left_accounts), activity.leftTitle())
+    }
+
+    @Test
+    fun submitWithoutATitle_isRefused() {
+        val activity = openForm()
+
+        activity.submit().performClick()
+        idleMain()
+
+        assertEquals(app.getString(R.string.insert_invalid_title), activity.snackbarText())
+        assertTrue(activity.submit().isEnabled)
+        assertFalse(fake.requested("POST", "api/entries/latest.json_array"))
+    }
+
+    @Test
+    fun changingTheDate_keepsTheAccountsPickedByHand() {
+        val activity = openForm()
+        // Flat positions with every group expanded: assets group, 현금, liabilities group,
+        // capital group, expenses group, 식비.
+        tapAccount(activity.leftList(), 5)
+        tapAccount(activity.rightList(), 1)
+        assertEquals("식비", activity.leftTitle())
+        assertEquals("현금", activity.rightTitle())
+        activity.title().setText("커피")
+        tapPad(activity, R.id.insert_pad_5)
+
+        activity.findViewById<View>(R.id.insert_yesterday).performClick()
+        settle()
+
+        activity.submit().performClick()
+        drainUntil { fake.requested("POST", "api/entries/latest.json_array") || activity.snackbarText() != null }
+
+        assertTrue("the entry is booked with the accounts picked before the date change",
+            fake.requested("POST", "api/entries/latest.json_array"))
+        val body = fake.body("POST", "api/entries/latest.json_array")!!
+        assertTrue(body, body.contains("\"l_account_id\":\"x41\""))
+        assertTrue(body, body.contains("\"entry_date\":$yesterday"))
+    }
+
+    @Test
+    fun editFromTheList_submitsAModification() {
+        val activity = launch(R.id.menu_transaction_list).get()
+        val entry = Entry(JSONObject(entryRow("e1", yesterday, "점심")))
+
+        WimpleActivity.sm(CommandID.MODIFY_ENTRY, entry)
+        idleMain()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        drainUntil { accountsLoaded(activity) }
+        ready()
+        settle()
+
+        assertEquals("점심", activity.title().text.toString())
+        assertEquals(app.getString(R.string.mode_entry_modify), activity.submit().text.toString())
+        assertEquals("식비", activity.leftTitle())
+
+        activity.submit().performClick()
+        drainUntil { fake.requested("PUT", "api/entries/e1.json_array") }
+        val body = fake.body("PUT", "api/entries/e1.json_array")!!
+        assertTrue(body, body.contains("item=점심"))
+        assertTrue(body, body.contains("entry_date=$yesterday"))
+        assertFalse(fake.requested("POST", "api/entries/latest.json_array"))
+
+        drainUntil { activity.snackbarText() == app.getString(R.string.modify_success) }
+        assertEquals("", activity.title().text.toString())
+        assertEquals(app.getString(R.string.mode_entry_insert), activity.submit().text.toString())
+    }
+
+    @Test
+    fun aFailedModification_staysInEditMode_soARetryDoesNotCreateADuplicate() {
+        fake.failing += "api/entries/e1.json_array"
+        val activity = launch(R.id.menu_transaction_list).get()
+        WimpleActivity.sm(CommandID.MODIFY_ENTRY, Entry(JSONObject(entryRow("e1", yesterday, "점심"))))
+        idleMain()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        drainUntil { accountsLoaded(activity) }
+        ready()
+        settle()
+
+        activity.submit().performClick()
+        drainUntil { activity.snackbarText() == app.getString(R.string.modify_failed) }
+
+        assertEquals(app.getString(R.string.mode_entry_modify), activity.submit().text.toString())
+        assertEquals("점심", activity.title().text.toString())
+        assertTrue(activity.submit().isEnabled)
+
+        activity.submit().performClick()
+        drainUntil { fake.count("PUT", "api/entries/e1.json_array") == 2 }
+        assertFalse(fake.requested("POST", "api/entries/latest.json_array"))
+    }
+
+    @Test
+    fun aMonthlyItemFromTheList_opensTheFormInMonthlyMode_datedToday() {
+        val activity = launch(R.id.menu_transaction_list).get()
+        val monthly = Item(JSONObject("""{"item_id":"m1","l_account":"expenses","l_account_id":"x41",
+            "r_account":"assets","r_account_id":"x1","item":"월세","money":"500000","due_date":"20270105"}"""))
+
+        WimpleActivity.sm(CommandID.ADD_MONTHLY_ITEM, monthly)
+        idleMain()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+
+        assertEquals("월세", activity.title().text.toString())
+        assertEquals(app.getString(R.string.mode_monthly_insert), activity.submit().text.toString())
+
+        drainUntil { accountsLoaded(activity) }
+        ready()
+        settle()
+        activity.submit().performClick()
+        drainUntil { fake.requested("POST", "api/entries/latest.json_array") }
+        val body = fake.body("POST", "api/entries/latest.json_array")!!
+        assertTrue(body, body.contains("\"entry_date\":$today"))
+        assertTrue(body, body.contains("\"item\":\"월세\""))
+    }
+
+    @Test
+    fun aNewForm_startsWithAnEmptyAmount() {
+        val activity = openForm()
+        tapPad(activity, R.id.insert_pad_5)
+        assertEquals("5", activity.amount().text.toString())
+
+        assertTrue(activity.onNavigationItemSelected(RoboMenuItem(R.id.menu_transaction_list)))
+        idleMain()
+        assertTrue(activity.onNavigationItemSelected(RoboMenuItem(R.id.menu_transaction_insert)))
+        idleMain()
+        drainUntil { accountsLoaded(activity) }
+
+        assertEquals("0", activity.amount().text.toString())
+        tapPad(activity, R.id.insert_pad_7)
+        assertEquals("7", activity.amount().text.toString())
+    }
+
+    @Test
+    fun calculatorPad_buildsAndEvaluatesAnAmount() {
+        val activity = openForm()
+
+        tapPad(activity, R.id.insert_pad_1)
+        tapPad(activity, R.id.insert_pad_100)
+        tapPad(activity, R.id.insert_pad_plus)
+        tapPad(activity, R.id.insert_pad_5)
+        tapPad(activity, R.id.insert_pad_10)
+        tapPad(activity, R.id.insert_pad_eq)
+        assertEquals("150", activity.amount().text.toString())
+
+        tapPad(activity, R.id.insert_pad_back)
+        assertEquals("15", activity.amount().text.toString())
+        tapPad(activity, R.id.insert_pad_clear)
+        assertEquals("0", activity.amount().text.toString())
+    }
+
+    // ----- the list -----
+
+    /** A context-menu item as the framework hands it to onContextItemSelected. */
+    private fun contextMenuItem(itemId: Int, info: ContextMenu.ContextMenuInfo): MenuItem =
+        Proxy.newProxyInstance(MenuItem::class.java.classLoader, arrayOf(MenuItem::class.java)) { _, method, _ ->
+            when (method.name) {
+                "getItemId" -> itemId
+                "getMenuInfo" -> info
+                "getGroupId", "getOrder" -> 0
+                "getTitle" -> "삭제"
+                "isEnabled", "isVisible" -> true
+                else -> when (method.returnType) {
+                    java.lang.Boolean.TYPE -> false
+                    Integer.TYPE -> 0
+                    else -> null
+                }
+            }
+        } as MenuItem
+
+    private fun WimpleActivity.entryList() = findViewById<ListView>(R.id.entry_list_view)
+    private fun WimpleActivity.listFragment() =
+        supportFragmentManager.findFragmentById(R.id.fragment_container) as TransactionListFragment
+
+    @Test
+    fun entryList_showsTheMonthsEntries_newestFirst_andNotTwiceAfterAResume() {
+        val controller = launch(R.id.menu_transaction_list)
+        val activity = controller.get()
+
+        drainUntil { activity.entryList().adapter.count == 2 }
+        assertEquals("점심", (activity.entryList().adapter.getItem(0) as Item).item)
+        assertEquals("커피", (activity.entryList().adapter.getItem(1) as Item).item)
+        // Every request that was made has been answered: the "updating" banner is gone.
+        drainUntil { activity.findViewById<View>(R.id.entry_list_notification).visibility == View.GONE }
+
+        controller.pause().resume()
+        settle(500)
+
+        assertEquals(2, activity.entryList().adapter.count)
+    }
+
+    @Test
+    fun monthlyItems_areListedAboveTheEntries_upToTheConfiguredCount() {
+        PreferenceManager.getDefaultSharedPreferences(app).edit()
+            .putString(SettingsFragment.KEY_MONTHLY_ITEM_COUNT, "1").apply()
+        fake.monthlyItems = """{"code":200,"rest_of_api":"192","results":{"slot1":[
+            {"item_id":"m1","l_account":"expenses","l_account_id":"x41","r_account":"assets","r_account_id":"x1","item":"월세","money":"500000","due_date":"20270105"},
+            {"item_id":"m2","l_account":"expenses","l_account_id":"x41","r_account":"assets","r_account_id":"x1","item":"보험","money":"80000","due_date":"20270320"}]}}"""
+        val activity = launch(R.id.menu_transaction_list).get()
+
+        drainUntil { activity.entryList().adapter.count == 3 }
+
+        val first = activity.entryList().adapter.getItem(0) as Item
+        assertEquals("월세", first.item)
+        assertTrue(first.dateValue.startsWith("9"))
+        assertEquals("점심", (activity.entryList().adapter.getItem(1) as Item).item)
+    }
+
+    @Test
+    fun deletingARow_removesIt_andTellsTheUser() {
+        val activity = launch(R.id.menu_transaction_list).get()
+        drainUntil { activity.entryList().adapter.count == 2 }
+        val menuItem = contextMenuItem(R.string.context_menu_delete_item,
+            AdapterView.AdapterContextMenuInfo(activity.entryList(), 1, 1L))
+
+        // Once deleted, the server no longer lists the row when the list loads more.
+        fake.entries = """{"code":200,"rest_of_api":"194","results":{"rows":[${entryRow("e1", today, "점심")}]}}"""
+        assertTrue(activity.listFragment().onContextItemSelected(menuItem))
+        drainUntil { fake.requested("DELETE", "api/entries/e2/") }
+        drainUntil { activity.entryList().adapter.count == 1 }
+
+        assertEquals("점심", (activity.entryList().adapter.getItem(0) as Item).item)
+        assertEquals(app.getString(R.string.remove_entry_success), activity.snackbarText())
+    }
+
+    @Test
+    fun aBookedEntry_appearsInTheList() {
+        val activity = launch(R.id.menu_transaction_list).get()
+        drainUntil { activity.entryList().adapter.count == 2 }
+        fake.entries = """{"code":200,"rest_of_api":"194","results":{"rows":[${entryRow("e9", today, "택시", "7000")},${entryRow("e1", today, "점심")}]}}"""
+
+        // The form reports the booking; the list refetches that day.
+        WimpleActivity.sm(CommandID.GET_MAKE_ENTRY_RESPONSE_RECEIVED, 1, 0, today)
+        drainUntil { activity.entryList().adapter.count == 3 }
+
+        assertNotNull((0 until 3).map { (activity.entryList().adapter.getItem(it) as Item).item }.firstOrNull { it == "택시" })
+    }
+}

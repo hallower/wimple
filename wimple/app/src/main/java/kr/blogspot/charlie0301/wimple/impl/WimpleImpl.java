@@ -1251,8 +1251,11 @@ public class WimpleImpl implements IWimpleImpl {
             return false;
         }
 
+        // Refused while another entry request runs: no response will follow, and the
+        // caller must know (the list screen keeps its "updating" banner otherwise).
         if (!apiGate.tryAcquire("getAllEntries")) {
-            return true;
+            Log.d(LOG_TAG, "[getAllEntries] another request is running.");
+            return false;
         }
 
         return em.getAllEntries(defaultSectionID, latestDate, oldestDate);
@@ -1266,7 +1269,8 @@ public class WimpleImpl implements IWimpleImpl {
         }
 
         if (!apiGate.tryAcquire("getAllEntries")) {
-            return true;
+            Log.d(LOG_TAG, "[getAllEntries] another request is running.");
+            return false;
         }
 
         return em.getAllEntries(defaultSectionID, latestDate, oldestDate, count);
