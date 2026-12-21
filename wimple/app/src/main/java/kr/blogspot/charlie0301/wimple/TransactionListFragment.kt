@@ -39,15 +39,19 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
     private var isShowingFirstItem = false
     private var isSwipeDowned = false
 
-    private var prevLastDate = ""
-    private var countLastDateRequest = 0
 
     /**
-     * The oldest day asked for so far. The next older month starts there, not at the last
-     * row shown: a month without entries used to be asked for again and again, and the
-     * list stopped there as if nothing came before it.
+     * Paging back in time. The next request starts at the last row shown: one answer holds
+     * [PAGE_SIZE] rows at most, so a busy month takes several. Only when an answer brought
+     * nothing older does the next one start further back, at [emptyDownTo]; that holds for as
+     * long as [emptyBelow] is still the last row's day. A failed request moves nothing.
      */
-    private var oldestAsked = ""
+    private var emptyBelow = ""
+    private var emptyDownTo = ""
+    private var emptyMonths = 0
+
+    /** The older request that is out: the last row's day when asked, and the oldest day asked for. */
+    private var olderAsked: Pair<String, String>? = null
 
 
     /**
@@ -128,9 +132,10 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
         entryAdapter = EntryItemListAdapter(context)
         // A new, empty list: paging starts again from the newest month.
         isAllOldActivityFetched = false
-        oldestAsked = ""
-        prevLastDate = ""
-        countLastDateRequest = 0
+        emptyBelow = ""
+        emptyDownTo = ""
+        emptyMonths = 0
+        olderAsked = null
 
         binding.entryListView.setAdapter(entryAdapter)
         binding.entryListView.layoutParams = sessionParams
@@ -214,35 +219,48 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
         Log.d(LOG_TAG, "loading older entries")
 
         if (entryAdapter.count == 0) {
-            oldestAsked = ""
             val requested = wimple.getAllEntries(DateFormatUtils.getCurrentDateString(), DateFormatUtils.getLastMonthDateString(0L), 0)
             setShowingNotification(show = requested, isLatest = false)
             // No response will release the permit for a refused request.
             if (!requested) available.release()
             return
         }
-        val entry = entryAdapter.getItem(entryAdapter.count - 1) as Item
-        val lastDate = DateFormatUtils.getServerDateString(entry.dateValue.drop(1))
-
-        // Months asked for in a row without one older row: the start of the ledger.
-        if (prevLastDate.isNotEmpty() && lastDate == prevLastDate) {
-            countLastDateRequest += 1
-        } else {
-            countLastDateRequest = 0
+        val lastDate = lastShownDay()
+        if (lastDate != emptyBelow) {
+            emptyBelow = lastDate
+            emptyDownTo = ""
+            emptyMonths = 0
         }
-        prevLastDate = lastDate
-        if (countLastDateRequest >= MAX_EMPTY_MONTHS) {
+        // Months asked for in a row without one older row: the start of the ledger.
+        if (emptyMonths >= MAX_EMPTY_MONTHS) {
             Log.d(LOG_TAG, "no older entries")
             isAllOldActivityFetched = true
             available.release()
             return
         }
 
-        val from = olderWindowStart(lastDate, oldestAsked)
+        val from = emptyDownTo.ifEmpty { lastDate }
         val to = DateFormatUtils.getLastMonthDateString(from)
         val requested = wimple.getAllEntries(from, to, 0)
         setShowingNotification(show = requested, isLatest = false)
-        if (requested) oldestAsked = to else available.release()
+        if (requested) olderAsked = lastDate to to else available.release()
+    }
+
+    private fun lastShownDay(): String =
+        DateFormatUtils.getServerDateString((entryAdapter.getItem(entryAdapter.count - 1) as Item).dateValue.drop(1))
+
+    /** After the answer to [loadOlder] is in the list: did it bring anything older? */
+    private fun noteOlderAnswer(answered: Boolean, rows: Int) {
+        val (askedBelow, askedDownTo) = olderAsked ?: return
+        olderAsked = null
+        if (!answered || entryAdapter.count == 0 || lastShownDay() != askedBelow) return
+        if (rows >= PAGE_SIZE) {
+            // A full page of one day: the rest of the month is still to come.
+            emptyDownTo = DateFormatUtils.getServerDateString(emptyDownTo.ifEmpty { askedBelow }, -1)
+        } else {
+            emptyDownTo = askedDownTo
+            emptyMonths += 1
+        }
     }
 
     override fun onDestroyView() {
@@ -284,8 +302,10 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
                 run {
                     setShowingNotification(show = false, isLatest = true)
                     try {
-                        if (!booleanStatus)
+                        if (!booleanStatus) {
+                            noteOlderAnswer(answered = msg.arg2 == WimpleListenerBinder.ENTRIES_NONE, rows = 0)
                             return
+                        }
 
                         @Suppress("UNCHECKED_CAST") val list = obj as Collection<Entry>
 
@@ -294,6 +314,7 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
                             //Log.d(LOG_TAG, "Entry adding - [" + item.getId() + "] " + item.getItem() + ", " + (new Date(item.getDate())).toString());
                         }
                         entryAdapter.notifyDataSetChanged()
+                        noteOlderAnswer(answered = true, rows = list.size)
                     } finally {
                         // TODO : I cant' find how to solve this issue.
                         if (available.availablePermits() < 1)
@@ -492,13 +513,8 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
         /** Empty months in a row, going back, before the list counts as complete. */
         private const val MAX_EMPTY_MONTHS = 6
 
-        /**
-         * Where the next older month starts: the oldest day asked for, once the rows shown
-         * reach no further back than that.
-         */
-        @androidx.annotation.VisibleForTesting
-        internal fun olderWindowStart(lastShown: String, oldestAsked: String): String =
-            if (oldestAsked.isNotEmpty() && oldestAsked < lastShown) oldestAsked else lastShown
+        /** The most rows one answer holds; see EntryManager.getAllEntries. */
+        private const val PAGE_SIZE = 40
 
         // Static reference
 

@@ -257,6 +257,27 @@ class RestAPIInvokerTest {
         assertNull(invoker.invokeRESTAPI(RestAPIInvoker.HTTPMethod.GET, "api/nocode", ""))
     }
 
+    /** Whooing has several addresses: one that does not answer must not fail a write. */
+    @Test
+    fun aWrite_goesOnToTheNextAddress_whenOneIsUnreachable() {
+        val dead = java.net.InetAddress.getByAddress("whooing.test", byteArrayOf(127, 0, 0, 2))
+        val live = java.net.InetAddress.getByAddress("whooing.test", byteArrayOf(127, 0, 0, 1))
+        RestAPIInvoker.dns = object : okhttp3.Dns {
+            override fun lookup(hostname: String) =
+                if (hostname == "whooing.test") listOf(dead, live) else okhttp3.Dns.SYSTEM.lookup(hostname)
+        }
+        try {
+            fakeWimple.host = "http://whooing.test:${server.port}/"
+            for (method in listOf(RestAPIInvoker.HTTPMethod.POST, RestAPIInvoker.HTTPMethod.PUT, RestAPIInvoker.HTTPMethod.DELETE)) {
+                server.enqueue(MockResponse().setBody("""{"code":200}"""))
+                val reply = invoker.call(method, "api/entries/latest.json_array", "item=a")
+                assertNotNull("$method", reply.json)
+            }
+        } finally {
+            RestAPIInvoker.dns = okhttp3.Dns.SYSTEM
+        }
+    }
+
     @Test
     fun malformedJson_returnsNull() {
         server.enqueue(

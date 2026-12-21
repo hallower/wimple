@@ -85,6 +85,11 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
         val amount: Double
     )
     private var submittedReview: SubmittedReview? = null
+    /**
+     * The queue row whose entry was on its way when the screen was rebuilt. The answer comes
+     * to the new screen, which must still close that row, or it is offered for booking again.
+     */
+    private var submittedBeforeRebuild: String? = null
     // A prefill arrived after Save was pressed: the form holds that one now, not the booked one.
     private var prefilledSinceSubmit = false
     private var activeReviewPartnerItemId: String? = null
@@ -228,7 +233,14 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
         super.onSaveInstanceState(outState)
         outState.putString(STATE_TOOL_MODE, toolMode.name)
         editingItem?.id?.let { outState.putString(STATE_EDITING_ID, it) }
-        outState.putLong(STATE_DATE, datePicker.selectedDate)
+        // A new entry still dated today stays "today": brought back the next morning, the
+        // form would otherwise book on yesterday without a word.
+        val day = datePicker.selectedDate
+        if (toolMode != CurrentToolMode.INSERT || activeReviewItemId != null ||
+            DateFormatUtils.getServerDateString(day) != DateFormatUtils.getCurrentDateString()) {
+            outState.putLong(STATE_DATE, day)
+        }
+        (submittedReview?.itemId ?: submittedBeforeRebuild)?.let { outState.putString(STATE_SUBMITTED, it) }
         fun chosen(adapter: AccountExpandableListAdapter, pending: String?): String? =
             pending ?: adapter.takeIf { it.isSelected }?.selected?.id?.takeIf { it.isNotEmpty() }
         if (::leftAccountListAdapter.isInitialized) {
@@ -264,6 +276,7 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
         pendingRightAccountId = state.getString(STATE_RIGHT)
         tryApplyPendingAccountSelection()
         prefilledSinceSubmit = state.getBoolean(STATE_PREFILLED, false)
+        submittedBeforeRebuild = state.getString(STATE_SUBMITTED)
         state.getString(STATE_REVIEW_ID)?.let { id ->
             activeReviewItemId = id
             activeReviewPartnerItemId = state.getString(STATE_REVIEW_PARTNER)
@@ -438,6 +451,22 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
         }
     }
 
+    /** The review session in the form, with the form's values as they are now. */
+    private fun reviewInForm(): SubmittedReview? = activeReviewItemId?.let { id ->
+        SubmittedReview(
+            itemId = id,
+            partnerItemId = activeReviewPartnerItemId,
+            merchant = activeReviewMerchant,
+            kind = activeReviewKind,
+            notificationText = activeReviewNotificationText,
+            notificationTitle = activeReviewNotificationTitle,
+            left = this.leftAccountListAdapter.selected,
+            right = this.rightAccountListAdapter.selected,
+            finalMerchant = binding.insertEntryTitle.text?.toString()?.trim().orEmpty(),
+            amount = this.amountValue
+        )
+    }
+
     /**
      * Called from the makeEntry success branch BEFORE the form is cleared. If this submit
      * came out of the review queue ([activeReviewItemId] is set), close the loop:
@@ -448,8 +477,11 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
      *   3. Clear the review fields so the next non-review submit doesn't re-fire this.
      */
     private fun closeReviewSessionOnSuccess() {
-        val booked = submittedReview ?: return
+        val booked = submittedReview
+            ?: submittedBeforeRebuild?.takeIf { it == activeReviewItemId }?.let { reviewInForm() }
+            ?: return
         submittedReview = null
+        submittedBeforeRebuild = null
         val itemId = booked.itemId
         val ctx = context
         if (ctx != null) {
@@ -592,20 +624,8 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
 
             } else {
                 prefilledSinceSubmit = false
-                submittedReview = activeReviewItemId?.let { id ->
-                    SubmittedReview(
-                        itemId = id,
-                        partnerItemId = activeReviewPartnerItemId,
-                        merchant = activeReviewMerchant,
-                        kind = activeReviewKind,
-                        notificationText = activeReviewNotificationText,
-                        notificationTitle = activeReviewNotificationTitle,
-                        left = this.leftAccountListAdapter.selected,
-                        right = this.rightAccountListAdapter.selected,
-                        finalMerchant = binding.insertEntryTitle.text?.toString()?.trim().orEmpty(),
-                        amount = amount
-                    )
-                }
+                submittedBeforeRebuild = null
+                submittedReview = reviewInForm()
                 val res = this.wimple.makeEntry(this.datePicker.selectedDate,
                         this.leftAccountListAdapter.selected, this.rightAccountListAdapter.selected,
                         binding.insertEntryTitle.text.toString(), amount, binding.insertMemo.text.toString())
@@ -1218,10 +1238,12 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
                     // Whooing may have stored it: saying "failed" invites a second, duplicate
                     // entry. The form is kept, so nothing typed is lost if it wasn't stored.
                     submittedReview = null
+                    submittedBeforeRebuild = null
                     WimpleActivity.sm(CommandID.TOAST_LONG, this.resources.getString(R.string.insert_unknown))
                     this.wimple.getLatestItems(true)
                 } else {
                     submittedReview = null
+                    submittedBeforeRebuild = null
                     WimpleActivity.sm(CommandID.TOAST_LONG, this.resources.getString(R.string.insert_failed))
                 }
 
@@ -1310,6 +1332,7 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
         private const val STATE_TOOL_MODE = "form_mode"
         private const val STATE_EDITING_ID = "form_editing_id"
         private const val STATE_DATE = "form_date"
+        private const val STATE_SUBMITTED = "form_submitted_review"
         private const val STATE_LEFT = "form_left"
         private const val STATE_RIGHT = "form_right"
         private const val STATE_PREFILLED = "form_prefilled"

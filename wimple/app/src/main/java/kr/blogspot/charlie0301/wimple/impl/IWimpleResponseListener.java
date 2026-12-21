@@ -36,6 +36,11 @@ public interface IWimpleResponseListener {
      */
     void onGetEntriesResponseReceived(boolean status, Collection<Entry> list);
 
+    /** The server answered, and has no entry in the range asked for (not a failed request). */
+    default void onGetEntriesNone() {
+        onGetEntriesResponseReceived(false, new java.util.ArrayList<>());
+    }
+
     void onGetLatestEntriesResponseReceived(boolean status, Collection<Entry> list);
 
 

@@ -98,6 +98,19 @@ object AppLock {
         unlocked = true
     }
 
+    /**
+     * What another app asked for (a shared page) while the lock had to ask first. The launch
+     * screen takes it along and opens it once the owner has passed. Held here, in this
+     * process, not in the launch screen's intent, which any app can send.
+     */
+    private var afterUnlock: Intent? = null
+
+    fun openAfterUnlock(intent: Intent) {
+        afterUnlock = intent
+    }
+
+    fun takeAfterUnlock(): Intent? = afterUnlock.also { afterUnlock = null }
+
     /** True while the lock is on and the owner has not passed it in this process. */
     fun mustAsk(context: Context): Boolean = !unlocked &&
         PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
@@ -128,6 +141,7 @@ object AppLock {
         deviceCheck = defaultDeviceCheck
         prompter = defaultPrompter
         unlocked = false
+        afterUnlock = null
     }
 
     /** True when the phone has neither biometrics nor a screen lock to ask for. */

@@ -826,6 +826,111 @@ class TransactionScreensTest {
         assertEquals(3, activity.entryList().adapter.count)
     }
 
+    /** Answers entry requests from [rows], newest first and [page] at most, as Whooing does. */
+    private fun serveEntries(rows: List<String>, page: Int = 40) {
+        val sorted = rows.sortedByDescending { JSONObject(it).getString("entry_date") }
+        fake.responder = { method, path ->
+            if (method == "GET" && path.startsWith("api/entries.json_array")) {
+                val q = path.substringAfter('?').split('&').associate { it.substringBefore('=') to it.substringAfter('=') }
+                val shown = sorted.filter {
+                    JSONObject(it).getString("entry_date") in q["start_date"].orEmpty()..q["end_date"].orEmpty()
+                }.take(page)
+                """{"code":200,"rest_of_api":"150","results":{"rows":[${shown.joinToString(",")}]}}"""
+            } else null
+        }
+    }
+
+    private fun daysAgo(n: Int) = serverDate.format(Calendar.getInstance().apply { add(Calendar.DATE, -n) }.time)
+
+    private fun scrollBack(activity: WimpleActivity) {
+        val banner = activity.findViewById<View>(R.id.entry_list_notification)
+        activity.listFragment().loadOlder()
+        drainUntil { banner.visibility == View.GONE }
+        settle(100)
+    }
+
+    /** One answer holds 40 rows: a month with more must not lose the rest of them. */
+    @Test
+    fun scrollingBack_showsEveryRowOfABusyMonth() {
+        // Three a day for 60 days: a month is 90 rows, more than two answers.
+        serveEntries((0 until 60).flatMap { d -> (0 until 3).map { entryRow("d${d}_$it", daysAgo(d), "거래$d-$it") } })
+        val activity = launch(R.id.menu_transaction_list).get()
+        drainUntil { activity.entryList().adapter.count == 40 }
+
+        repeat(12) { scrollBack(activity) }
+
+        assertEquals(180, activity.entryList().adapter.count)
+    }
+
+    /** More rows on one day than an answer holds: the older days still come. */
+    @Test
+    fun scrollingBack_getsPastADayWithAFullPage() {
+        serveEntries((0 until 45).map { entryRow("t$it", daysAgo(1), "거래$it") } + entryRow("old", daysAgo(4), "이전"))
+        val activity = launch(R.id.menu_transaction_list).get()
+        drainUntil { activity.entryList().adapter.count == 40 }
+
+        repeat(3) { scrollBack(activity) }
+
+        val adapter = activity.entryList().adapter
+        assertEquals("이전", (adapter.getItem(adapter.count - 1) as Item).item)
+    }
+
+    /** A request that failed is asked again: the month it was for used to be skipped. */
+    @Test
+    fun scrollingBack_afterAFailedRequest_asksForTheSameMonthAgain() {
+        serveEntries(listOf(entryRow("e1", today, "점심"), entryRow("e2", daysAgo(40), "지난달")))
+        val answer = fake.responder!!
+        var down = true
+        fake.responder = { method, path ->
+            if (down && path.startsWith("api/entries.json_array") && !path.contains("end_date=$today"))
+                """{"code":500,"message":"server"}""" else answer(method, path)
+        }
+        val activity = launch(R.id.menu_transaction_list).get()
+        drainUntil { activity.entryList().adapter.count == 1 }
+        repeat(8) { scrollBack(activity) }
+        assertEquals(1, activity.entryList().adapter.count)
+
+        down = false
+        scrollBack(activity)
+        assertEquals(2, activity.entryList().adapter.count)
+    }
+
+    /** The answer to Save comes to the rebuilt screen: the row must not stay to be booked again. */
+    @Test
+    fun aNotificationsEntry_onItsWayWhileTheScreenIsRebuilt_stillClosesItsRow() {
+        val id = queuedNotification()
+        val controller = launch(R.id.menu_transaction_insert)
+        drainUntil { accountsLoaded(controller.get()) }
+        ready()
+        controller.newIntent(reviewPrefill(id))
+        idleMain()
+        tapAccount(controller.get().leftList(), 5)
+        tapAccount(controller.get().rightList(), 1)
+        fake.delays["api/entries/latest.json_array"] = 1500
+        controller.get().submit().performClick()
+
+        val again = controller.recreate().get()
+        drainUntil { again.snackbarText() == app.getString(R.string.insert_success) }
+
+        drainUntil { LocalReviewQueue.count(app) == 0 }
+        assertEquals(1, fake.count("POST", "api/entries/latest.json_array"))
+    }
+
+    /** Left on a new entry dated today and brought back another day: the form is dated that day. */
+    @Test
+    fun aNewEntryDatedToday_isNotKeptOnThatDay_butAChosenDayIs() {
+        val controller = launch(R.id.menu_transaction_insert)
+        drainUntil { accountsLoaded(controller.get()) }
+        fun saved(): android.os.Bundle = android.os.Bundle().also { state ->
+            controller.get().supportFragmentManager.findFragmentById(R.id.fragment_container)!!.onSaveInstanceState(state)
+        }
+        assertFalse(saved().containsKey("form_date"))
+
+        controller.get().findViewById<View>(R.id.insert_yesterday).performClick()
+        idleMain()
+        assertTrue(saved().containsKey("form_date"))
+    }
+
     @Test
     fun monthlyItems_areListedAboveTheEntries_upToTheConfiguredCount() {
         PreferenceManager.getDefaultSharedPreferences(app).edit()

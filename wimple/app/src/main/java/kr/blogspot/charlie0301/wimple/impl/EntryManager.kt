@@ -283,6 +283,11 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
                 }
 
                 wimpl.setRemainedAPICall(json.getString("rest_of_api"))
+                if (json.opt("results") is JSONArray) {
+                    // An empty list stands for "no rows".
+                    wimpl.sm(CommandID.CMD_GET_ENTRIES, 0, WimpleImpl.ENTRIES_NONE, list)
+                    return
+                }
                 val results = json.getJSONObject("results")
 
 
@@ -298,7 +303,7 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
                 }
 
                 if (list.isEmpty()) {
-                    wimpl.sm(CommandID.CMD_GET_ENTRIES, 0, 0, list)
+                    wimpl.sm(CommandID.CMD_GET_ENTRIES, 0, WimpleImpl.ENTRIES_NONE, list)
                     return
                 }
 

@@ -35,6 +35,14 @@ class PostNewsActivity : AppCompatActivity() {
     private var progress: ProgressDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (AppLock.mustAsk(this)) {
+            // Shared from another app: not lost, but opened again once the owner has passed.
+            val shared = intent.getStringExtra(Intent.EXTRA_TEXT)
+            if (intent.action == Intent.ACTION_SEND && !shared.isNullOrEmpty()) {
+                AppLock.openAfterUnlock(Intent(Intent.ACTION_SEND).setClass(this, PostNewsActivity::class.java)
+                    .setType(intent.type).putExtra(Intent.EXTRA_TEXT, shared))
+            }
+        }
         if (AppLock.guard(this, savedInstanceState) { super.onCreate(it) }) return
         binding = ActivityPostNewsBinding.inflate(layoutInflater)
         setContentView(binding.root)

@@ -265,6 +265,29 @@ class AppLockTest {
         assertEquals(SplashScreenActivity::class.java.name, startedScreen(review))
     }
 
+    /** A page shared from another app while the app is locked: posted after the lock, not lost. */
+    @Test
+    fun lockOn_aSharedPage_isOpenedOnceTheOwnerPasses() {
+        turnLockOn()
+        val share = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(android.content.Intent.EXTRA_TEXT, "https://example.com/news")
+        val post = Robolectric.buildActivity(PostNewsActivity::class.java, share).create().get()
+        assertTrue(post.isFinishing)
+
+        val splash = launchSplash()
+        waitForLogin()
+        assertFalse(mainScreenOpened(splash))
+        prompt!!.onSucceeded()
+        drainUntil { splash.isFinishing }
+
+        // Newest first; the share itself had started the launch screen before these two.
+        val opened = generateSequence { shadowOf(splash).nextStartedActivity }.take(2).toList().reversed()
+        assertEquals(listOf(WimpleActivity::class.java.name, PostNewsActivity::class.java.name),
+            opened.map { it.component?.className })
+        assertEquals("https://example.com/news", opened.last().getStringExtra(android.content.Intent.EXTRA_TEXT))
+        assertNull("only once", AppLock.takeAfterUnlock())
+    }
+
     @Test
     fun lockOn_oncePassed_theScreensOpenWithoutAskingAgain() {
         turnLockOn()

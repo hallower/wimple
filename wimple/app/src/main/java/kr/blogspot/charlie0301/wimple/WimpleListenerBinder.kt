@@ -169,6 +169,8 @@ class WimpleListenerBinder(
             allAccount(status, list)
         override fun onGetEntriesResponseReceived(status: Boolean, list: Collection<Entry>) =
             entries(status, list)
+        override fun onGetEntriesNone() =
+            send(CommandID.GET_ENTRIES_RECEIVED, 0, ENTRIES_NONE, emptyList<Entry>())
         override fun onGetLatestEntriesResponseReceived(status: Boolean, list: Collection<Entry>) =
             latestEntries(status, list)
         override fun onMakeEntryResponseReceived(status: Boolean, entryDate: String) =
@@ -214,5 +216,8 @@ class WimpleListenerBinder(
 
         /** GET_MAKE_ENTRY_RESPONSE_RECEIVED's arg2: no answer came, the entry may be stored. */
         const val MAKE_ENTRY_UNKNOWN = 1
+
+        /** GET_ENTRIES_RECEIVED's arg2: the server answered, and has no entry in the range. */
+        const val ENTRIES_NONE = 1
     }
 }

@@ -64,6 +64,10 @@ class SplashScreenActivity : AppCompatActivity() {
 
         Log.i(LOG_TAG, "SplashScreen - onCreate!!!")
 
+        afterUnlock = AppLock.takeAfterUnlock() ?: savedInstanceState?.let {
+            androidx.core.os.BundleCompat.getParcelable(it, KEY_AFTER_UNLOCK, Intent::class.java)
+        }
+
         setupHandler()
         // Before the "auth_again" check: after a process death the session store does not
         // exist until the context is set, and clearing it first crashed the restart.
@@ -357,7 +361,14 @@ class SplashScreenActivity : AppCompatActivity() {
     }
 
 
-    @SuppressLint("HandlerLeak")
+    /** See [AppLock.openAfterUnlock]. */
+    private var afterUnlock: Intent? = null
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        afterUnlock?.let { outState.putParcelable(KEY_AFTER_UNLOCK, it) }
+    }
+
     override fun onDestroy() {
         // The handler is shared through the companion; a newer splash may own it by now.
         if (mainHandler === ownHandler) mainHandler = null
@@ -368,6 +379,7 @@ class SplashScreenActivity : AppCompatActivity() {
     /** The handler made by this instance, to tell it apart from a newer splash's. */
     private var ownHandler: Handler? = null
 
+    @SuppressLint("HandlerLeak")
     private fun setupHandler() {
         mainHandler = object : Handler(android.os.Looper.getMainLooper()) {
 
@@ -418,6 +430,8 @@ class SplashScreenActivity : AppCompatActivity() {
     private fun moveToMain() {
         val intent = Intent(applicationContext, WimpleActivity::class.java)
         startActivity(intent)
+        afterUnlock?.let { startActivity(it) }
+        afterUnlock = null
         finish()
     }
 
@@ -511,6 +525,7 @@ class SplashScreenActivity : AppCompatActivity() {
         private const val LOG_TAG = "SplashScreenActivity"
         private const val KEY_TERMS_AGREED = "terms_agreed"
         private const val EXTRA_AUTH_AGAIN = "auth_again"
+        private const val KEY_AFTER_UNLOCK = "after_unlock"
 
         /**
          * This screen is the launcher, open to every app. Its "log in again" request carries

@@ -3,10 +3,13 @@ package kr.blogspot.charlie0301.wimple.impl
 import android.util.Log
 import kr.blogspot.charlie0301.wimple.impl.util.Utils
 import okhttp3.ConnectionPool
+import okhttp3.Dns
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.RequestBody
+import okio.BufferedSink
 import org.json.JSONException
 import org.json.JSONObject
 import java.util.Calendar
@@ -74,14 +77,13 @@ internal class RestAPIInvoker(private val wimple: IWimpleImpl) {
 
             when (method) {
                 HTTPMethod.GET -> requestBuilder.get()
-                HTTPMethod.POST -> requestBuilder.post(params.toRequestBody(mediaType))
-                HTTPMethod.PUT -> requestBuilder.put(params.toRequestBody(mediaType))
-                HTTPMethod.DELETE -> requestBuilder.delete()
+                HTTPMethod.POST -> requestBuilder.post(SentOnceBody(params, mediaType))
+                HTTPMethod.PUT -> requestBuilder.put(SentOnceBody(params, mediaType))
+                HTTPMethod.DELETE -> requestBuilder.delete(SentOnceBody("", null))
             }
 
             val request = requestBuilder.build()
-            // A write is sent once: OkHttp would otherwise resend it, unseen, when the
-            // connection breaks after the server may already have stored it.
+            // A write is sent once (see SentOnceBody).
             val http = if (method == HTTPMethod.GET) client else writeClient
             http.newCall(request).execute().use { response ->
                 val output = response.body?.string() ?: ""
@@ -147,21 +149,28 @@ internal class RestAPIInvoker(private val wimple: IWimpleImpl) {
         private const val LOG_TAG = "RestAPIInvoker"
         private const val isNeedToPrintResult = false
 
+        /** Looks the host up; a test names its own addresses. */
+        @androidx.annotation.VisibleForTesting
+        @Volatile
+        internal var dns: Dns = Dns.SYSTEM
+
         private val client: OkHttpClient by lazy {
             OkHttpClient.Builder()
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(15, TimeUnit.SECONDS)
                 .writeTimeout(15, TimeUnit.SECONDS)
+                .dns(object : Dns {
+                    override fun lookup(hostname: String) = dns.lookup(hostname)
+                })
                 .build()
         }
 
         /**
-         * For POST, PUT and DELETE: never resent by OkHttp, and on a fresh connection each
-         * time, so a connection the server dropped while idle can't break the request midway.
+         * For POST, PUT and DELETE: on a fresh connection each time, so a connection the
+         * server dropped while idle can't break the request midway.
          */
         private val writeClient: OkHttpClient by lazy {
             client.newBuilder()
-                .retryOnConnectionFailure(false)
                 .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
                 .build()
         }
@@ -177,3 +186,16 @@ internal class RestAPIInvoker(private val wimple: IWimpleImpl) {
     }
 }
 
+/**
+ * A write's body, which OkHttp may send only once. Resending it, unseen, when the connection
+ * breaks could store the entry twice. While nothing has been sent it still goes on to the
+ * host's next address: Whooing has several, and turning retries off altogether made a write
+ * fail on one unreachable address where a read went through.
+ */
+private class SentOnceBody(content: String, private val type: MediaType?) : RequestBody() {
+    private val bytes = content.toByteArray(Charsets.UTF_8)
+    override fun contentType() = type
+    override fun contentLength() = bytes.size.toLong()
+    override fun isOneShot() = true
+    override fun writeTo(sink: BufferedSink) { sink.write(bytes) }
+}

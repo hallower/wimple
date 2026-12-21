@@ -599,6 +599,68 @@ class WimpleImplCoreTest {
         assertEquals("/api/monthly_items/slot1/m1/s1.json_array", server.takeRequest(5, TimeUnit.SECONDS)!!.path)
     }
 
+    /** Listed from the phone's cache after a restart: the slot is looked up, not taken for slot1. */
+    @Test
+    fun aMonthlyItemWhoseSlotIsNotKnown_isLookedUpBeforeDeleting() {
+        initialise()
+        server.enqueue(json("""{"code":200,"rest_of_api":"120","results":{"slot1":[],"slot3":[{"item_id":"m3"}]}}"""))
+        server.enqueue(json("""{"code":200,"rest_of_api":"119","results":[]}"""))
+        assertTrue(wimple.removeMonthlyItem("m3"))
+
+        assertEquals("GET", server.takeRequest(5, TimeUnit.SECONDS)!!.method)
+        val deleted = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("DELETE", deleted.method)
+        assertEquals("/api/monthly_items/slot3/m3/s1.json_array", deleted.path)
+    }
+
+    /** An isolated ledger is hidden from the list but still exists. */
+    @Test
+    fun workingInAnIsolatedLedger_isNotMovedToAnother() {
+        initialise()
+        wimple.setDefaultSectionID("s2")
+        server.enqueue(json("""{"code":200,"results":{${section("s1", "가계부")},${section("s2", "숨긴 가계부", "y")}}}"""))
+        assertTrue(wimple.getAllSections(true))
+        drain { responses.sections != null }
+
+        assertEquals("s2", wimple.defaultSectionID)
+    }
+
+    /** The ledgers of a user who signed out meanwhile must not move the next user's. */
+    @Test
+    fun aSectionListAskedForByAnotherUser_isNotUsed() {
+        initialise()
+        server.enqueue(json("""{"code":200,"results":{${section("s1", "가계부")}}}""").setHeadersDelay(700, TimeUnit.MILLISECONDS))
+        assertTrue(wimple.getAllSections(true))
+        server.takeRequest(5, TimeUnit.SECONDS)
+        wimple.cleanAuth()
+        wimple.setDefaultSectionID("s9")
+        drain { responses.sections != null }
+
+        assertEquals("s9", wimple.defaultSectionID)
+    }
+
+    /** A failed request for the user's details does not count as an answer for six hours. */
+    @Test
+    fun userInfo_isAskedAgain_afterAFailedRequest() {
+        initialise()
+        // Details from an earlier launch are in the cache; the app has started anew since.
+        server.enqueue(json("""{"code":200,"rest_of_api":"199","results":{"user_id":"u1","username":"홍길동",
+            "created_timestamp":"1600000000","image_url":"","mileage":"0","level":"2"}}"""))
+        assertTrue(wimple.getUserInfo(true))
+        assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+        Thread.sleep(300)
+        WimpleImpl::class.java.getDeclaredField("userInfoFetchedAt").apply { isAccessible = true }.setLong(wimple, 0L)
+
+        server.enqueue(json("""{"code":500,"message":"server"}"""))
+        assertTrue(wimple.refreshUserInfo())
+        assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+        Thread.sleep(300)
+
+        server.enqueue(json("""{"code":500,"message":"server"}"""))
+        assertTrue(wimple.refreshUserInfo())
+        assertNotNull("asked again", server.takeRequest(2, TimeUnit.SECONDS))
+    }
+
     // -------------------- recording listeners --------------------
 
     class RecordingResponseListener : IWimpleResponseListener {

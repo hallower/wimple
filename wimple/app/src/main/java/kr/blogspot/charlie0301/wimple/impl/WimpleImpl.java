@@ -703,6 +703,10 @@ public class WimpleImpl implements IWimpleImpl {
                     break;
 
                 case CommandID.CMD_GET_ENTRIES:
+                    if (!booleanStatus && msg.arg2 == ENTRIES_NONE) {
+                        responseListener.onGetEntriesNone();
+                        break;
+                    }
                     responseListener.onGetEntriesResponseReceived(booleanStatus, (Collection<Entry>) obj);
                     break;
 
@@ -969,6 +973,8 @@ public class WimpleImpl implements IWimpleImpl {
     private class GetAllSectionsTaskThread extends Thread {
 
         final Boolean forceUpdate;
+        // Signed out meanwhile: the old user's ledgers must not decide the next one's.
+        final String askedBy = userID;
 
         GetAllSectionsTaskThread(Boolean forceUpdate) {
             this.forceUpdate = forceUpdate;
@@ -1004,10 +1010,18 @@ public class WimpleImpl implements IWimpleImpl {
 
                 JSONObject results = json.getJSONObject("results");
 
+                // An isolated ledger is not offered in the list, but it still exists: working
+                // in one is no reason to be moved to another.
+                boolean workingIsIsolated = false;
                 Iterator<String> iterator = results.keys();
                 while (iterator.hasNext()) {
                     String key = iterator.next();
                     JSONObject section = results.getJSONObject(key);
+
+                    if (section.optString("isolation").equalsIgnoreCase("y")
+                            && section.optString("section_id").equals(defaultSectionID)) {
+                        workingIsIsolated = true;
+                    }
 
                     if (section.has("isolation") &&
                             0 == section.getString("isolation").compareToIgnoreCase("y")) {
@@ -1016,7 +1030,12 @@ public class WimpleImpl implements IWimpleImpl {
 
                     list.add(new Section(section));
                 }
-                sm(CommandID.CMD_GET_SECTIONS, 1, SECTIONS_FROM_SERVER, list);
+                if (askedBy != null && !askedBy.equals(userID)) {
+                    Log.d(LOG_TAG, "[All Sections] signed out meanwhile; not used");
+                    sm(CommandID.CMD_GET_SECTIONS, 0, 0, new ArrayList<Section>());
+                    return;
+                }
+                sm(CommandID.CMD_GET_SECTIONS, 1, workingIsIsolated ? 0 : SECTIONS_FROM_SERVER, list);
 
             } catch (JSONException e) {
                 Log.e(LOG_TAG, "[All Sections] Error response - null returned");
@@ -1037,9 +1056,7 @@ public class WimpleImpl implements IWimpleImpl {
     public boolean refreshUserInfo() {
         long now = System.currentTimeMillis();
         boolean stale = userInfoFetchedAt == 0 || now - userInfoFetchedAt > USER_INFO_TTL_MS;
-        boolean asked = getUserInfo(stale);
-        if (stale && asked) userInfoFetchedAt = now;
-        return asked;
+        return getUserInfo(stale);
     }
 
     public boolean getUserInfo(boolean forceUpdate) {
@@ -1107,6 +1124,8 @@ public class WimpleImpl implements IWimpleImpl {
                     return;
                 }
                 uidbh.cleanAndInsert(info);
+                // Only an answer counts: after a failed request the next return asks again.
+                userInfoFetchedAt = System.currentTimeMillis();
                 sm(CommandID.CMD_GET_USER_INFO, 1, 0, info);
 
             } catch (JSONException e) {
@@ -1471,6 +1490,9 @@ public class WimpleImpl implements IWimpleImpl {
 
     /** {@code CMD_POST_ENTRY}'s second argument: the answer was lost, the entry may be stored. */
     static final int POST_ENTRY_UNKNOWN = 1;
+
+    /** {@code CMD_GET_ENTRIES}'s second argument: the server answered, with no entry. */
+    static final int ENTRIES_NONE = 1;
 
     /**
      * makeEntry whose result goes to {@code callback} instead of the global response listener,
