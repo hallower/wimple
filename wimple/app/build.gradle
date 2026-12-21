@@ -72,6 +72,14 @@ android {
     kotlinOptions {
         jvmTarget = '11'
     }
+
+    testOptions {
+        unitTests {
+            // Robolectric tests inflate the real layouts and read the real strings, so the
+            // splash/main-screen flows can be exercised as the user sees them.
+            includeAndroidResources = true
+        }
+    }
 }
 
 dependencies {

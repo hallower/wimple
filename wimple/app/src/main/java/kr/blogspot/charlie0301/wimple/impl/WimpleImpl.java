@@ -209,13 +209,13 @@ public class WimpleImpl implements IWimpleImpl {
 
     /** Tests: route every API call to a local server. */
     @androidx.annotation.VisibleForTesting
-    static void setServiceHostForTest(String host) {
+    public static void setServiceHostForTest(String host) {
         serviceHost = host;
     }
 
     /** Tests: the looper that delivers responses to the listeners, so they can drain it. */
     @androidx.annotation.VisibleForTesting
-    Looper dispatchLooperForTest() {
+    public Looper dispatchLooperForTest() {
         return mainHandler.getLooper();
     }
 
@@ -224,7 +224,7 @@ public class WimpleImpl implements IWimpleImpl {
      * The singleton outlives a Robolectric test, so each test starts from here.
      */
     @androidx.annotation.VisibleForTesting
-    void resetForTest() {
+    public void resetForTest() {
         // Robolectric retires background loopers after each test: deliver on a fresh one.
         Looper old = mainHandler.getLooper();
         HandlerThread dispatchHandlerThread = new HandlerThread("Dispatching");
@@ -531,8 +531,19 @@ public class WimpleImpl implements IWimpleImpl {
             super(looper);
         }
 
-        @SuppressWarnings("unchecked")
         public void handleMessage(Message msg) {
+            // This thread delivers every API response for the life of the process. One
+            // listener throwing must not kill it: that would freeze the app on the next
+            // screen that waits for a response.
+            try {
+                dispatch(msg);
+            } catch (RuntimeException e) {
+                Log.e(LOG_TAG, "Response handling failed for command " + msg.what, e);
+            }
+        }
+
+        @SuppressWarnings("unchecked")
+        private void dispatch(Message msg) {
 
             int command = msg.what;
             boolean booleanStatus = (msg.arg1 == 1);
@@ -551,7 +562,8 @@ public class WimpleImpl implements IWimpleImpl {
                     break;
 
                 case CommandID.CMD_GET_TEMP_TOKEN:
-                    responseListener.onGetAuthTempToken(booleanStatus, (String) obj);
+                    // A failed request carries no token.
+                    responseListener.onGetAuthTempToken(booleanStatus, obj instanceof String ? (String) obj : null);
                     break;
 
                 case CommandID.CMD_GET_ACCESS_TOKEN: {
@@ -695,7 +707,8 @@ public class WimpleImpl implements IWimpleImpl {
         defaultSectionID = "";
         defaultSectionName = "";
 
-        authStore.clear();
+        // Null until setApplicationContext; a restart with "auth_again" may clear first.
+        if (authStore != null) authStore.clear();
 
         this.isInitializedFinished = false;
         this.isAuthed = false;
@@ -718,7 +731,7 @@ public class WimpleImpl implements IWimpleImpl {
                 // The invoker answers an empty map on failure, never null.
                 if (null == list || null == list.get("token")) {
                     Log.e(LOG_TAG, "[getTempToken] failed.");
-                    sm(CommandID.CMD_GET_TEMP_TOKEN, 0, 0, new HashMap<String, String>());
+                    sm(CommandID.CMD_GET_TEMP_TOKEN, 0, 0, null);
                     return;
                 }
                 sm(CommandID.CMD_GET_TEMP_TOKEN, 1, 0, list.get("token"));

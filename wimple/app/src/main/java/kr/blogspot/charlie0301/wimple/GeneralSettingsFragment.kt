@@ -1,10 +1,7 @@
 package kr.blogspot.charlie0301.wimple
 
-import android.content.Context
-import android.content.Intent
 import android.os.Bundle
 import android.os.Message
-import android.webkit.CookieManager
 import android.widget.Toast
 import androidx.biometric.BiometricPrompt
 import androidx.preference.CheckBoxPreference
@@ -15,7 +12,6 @@ import androidx.preference.Preference.OnPreferenceChangeListener
 import androidx.preference.Preference.OnPreferenceClickListener
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceManager
-import kr.blogspot.charlie0301.wimple.impl.BankNotifications
 import kr.blogspot.charlie0301.wimple.impl.WimpleImpl
 import kr.blogspot.charlie0301.wimple.model.Section
 import java.util.concurrent.Executors
@@ -70,58 +66,9 @@ class GeneralSettingsFragment : PreferenceFragmentCompat(), IWimpleFragment {
         }
 
         findPreference<Preference>("preference_logout")?.onPreferenceClickListener = OnPreferenceClickListener {
-            // The learned classification data is wiped below. Write its backup first (only
-            // when backups are on and there is data), while the user id is still known: a
-            // backup carries its owner, so the next account can't restore it by mistake.
-            context?.let { kr.blogspot.charlie0301.wimple.impl.ClassificationBackupManager.backupBeforeWipe(it) }
-            wimple.cleanAuth()
-            wimple.clearAllDBRecords()
-
-            if (context != null) {
-                val ctx = requireContext()
-
-                val cookieManager = CookieManager.getInstance()
-                cookieManager.setAcceptCookie(true)
-                cookieManager.removeAllCookies(null)
-                cookieManager.flush()
-
-                ctx.deleteDatabase("webview.db")
-                ctx.deleteDatabase("webviewCache.db")
-
-                // Wipe ALL user preferences so the next account starts at the
-                // XML-declared defaults. Selective clears (the old biometric-only
-                // path) leak per-account state into the next session — most
-                // notably pref_bankNotiEnable (forward) / pref_bankNotiApps, which would
-                // keep capturing notifications under the previous user's setup.
-                PreferenceManager.getDefaultSharedPreferences(ctx).edit().clear().apply()
-                // Re-seed XML defaultValue declarations across every settings sub-screen
-                // (bank-noti threshold/sort/toast, monthly-item count, financial-state
-                // auto-refresh, floating button rotation, …) so the new session reads
-                // documented defaults rather than each call site's hard-coded fallback.
-                PreferenceManager.setDefaultValues(ctx, R.xml.settings_general, true)
-                PreferenceManager.setDefaultValues(ctx, R.xml.settings_bank_noti, true)
-                PreferenceManager.setDefaultValues(ctx, R.xml.settings_entry, true)
-                PreferenceManager.setDefaultValues(ctx, R.xml.settings_financial_state, true)
-                PreferenceManager.setDefaultValues(ctx, R.xml.settings_income_expense, true)
-
-                BankNotifications.clear(ctx)
-                // Wipe every local user-specific store so prior-user data doesn't leak into
-                // the next account. Default-prefs clear above already drops the dev unlock
-                // flag and review-queue toggle; the stores below live in their own files
-                // (review queue / AI log SharedPreferences, plus two SQLite DBs for the
-                // mapping cache and extraction shots) and need explicit cleanup.
-                kr.blogspot.charlie0301.wimple.impl.LocalReviewQueue.clear(ctx)
-                kr.blogspot.charlie0301.wimple.impl.AiClassificationLog.clear(ctx)
-                kr.blogspot.charlie0301.wimple.impl.db.MerchantMappingDBHandler(ctx).clear()
-                kr.blogspot.charlie0301.wimple.impl.db.ExtractionExampleDBHandler(ctx).clear()
-                kr.blogspot.charlie0301.wimple.impl.ShadowMode.clear(ctx)
-            }
-
-            val intent = Intent(context, SplashScreenActivity::class.java)
-            intent.putExtra("auth_again", "")
-            startActivity(intent)
+            val ctx = context ?: return@OnPreferenceClickListener false
+            startActivity(SessionActions.logout(ctx))
             requireActivity().finish()
-
             false
         }
 
@@ -183,18 +130,8 @@ class GeneralSettingsFragment : PreferenceFragmentCompat(), IWimpleFragment {
                     val selectedIdx = listSections.findIndexOfValue(newValue.toString())
                     if (selectedIdx == -1) return@OnPreferenceChangeListener false
 
-                    wimple.defaultSectionID = newValue.toString()
-                    wimple.defaultSectionName = listSections.entries[selectedIdx].toString()
-                    wimple.clearAllDBRecords()
-
-                    if (context != null) {
-                        val settings = requireContext().getSharedPreferences(WimpleImpl.settingsKey, Context.MODE_PRIVATE)
-                        settings.edit().putString("section_id", wimple.defaultSectionID).apply()
-                        settings.edit().putString("section_name", wimple.defaultSectionName).apply()
-                    }
-
-                    val intent = Intent(context, SplashScreenActivity::class.java)
-                    startActivity(intent)
+                    val ctx = context ?: return@OnPreferenceChangeListener false
+                    startActivity(SessionActions.switchSection(ctx, newValue.toString(), listSections.entries[selectedIdx].toString()))
                     requireActivity().finish()
                     false
                 }

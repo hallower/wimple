@@ -66,6 +66,11 @@ class SplashScreenActivity : AppCompatActivity() {
 
         Log.i(LOG_TAG, "SplashScreen - onCreate!!!")
 
+        setupHandler()
+        // Before the "auth_again" check: after a process death the session store does not
+        // exist until the context is set, and clearing it first crashed the restart.
+        setupWimpleImpl()
+
         // double check if app is restarted by force
         val intent = intent
         if (intent.hasExtra("auth_again")) {
@@ -78,9 +83,6 @@ class SplashScreenActivity : AppCompatActivity() {
             Toast.makeText(applicationContext, applicationContext.resources.getString(R.string.notice_need_auth), Toast.LENGTH_LONG).show()
             wimple.cleanAuth()
         }
-
-        setupHandler()
-        setupWimpleImpl()
 
         if (!settings.getBoolean(KEY_TERMS_AGREED, false)) {
             showTermsDialog()
@@ -495,7 +497,8 @@ class SplashScreenActivity : AppCompatActivity() {
         private const val PIN_NUMBER_REQUEST = 1379
 
         fun sm(cmd: Int, msg: Any?) {
-            this.mainHandler!!.sendMessage(Message.obtain(this.mainHandler, cmd, 1, 0, msg))
+            val handler = this.mainHandler ?: return
+            handler.sendMessage(Message.obtain(handler, cmd, 1, 0, msg))
         }
     }
 }

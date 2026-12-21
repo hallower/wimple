@@ -221,6 +221,28 @@ class WimpleImplCoreTest {
         assertEquals(1, server.requestCount)
     }
 
+    // -------------------- temp token --------------------
+
+    @Test
+    fun tempTokenFailure_isReported_andTheDispatcherKeepsWorking() {
+        wimple.cleanAuth()
+        server.enqueue(json("""{"code":500,"message":"server"}"""))
+
+        assertTrue(wimple.getTempToken())
+        drain { responses.tempTokenStatus != null }
+
+        assertEquals(false, responses.tempTokenStatus)
+        assertNull(responses.tempToken)
+        assertTrue(wimple.dispatchLooperForTest().thread.isAlive)
+
+        // The next response still gets through.
+        server.enqueue(json("""{"token":"tmp2"}"""))
+        responses.tempTokenStatus = null
+        wimple.getTempToken()
+        drain { responses.tempTokenStatus != null }
+        assertEquals("tmp2", responses.tempToken)
+    }
+
     // -------------------- user info --------------------
 
     @Test
@@ -476,7 +498,11 @@ class WimpleImplCoreTest {
         var madeEntryStatus: Boolean? = null
         var monthlyItems: ArrayList<Item>? = null
 
-        override fun onGetAuthTempToken(status: Boolean, tempToken: String?) {}
+        var tempTokenStatus: Boolean? = null
+        var tempToken: String? = null
+        override fun onGetAuthTempToken(status: Boolean, tempToken: String?) {
+            tempTokenStatus = status; this.tempToken = tempToken
+        }
         override fun onGetAuthAccessToken(status: Boolean, result: Map<String, String>?) {
             accessTokenStatus = status; accessToken = result
         }

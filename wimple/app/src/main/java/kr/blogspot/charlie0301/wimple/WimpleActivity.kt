@@ -79,6 +79,17 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         super.onPause()
     }
 
+    override fun onDestroy() {
+        // The handler is shared through the companion so fragments can post to it; once
+        // this instance is gone its messages have nowhere to go, and sm() drops them.
+        if (mainHandler === ownHandler) mainHandler = null
+        ownHandler = null
+        super.onDestroy()
+    }
+
+    /** The handler created by this instance, to tell it apart from a newer activity's. */
+    private var ownHandler: Handler? = null
+
     override fun onResume() {
         Log.i(LOG_TAG, "WimpleActivity - onResume!!!")
         setupWimpleImpl()
@@ -202,6 +213,9 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
     }
 
     private fun presentBubble(anchor: View, text: String) {
+        // The badge fetch answers from a background thread; by then the activity may be
+        // finishing (a popup on a dead window throws BadTokenException).
+        if (isFinishing || isDestroyed || !anchor.isAttachedToWindow) return
         // Drop any earlier bubble so a fast-arriving second one (both badges appearing in
         // the same onResume) doesn't leave a stale popup behind. The user can still see the
         // later one because we show it immediately after.
@@ -666,15 +680,24 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
             WimpleImpl.getInstance().getUserInfo(true)
 
             // Replicate the splash-flow section warm-up that we lose by skipping
-            // SplashScreenActivity on cold-start-with-token. getDefaultSections(false)
-            // hits the section DB cache instantly and ends up firing onLoggedIn →
-            // WIMPLE_LOGGIN_SUCCESS. The fragment's handler reruns initWimple(),
-            // giving GET_ALL_ACCOUNT_RECEIVED a guaranteed second arrival — needed
-            // because TransactionInsertFragment can race the user tapping a latest
-            // item before its own getAllAccounts call returns, leaving the bottom
-            // category empty until something re-triggers selectLeftCategory().
+            // SplashScreenActivity on cold-start-with-token (the system recreates this
+            // activity after a process death). The section query ends up firing
+            // onLoggedIn → WIMPLE_LOGGIN_SUCCESS. The fragment's handler reruns
+            // initWimple(), giving GET_ALL_ACCOUNT_RECEIVED a guaranteed second arrival —
+            // needed because TransactionInsertFragment can race the user tapping a latest
+            // item before its own getAllAccounts call returns, leaving the bottom category
+            // empty until something re-triggers selectLeftCategory().
+            //
+            // Same choice as the splash screen: a section the user chose is kept. Asking
+            // for the default section here used to replace it with the first cached or the
+            // server's default section whenever the process had been killed.
             if (!WimpleImpl.getInstance().isInitializedFinished) {
-                WimpleImpl.getInstance().getDefaultSections(false)
+                val storedSectionId = getSharedPreferences(WimpleImpl.settingsKey, MODE_PRIVATE).getString("section_id", null)
+                if (storedSectionId.isNullOrEmpty()) {
+                    WimpleImpl.getInstance().getDefaultSections(false)
+                } else {
+                    WimpleImpl.getInstance().getAllSections(false)
+                }
             }
         } else {
             // No stored token / token cleared. Show splash on top of this activity (no
@@ -688,7 +711,7 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
 
     @SuppressLint("HandlerLeak")
     private fun setupHandler() {
-        mainHandler = object : Handler() {
+        val handler = object : Handler() {
 
             override fun handleMessage(msg: Message) {
 
@@ -777,6 +800,8 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
                 super.handleMessage(msg)
             }
         }
+        ownHandler = handler
+        mainHandler = handler
     }
 
     companion object {
@@ -837,16 +862,21 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
 
         private var mainHandler: Handler? = null
 
+        // A fragment may still report (a late response, a toast) after the activity is
+        // gone; those messages are dropped instead of crashing on a missing handler.
         fun sm(cmd: Int, msg: Any) {
-            this.mainHandler!!.sendMessage(Message.obtain(this.mainHandler, cmd, 1, 0, msg))
+            val handler = this.mainHandler ?: return
+            handler.sendMessage(Message.obtain(handler, cmd, 1, 0, msg))
         }
 
         fun sm(cmd: Int, a1: Int, a2: Int, msg: Any) {
-            this.mainHandler!!.sendMessage(Message.obtain(this.mainHandler, cmd, a1, a2, msg))
+            val handler = this.mainHandler ?: return
+            handler.sendMessage(Message.obtain(handler, cmd, a1, a2, msg))
         }
 
         fun smd(cmd: Int, msg: Any, ms: Long) {
-            this.mainHandler!!.sendMessageDelayed(Message.obtain(this.mainHandler, cmd, 1, 0, msg), ms)
+            val handler = this.mainHandler ?: return
+            handler.sendMessageDelayed(Message.obtain(handler, cmd, 1, 0, msg), ms)
         }
     }
 }

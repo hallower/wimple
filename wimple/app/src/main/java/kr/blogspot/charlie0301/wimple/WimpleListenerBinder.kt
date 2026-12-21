@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.Handler
 import android.os.Message
 import android.util.Log
-import android.widget.Toast
 import kr.blogspot.charlie0301.wimple.impl.IWimpleResponseListener
 import kr.blogspot.charlie0301.wimple.impl.IWimpleStatusListener
 import kr.blogspot.charlie0301.wimple.impl.WimpleImpl
@@ -55,7 +54,9 @@ class WimpleListenerBinder(
             Log.i(LOG_TAG, info.toString())
             send(CommandID.UPDATE_USER_INFO, 1, 0, info)
         } else {
-            Toast.makeText(appContext, "Login Failed!!!!", Toast.LENGTH_LONG).show()
+            // Told through the handler like every other message, on the main thread and
+            // in the user's language, instead of a Toast from the response thread.
+            send(CommandID.TOAST_SHORT, appContext.getString(R.string.loggin_failed))
         }
     }
     private var allSection: (Boolean, Collection<Section>) -> Unit = { status, list ->
@@ -146,7 +147,7 @@ class WimpleListenerBinder(
 
     // ----- listener adapters -----
 
-    private fun buildStatusListener(): IWimpleStatusListener = object : IWimpleStatusListener {
+    internal fun buildStatusListener(): IWimpleStatusListener = object : IWimpleStatusListener {
         override fun onLoggedIn(status: Boolean) = loggedIn(status)
         override fun onLoggedOut() = loggedOut()
         override fun onProfilePictureUpdated() = profilePictureUpdated()
@@ -154,7 +155,7 @@ class WimpleListenerBinder(
         override fun onNetworkConnectionLost() = networkLost()
     }
 
-    private fun buildResponseListener(): IWimpleResponseListener = object : IWimpleResponseListener {
+    internal fun buildResponseListener(): IWimpleResponseListener = object : IWimpleResponseListener {
         override fun onGetAuthTempToken(status: Boolean, tempToken: String) =
             authTempToken(status, tempToken)
         override fun onGetAuthAccessToken(status: Boolean, result: Map<String, String>) =
