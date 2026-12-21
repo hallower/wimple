@@ -16,6 +16,7 @@ import java.util.Locale;
 public class RemoteContent {
 
     private static final String LOG_TAG = "RemoteContent";
+    private static final int MAX_TITLE_PART_CHARS = 200_000;
     private ServerCommunication comm = new ServerCommunication();
 
     private static final RemoteContent INSTANCE = new RemoteContent();
@@ -190,6 +191,9 @@ public class RemoteContent {
                 urlConnection = (HttpURLConnection) ((new URL(url)).openConnection());
 
                 urlConnection.setConnectTimeout(1000);
+                // A server that accepts the connection and then says nothing must not hold
+                // the reading thread for good.
+                urlConnection.setReadTimeout(5000);
                 urlConnection.setUseCaches(false);
 
                 if (HttpURLConnection.HTTP_OK != urlConnection.getResponseCode()) {
@@ -199,15 +203,16 @@ public class RemoteContent {
 
                 String charset = new String("euc-kr");
                 String contentType = urlConnection.getHeaderField("Content-Type");
-                if (0 < contentType.length()) {
+                if (contentType != null && 0 < contentType.length()) {
                     Log.d(LOG_TAG, "Content-Type = " + contentType);
 
                     int pos = contentType.indexOf("charset=");
                     if (0 < pos) {
                         charset = contentType.substring(pos + 8).toLowerCase(Locale.US);
                         int endPos = charset.indexOf(";");
+                        // Up to the separator; this used to cut the charset's last letter too.
                         if (0 < endPos)
-                            charset = charset.substring(0, endPos - 1);
+                            charset = charset.substring(0, endPos).trim();
                         Log.d(LOG_TAG, "charset = " + charset);
                     }
                 }
@@ -217,8 +222,11 @@ public class RemoteContent {
 
                 while ((s = buffer.readLine()) != null) {
                     response.append(s);
-                    if (response.toString().contains("</title>") ||
-                            response.toString().contains("</TITLE>")) {
+                    if (s.contains("</title>") || s.contains("</TITLE>")) {
+                        break;
+                    }
+                    // A page with no title at all is not read to its end.
+                    if (response.length() > MAX_TITLE_PART_CHARS) {
                         break;
                     }
                 }

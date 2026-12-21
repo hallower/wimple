@@ -147,6 +147,7 @@
     <string name="post_news_succeed">News is posted.</string>
     <string name="post_news_failed">News is not posted, please check network condition.</string>
     <string name="post_invalid_news_url">Invalid news URL.</string>
+    <string name="post_news_need_subject">Please enter a subject.</string>
     <string name="post_news_set_title">Would you like to change title like this?</string>
     <string name="post_news_title_imported">Title is detected</string>
     <string name="post_news_wait_for_while">Wait for a minute</string>

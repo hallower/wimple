@@ -1,84 +1,118 @@
 package kr.blogspot.charlie0301.wimple
 
-import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.app.ProgressDialog
 import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
-import android.os.AsyncTask
 import android.os.Bundle
-import androidx.appcompat.app.AppCompatActivity
 import android.text.Html
 import android.util.Log
-import android.view.View
-import android.view.View.OnClickListener
 import android.widget.Toast
+import androidx.annotation.VisibleForTesting
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kr.blogspot.charlie0301.wimple.databinding.ActivityPostNewsBinding
 import kr.blogspot.charlie0301.wimple.impl.IWimpleResponseListener
-import kr.blogspot.charlie0301.wimple.databinding.ActivityPostNewsBinding // 1. Import the binding class
 import kr.blogspot.charlie0301.wimple.impl.WimpleImpl
 import kr.blogspot.charlie0301.wimple.impl.util.RemoteContent
 import kr.blogspot.charlie0301.wimple.model.*
-import java.io.UnsupportedEncodingException
 import java.net.URLEncoder
 import java.util.*
 
+/**
+ * "Share to Whooing": takes a text shared from another app (usually a link), lets the user
+ * add a subject and a comment, and posts it to the Whooing money-news board.
+ */
 class PostNewsActivity : AppCompatActivity() {
 
     private val wimple = WimpleImpl.getInstance()
     private lateinit var binding: ActivityPostNewsBinding
 
-    private inner class DownloadWebPageTask : AsyncTask<String, Void, String>() {
-        @Deprecated("Deprecated in Java")
-        override fun doInBackground(vararg urls: String): String {
-            var response = ""
+    /** The "please wait" spinner while a post is on its way; gone with the screen. */
+    private var progress: ProgressDialog? = null
 
-            for (url in urls) {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityPostNewsBinding.inflate(layoutInflater)
+        setContentView(binding.root)
 
-                Log.d(LOG_TAG, "submitted url is $url")
-
-                val lcURL = url.lowercase(Locale.US)
-                var targetURL = url
-                if (!lcURL.startsWith("http")) {
-                    targetURL = url.substring(url.indexOf("http"))
-                }
-                response = RemoteContent.getInstance().getTitlePartOfPage(targetURL)
+        val intent = intent
+        val type = intent.type
+        var shared: String? = null
+        if (Intent.ACTION_SEND == intent.action && type != null) {
+            if (type.startsWith("text/") || type.startsWith("plain/")) {
+                shared = intent.getStringExtra(Intent.EXTRA_TEXT)
             }
-            return response
         }
 
-        @SuppressLint("ObsoleteSdkInt")
-        @Deprecated("Deprecated in Java")
-        override fun onPostExecute(result: String) {
-            //Log.d(LOG_TAG, "charset = " + charset + ", " + result);
+        if (shared.isNullOrEmpty()) {
+            Toast.makeText(applicationContext, resources.getString(R.string.post_invalid_news_share_method), Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
 
-            var startPos = result.indexOf("<title")
-            if (startPos < 0) {
-                startPos = result.indexOf("<TITLE")
+        setupWimpleImpl()
+
+        if (!wimple.isAuthed) {
+            Toast.makeText(applicationContext, resources.getString(R.string.program_exit), Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
+
+        binding.postNewsUrl.text = shared
+        suggestTitleOf(shared)
+        prefillSubjectFromClipboard()
+
+        binding.postNewsDoPost.setOnClickListener { post() }
+    }
+
+    override fun onDestroy() {
+        progress?.dismiss()
+        progress = null
+        super.onDestroy()
+    }
+
+    /**
+     * Fetches the linked page's title and offers it as the subject. Plain text without a link
+     * has nothing to fetch. Tied to the screen: an answer that comes after it closed is
+     * dropped instead of opening a dialog on a screen that is gone.
+     */
+    private fun suggestTitleOf(shared: String) {
+        val url = PostNewsText.firstUrl(shared) ?: return
+        lifecycleScope.launch {
+            val html = withContext(Dispatchers.IO) {
+                try {
+                    titleFetcher(url)
+                } catch (e: Exception) {
+                    Log.d(LOG_TAG, "title fetch failed", e)
+                    null
+                }
             }
-            startPos = result.indexOf(">", startPos + 1)
-
-            var endPos = result.indexOf("</title>")
-            if (endPos < 0) {
-                endPos = result.indexOf("</TITLE>")
-            }
-
-            if (startPos < 0 ||
-                    endPos < 0 ||
-                    endPos > result.length) {
-                Log.d(LOG_TAG, "Invalid web page!!!, Cant get title")
-                return
-            }
-
-            val exportedTitle = result.substring(startPos + 1, endPos)
-
-            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.N) {
+            val raw = PostNewsText.titleOf(html) ?: return@launch
+            if (isFinishing || isDestroyed) return@launch
+            val title = if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.N) {
                 @Suppress("DEPRECATION")
-                showTitleSelectionWindow(Html.fromHtml(exportedTitle).toString())
+                Html.fromHtml(raw).toString()
             } else {
-                showTitleSelectionWindow(Html.fromHtml(exportedTitle, Html.FROM_HTML_MODE_LEGACY).toString())
+                Html.fromHtml(raw, Html.FROM_HTML_MODE_LEGACY).toString()
             }
+            if (title.isNotBlank()) showTitleSelectionWindow(title.trim())
+        }
+    }
 
+    /** As before: what was last copied is offered as the subject. Never fails the screen. */
+    private fun prefillSubjectFromClipboard() {
+        try {
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+            // The system may withhold the clip from a screen that is not in front yet.
+            val clip = clipboard.primaryClip ?: return
+            if (clip.itemCount == 0) return
+            clip.getItemAt(0).text?.let { binding.postNewsSubject.setText(it) }
+        } catch (e: RuntimeException) {
+            Log.d(LOG_TAG, "clipboard not readable", e)
         }
     }
 
@@ -94,86 +128,47 @@ class PostNewsActivity : AppCompatActivity() {
 
         val alert = alertDialog.create()
         alert.setTitle(resources.getString(R.string.post_news_title_imported))
-        //alert.setIcon(R.drawable.icon);
         alert.show()
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        // 3. Inflate the layout and set the content view
-        binding = ActivityPostNewsBinding.inflate(layoutInflater)
-        setContentView(binding.root)
-
-        // intent check
-        var url: String? = null
-
-        // double check if app is restarted forcedly
-        val intent = intent
-        val action = intent.action
-        val type = intent.type
-
-        if (Intent.ACTION_SEND == action && type != null) {
-            if (type.startsWith("text/") || type.startsWith("plain/")) {
-                url = intent.getStringExtra(Intent.EXTRA_TEXT)
-            }
-        }
-
-        if (null == url || url.isEmpty()) {
-            Toast.makeText(applicationContext, resources.getString(R.string.post_invalid_news_share_method), Toast.LENGTH_SHORT).show()
-            finish()
+    private fun post() {
+        val subject = binding.postNewsSubject.text.toString().trim()
+        if (subject.isEmpty()) {
+            // The request is refused without a subject and no answer follows: asking here
+            // keeps the spinner from staying up for good.
+            Toast.makeText(applicationContext, R.string.post_news_need_subject, Toast.LENGTH_SHORT).show()
+            binding.postNewsSubject.requestFocus()
             return
         }
+        if (progress != null) return
 
-        setupWimpleImpl()
+        val escapedSubject = URLEncoder.encode(subject, "UTF-8")
+        val escapedURL = URLEncoder.encode(binding.postNewsUrl.text.toString(), "UTF-8")
+        val escapedComment = URLEncoder.encode(binding.postNewsContent.text.toString(), "UTF-8")
 
-        // Wimple login check
-        if (!wimple.isAuthed) {
-            Toast.makeText(applicationContext, resources.getString(R.string.program_exit), Toast.LENGTH_SHORT).show()
+        var newsContents = escapedURL
+        newsContents += " %0A%0A"
+        newsContents += escapedComment
+        newsContents += " %0A%0A"
+        newsContents += " posted by Wimple (https://whooing.com/zS2h)"
+
+        progress = ProgressDialog.show(this, "", resources.getText(R.string.post_news_wait_for_while), true)
+        if (!wimple.postNews(escapedSubject, newsContents)) {
+            onPosted(false)
+        }
+    }
+
+    /** Main thread. A failed post keeps the screen, so what was typed can be sent again. */
+    private fun onPosted(status: Boolean) {
+        progress?.dismiss()
+        progress = null
+        if (isFinishing || isDestroyed) return
+        if (status) {
+            Toast.makeText(applicationContext, resources.getString(R.string.post_news_succeed), Toast.LENGTH_SHORT).show()
             finish()
-            return
+        } else {
+            Toast.makeText(applicationContext, resources.getString(R.string.post_news_failed), Toast.LENGTH_LONG).show()
         }
-
-        // Widget
-        binding.postNewsUrl.text = url
-
-        val task = DownloadWebPageTask()
-        task.execute(url)
-
-        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-        if (clipboard.hasPrimaryClip()) {
-            //if(clipboard.getPrimaryClipDescription().hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN)){
-            val item = clipboard.primaryClip!!.getItemAt(0)
-            binding.postNewsSubject.setText(item.text)
-            //}
-        }
-
-        findViewById<View>(R.id.post_news_do_post).setOnClickListener(OnClickListener {
-            val escapedSubject: String
-            val escapedURL: String
-            val escapedComment: String
-
-            try {
-                escapedSubject = URLEncoder.encode(binding.postNewsSubject.text.toString(), "UTF-8")
-                escapedURL = URLEncoder.encode(binding.postNewsUrl.text.toString(), "UTF-8")
-                escapedComment = URLEncoder.encode(binding.postNewsContent.text.toString(), "UTF-8")
-            } catch (e: UnsupportedEncodingException) {
-                Toast.makeText(applicationContext, resources.getString(R.string.post_invalid_news_url), Toast.LENGTH_SHORT).show()
-                finish()
-                return@OnClickListener
-            }
-
-            var newsContents = escapedURL
-            newsContents += " %0A%0A"
-            newsContents += escapedComment
-            newsContents += " %0A%0A"
-            newsContents += " posted by Wimple (https://whooing.com/zS2h)"
-
-            dialog = ProgressDialog.show(this@PostNewsActivity, "",
-                    applicationContext.resources.getText(R.string.post_news_wait_for_while), true)
-
-            wimple.postNews(escapedSubject, newsContents)
-        })
-
     }
 
     private fun setupWimpleImpl() {
@@ -197,16 +192,10 @@ class PostNewsActivity : AppCompatActivity() {
             override fun onGetFinancialStateResponseReceived(status: Boolean, list: Collection<AccountState>) {}
             override fun onGetIncomeAndExpenseResponseReceived(status: Boolean, list: Collection<AccountState>) {}
             override fun onGetBudgetResponseReceived(status: Boolean, isIncome: Boolean, list: Map<String, Budget>) {}
-            override fun onPostNewsResponseReceived(status: Boolean, id: String) {
-                dialog?.dismiss()
-                dialog = null
 
-                if (status) {
-                    Toast.makeText(applicationContext, resources.getString(R.string.post_news_succeed), Toast.LENGTH_SHORT).show()
-                } else {
-                    Toast.makeText(applicationContext, resources.getString(R.string.post_news_failed), Toast.LENGTH_SHORT).show()
-                }
-                finish()
+            // Answers arrive on the API's own thread; the screen is touched on the main one.
+            override fun onPostNewsResponseReceived(status: Boolean, id: String?) {
+                runOnUiThread { onPosted(status) }
             }
 
             override fun onPostPaymentsResponseReceived(status: Boolean) {}
@@ -215,7 +204,15 @@ class PostNewsActivity : AppCompatActivity() {
 
     companion object {
         private const val LOG_TAG = "PostNewsActivity"
-        private var dialog: ProgressDialog? = null
-    }
 
+        /** Fetches the start of a page, up to its title. Replaced in tests: no network there. */
+        @Volatile
+        @VisibleForTesting
+        internal var titleFetcher: (String) -> String? = { url -> RemoteContent.getInstance().getTitlePartOfPage(url) }
+
+        @VisibleForTesting
+        internal fun resetForTest() {
+            titleFetcher = { url -> RemoteContent.getInstance().getTitlePartOfPage(url) }
+        }
+    }
 }

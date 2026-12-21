@@ -146,6 +146,7 @@
     <string name="post_news_succeed">뉴스가 후잉에 성공적으로 등록되었습니다.</string>
     <string name="post_news_failed">후잉에 뉴스 등록이 실패하였습니다. 네트워크 상황과 나의 앱들에서 wimple 권한에서 BBS가 있는지 확인해 주세요.</string>
     <string name="post_invalid_news_url">잘못된 뉴스 주소 입니다. 포스팅이 어렵겠는데요.</string>
+    <string name="post_news_need_subject">제목을 입력해 주세요.</string>
     <string name="post_news_set_title">제목을 아래와 같이 변경하실래요?</string>
     <string name="post_news_title_imported">제목을 추출하였습니다.</string>
     <string name="post_news_wait_for_while">잠시만 기다려 주세요.</string>
