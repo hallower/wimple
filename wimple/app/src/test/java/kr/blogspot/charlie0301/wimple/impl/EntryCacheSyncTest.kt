@@ -44,7 +44,8 @@ class EntryCacheSyncTest {
     private val entries = "api/entries.json_array"
     private val latestItems = "api/entries/latest_items.json_array"
     private val day = DateTimeFormatter.BASIC_ISO_DATE
-    private val today: LocalDate get() = LocalDate.now()
+    // Fixed when the test starts: a run that crosses midnight must not move it halfway.
+    private val today: LocalDate = LocalDate.now()
 
     @Before
     fun setUp() {

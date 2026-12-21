@@ -107,6 +107,17 @@ class SummaryScreensTest {
         idleMain()
     }
 
+    /** A month without spending shows 0 spent; -1 * 0.0 used to print "-0". */
+    @Test
+    fun aMonthWithoutSpending_showsZero_notMinusZero() {
+        fake.custom[pl] = plAnswer(income = 3_000_000, food = 0, transport = 0)
+        val activity = launch(R.id.menu_income_expense_overview).get()
+        val shown = { id: Int -> activity.findViewById<TextView>(id)?.text?.toString() }
+        drainUntil { shown(R.id.ine_income_value) == "3,000,000" }
+
+        assertEquals("0", shown(R.id.ine_expense_value))
+    }
+
     @Test
     fun theExpenseScreen_showsAmountsAndBudgets() {
         val activity = launch(R.id.menu_expense).get()

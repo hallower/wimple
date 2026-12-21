@@ -107,7 +107,7 @@ class FinancialStateSummaryFragment : androidx.fragment.app.Fragment(), IWimpleF
                 //asAdapter.get().notifyDataSetChanged();
 
                 binding.asSavingValue.text = DateFormatUtils.getNoPointDecimalFormat().format(saving)
-                binding.asDebtValue.text = DateFormatUtils.getNoPointDecimalFormat().format(-1 * debt)
+                binding.asDebtValue.text = DateFormatUtils.getNoPointDecimalFormat().format(0.0 - debt) // 0.0 - 0.0 is 0, -1 * 0.0 printed "-0"
 
                 val sum = saving - debt
 

@@ -1,7 +1,8 @@
 package kr.blogspot.charlie0301.wimple.impl.util;
 
 import android.content.Context;
-import android.util.Log;
+
+import kr.blogspot.charlie0301.wimple.R;
 
 import com.github.mikephil.charting.charts.PieChart;
 import com.github.mikephil.charting.components.Legend;
@@ -22,19 +23,11 @@ public class ChartUtils {
                                      double maxValue) {
         Utils.init(context);
 
-        int cnt;
-        List<PieEntry> entries = new ArrayList<>();
+        List<PieEntry> entries = slices(dataValues, legendValues, maxValue,
+                context.getString(R.string.chart_other));
 
-        for (cnt = 0; cnt < dataValues.length; cnt++) {
-            if (dataValues[cnt] <= maxValue * 0.1)
-                continue;
-
-            Log.d("csk", dataValues[cnt] + ", " + legendValues[cnt] + ", " + maxValue * 0.03);
-            entries.add(new PieEntry(Float.parseFloat(Double.valueOf(dataValues[cnt]).toString()), legendValues[cnt]));
-        }
-
-        int[] barColorValues = new int[cnt];
-        for (int i = 0; i < cnt; i++) {
+        int[] barColorValues = new int[Math.max(1, entries.size())];
+        for (int i = 0; i < barColorValues.length; i++) {
             barColorValues[i] = WidgetItem.predefinedColors[i % 9];
         }
 
@@ -65,6 +58,33 @@ public class ChartUtils {
         chart.setData(data);
         chart.invalidate();
         return chart;
+    }
+
+    /**
+     * The slices of the pie. The pie shows each slice's share of what it holds, so nothing
+     * may go missing from it: slices of a tenth of the largest or less, too small to read,
+     * are drawn as one [otherLabel] slice when there are several of them (a single one
+     * keeps its own name). They used to be left out, and every share on show came out
+     * larger than it is. Nothing of zero or less can be a slice.
+     */
+    public static List<PieEntry> slices(double[] values, String[] labels, double maxValue, String otherLabel) {
+        List<PieEntry> big = new ArrayList<>();
+        List<PieEntry> small = new ArrayList<>();
+        double smallSum = 0;
+        for (int i = 0; i < values.length; i++) {
+            double v = values[i];
+            if (!(v > 0)) continue;
+            PieEntry e = new PieEntry((float) v, labels[i]);
+            if (v <= maxValue * 0.1) {
+                small.add(e);
+                smallSum += v;
+            } else {
+                big.add(e);
+            }
+        }
+        if (small.size() == 1) big.add(small.get(0));
+        else if (small.size() > 1) big.add(new PieEntry((float) smallSum, otherLabel));
+        return big;
     }
 
 }

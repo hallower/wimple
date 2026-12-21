@@ -455,4 +455,5 @@
     <string name="ai_log_consent_skip_once">Not this time</string>
     <string name="ai_log_consent_never">Don\'t ask again</string>
     <string name="ai_log_consent_no_email_app">No email app found.</string>
+    <string name="chart_other">Other</string>
 </resources>

@@ -65,9 +65,10 @@ class IncomeExpenseSummaryFragment : androidx.fragment.app.Fragment(), IWimpleFr
 
 
         view.findViewById<View>(R.id.ine_refresh).setOnClickListener {
-            val _cal = Calendar.getInstance()
-            _cal.time = Date()
-            _cal.set(Calendar.DATE, 1)
+            // This month as of the tap: the screen may have stayed open into the next month.
+            val c = Calendar.getInstance()
+            c.time = Date()
+            c.set(Calendar.DATE, 1)
 
             this.wimple.getIncomeAndExpense(DateFormatUtils.getServerDateString(c.timeInMillis), DateFormatUtils.getServerDateString(""), true)
             if (this.isUsingBudgetInformation) {
@@ -160,7 +161,7 @@ class IncomeExpenseSummaryFragment : androidx.fragment.app.Fragment(), IWimpleFr
                 //asAdapter.get().notifyDataSetChanged();
 
                 binding.ineIncomeValue.text = DateFormatUtils.getNoPointDecimalFormat().format(income)
-                binding.ineExpenseValue.text = DateFormatUtils.getNoPointDecimalFormat().format((-1 * expense))
+                binding.ineExpenseValue.text = DateFormatUtils.getNoPointDecimalFormat().format(0.0 - expense) // 0.0 - 0.0 is 0, -1 * 0.0 printed "-0"
 
                 val sum = income - expense
 
