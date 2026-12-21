@@ -11,6 +11,12 @@ import java.util.*
 
 internal class ItemManager(private val wimpl: IWimpleImpl) {
 
+    /**
+     * The slot each monthly item was listed in, as the server last said. Deleting goes to
+     * that slot: it always went to slot1, and an item of another slot stayed on Whooing.
+     */
+    private val slotOf = java.util.concurrent.ConcurrentHashMap<String, String>()
+
 
     fun getFrequentItems(sectionID: String): Boolean {
 
@@ -173,6 +179,7 @@ internal class ItemManager(private val wimpl: IWimpleImpl) {
                 wimpl.setRemainedAPICall(json.optString("rest_of_api"))
                 val results = json.getJSONObject("results")
 
+                val slots = HashMap<String, String>()
                 val iterator = results.keys()
                 while (iterator.hasNext()) {
                     val type = iterator.next()
@@ -186,9 +193,14 @@ internal class ItemManager(private val wimpl: IWimpleImpl) {
                         val row = rows.getJSONObject(i)
 
                         list.add(Item(row))
+                        slots[row.optString("item_id")] = type
                     }
                 }
-                if (wimpl.cacheGeneration == generation) wimpl.monthlyItemDBHandler.replaceAll(list)
+                if (wimpl.cacheGeneration == generation) {
+                    wimpl.monthlyItemDBHandler.replaceAll(list)
+                    slotOf.clear()
+                    slotOf.putAll(slots)
+                }
                 Log.d(LOG_TAG, "[Monthly Item] Providing Monthly Items")
                 wimpl.sm(CommandID.CMD_GET_MONTHLY_ITEMS, 1, 0, list)
             } catch (e: Exception) {
@@ -210,7 +222,9 @@ internal class ItemManager(private val wimpl: IWimpleImpl) {
 
         override fun run() {
 
-            val json = wimpl.invokeRESTAPI(HTTPMethod.DELETE, Path.ITEM_MONTHLY_REMOVE + itemID + "/" + sectionID + ".json_array", "")
+            // Not listed since the app started: slot1, the only slot the app knew of before.
+            val slot = slotOf[itemID] ?: "slot1"
+            val json = wimpl.invokeRESTAPI(HTTPMethod.DELETE, Path.ITEM_MONTHLY_REMOVE + slot + "/" + itemID + "/" + sectionID + ".json_array", "")
             if (null == json) {
                 Log.e(LOG_TAG, "[DeleteMonthItem] Error response - null returned")
                 wimpl.sm(CommandID.CMD_DELETE_MONTHLY_ITEMS, 0, 0, "")
@@ -226,6 +240,7 @@ internal class ItemManager(private val wimpl: IWimpleImpl) {
 
                 Log.d(LOG_TAG, "[DeleteMonthItem] Providing response")
                 wimpl.monthlyItemDBHandler.remove(itemID)
+                slotOf.remove(itemID)
                 wimpl.sm(CommandID.CMD_DELETE_MONTHLY_ITEMS, 1, 0, itemID)
             } catch (e: JSONException) {
                 Log.e(LOG_TAG, "[DeleteMonthItem] Error response - null returned")

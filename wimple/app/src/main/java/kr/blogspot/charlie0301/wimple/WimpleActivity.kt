@@ -95,6 +95,7 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         setupWimpleImpl()
         super.onResume()
         kr.blogspot.charlie0301.wimple.impl.BankNotifications.retryIfPending(this)
+        BankNotificationListener.rebindIfDropped(this)
         if (!hasFetchedNotifications) {
             hasFetchedNotifications = true
             fetchNotificationBadge()
@@ -306,6 +307,7 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
 
         if (savedInstanceState != null) {
             Log.i(LOG_TAG, "WimpleActivity - onCreate!!!, savedInstanceState is NOT null")
+            sentToLogin = savedInstanceState.getBoolean(KEY_SENT_TO_LOGIN, false)
             val savedMenuId = savedInstanceState.getInt("currentMenuID", R.id.menu_transaction_insert)
             val restored = supportFragmentManager.findFragmentById(R.id.fragment_container)
 
@@ -466,7 +468,15 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         // use — so overriding only that one silently dropped currentMenuID and
         // forced every recreation back to the default screen.
         outState.putInt("currentMenuID", currentMenuID)
+        outState.putBoolean(KEY_SENT_TO_LOGIN, sentToLogin)
     }
+
+    /**
+     * The login screen was opened over this one and nobody signed in. Leaving it (Back, the
+     * terms declined, a fatal error) brought this screen back, which opened it again: the
+     * app could not be left.
+     */
+    private var sentToLogin = false
 
     private fun hideVirtualKeyboard() {
         //insertEntry insert_entry_title?.isFocusable = false
@@ -682,6 +692,7 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         // user back to the default fragment. `getUserInfo(true)` only requires `isAuthed`
         // and triggers the rest of the bootstrap on its own.
         if (WimpleImpl.getInstance().isAuthed) {
+            sentToLogin = false
             // Token loaded from SharedPreferences (or already authed in this process).
             Log.d(LOG_TAG, "WimpleActivity, authed — bootstrapping user info")
             WimpleImpl.getInstance().refreshUserInfo()
@@ -710,7 +721,13 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
             // No stored token / token cleared. Show splash on top of this activity (no
             // CLEAR_TASK) — combined with WimpleActivity's singleTask launch mode this means
             // splash.moveToMain() reuses the existing instance, so restored fragments survive.
+            if (sentToLogin) {
+                Log.d(LOG_TAG, "WimpleActivity, login left without signing in — closing")
+                finish()
+                return
+            }
             Log.d(LOG_TAG, "WimpleActivity, no auth — launching splash on top")
+            sentToLogin = true
             startActivity(Intent(this, SplashScreenActivity::class.java))
         }
     }
@@ -830,6 +847,7 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
     companion object {
 
         private const val LOG_TAG = "WimpleActivity"
+        private const val KEY_SENT_TO_LOGIN = "sentToLogin"
         private const val whooingURL = "https://whooing.com"
 
         /**

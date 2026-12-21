@@ -42,6 +42,13 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
     private var prevLastDate = ""
     private var countLastDateRequest = 0
 
+    /**
+     * The oldest day asked for so far. The next older month starts there, not at the last
+     * row shown: a month without entries used to be asked for again and again, and the
+     * list stopped there as if nothing came before it.
+     */
+    private var oldestAsked = ""
+
 
     /**
      * onAttach() > onCreate() > onCreateView() > onActivityCreated() > onStart() > onResume()
@@ -119,6 +126,11 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
 
         entryAdapter = EntryItemListAdapter(context)
+        // A new, empty list: paging starts again from the newest month.
+        isAllOldActivityFetched = false
+        oldestAsked = ""
+        prevLastDate = ""
+        countLastDateRequest = 0
 
         binding.entryListView.setAdapter(entryAdapter)
         binding.entryListView.layoutParams = sessionParams
@@ -141,45 +153,7 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
                 val percentage = (firstVisibleItem.toFloat() + visibleItemCount.toFloat()) / totalItemCount.toFloat() * 100
                 //Log.d(LOG_TAG, "Percentage=" + percentage + ", isAllOldActivityFetched=" + isAllOldActivityFetched + ", available permit=" + available.availablePermits());
 
-                if (percentage >= 70 &&
-                        !isAllOldActivityFetched &&
-                        available.tryAcquire()) {
-
-                    Log.d(LOG_TAG, "Get More!!!, percentage=$percentage")
-
-                    if (entryAdapter.count == 0) {
-                        val requested = wimple.getAllEntries(DateFormatUtils.getCurrentDateString(), DateFormatUtils.getLastMonthDateString(0L), 0)
-                        setShowingNotification(show = requested, isLatest = false)
-                        // No response will release the permit for a refused request.
-                        if (!requested) available.release()
-                    } else {
-                        val entry = entryAdapter.getItem(entryAdapter.count - 1) as Item
-                        var lastDate = entry.dateValue
-
-                        if (lastDate.isNotEmpty()) {
-                            lastDate = lastDate.substring(1)
-                        }
-
-                        //Log.d(LOG_TAG, "1 lastDate=" + lastDate + ", prevLastDate=" + prevLastDate + ", count=" + countLastDateRequest);
-                        if (prevLastDate.isNotEmpty() && 0 == lastDate.compareTo(prevLastDate)) {
-                            countLastDateRequest += 1
-                        }
-                        prevLastDate = lastDate
-
-                        if (countLastDateRequest > 3) {
-                            Log.d(LOG_TAG, "No More!!!")
-                            isAllOldActivityFetched = true
-                            countLastDateRequest = 4
-                            available.release()
-                            return
-                        }
-                        //Log.d(LOG_TAG, "2 lastDate=" + lastDate + ", prevLastDate=" + prevLastDate + ", count=" + countLastDateRequest);
-
-                        val requested = wimple.getAllEntries(DateFormatUtils.getServerDateString(lastDate), DateFormatUtils.getLastMonthDateString(lastDate), 0)
-                        setShowingNotification(show = requested, isLatest = false)
-                        if (!requested) available.release()
-                    }
-                }
+                if (percentage >= 70) loadOlder()
             }
         })
 
@@ -231,6 +205,44 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
 
             false
         })
+    }
+
+    /** Asks for the month before the oldest one asked for, at the end of the list. */
+    @androidx.annotation.VisibleForTesting
+    internal fun loadOlder() {
+        if (isAllOldActivityFetched || !available.tryAcquire()) return
+        Log.d(LOG_TAG, "loading older entries")
+
+        if (entryAdapter.count == 0) {
+            oldestAsked = ""
+            val requested = wimple.getAllEntries(DateFormatUtils.getCurrentDateString(), DateFormatUtils.getLastMonthDateString(0L), 0)
+            setShowingNotification(show = requested, isLatest = false)
+            // No response will release the permit for a refused request.
+            if (!requested) available.release()
+            return
+        }
+        val entry = entryAdapter.getItem(entryAdapter.count - 1) as Item
+        val lastDate = DateFormatUtils.getServerDateString(entry.dateValue.drop(1))
+
+        // Months asked for in a row without one older row: the start of the ledger.
+        if (prevLastDate.isNotEmpty() && lastDate == prevLastDate) {
+            countLastDateRequest += 1
+        } else {
+            countLastDateRequest = 0
+        }
+        prevLastDate = lastDate
+        if (countLastDateRequest >= MAX_EMPTY_MONTHS) {
+            Log.d(LOG_TAG, "no older entries")
+            isAllOldActivityFetched = true
+            available.release()
+            return
+        }
+
+        val from = olderWindowStart(lastDate, oldestAsked)
+        val to = DateFormatUtils.getLastMonthDateString(from)
+        val requested = wimple.getAllEntries(from, to, 0)
+        setShowingNotification(show = requested, isLatest = false)
+        if (requested) oldestAsked = to else available.release()
     }
 
     override fun onDestroyView() {
@@ -476,6 +488,17 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
     companion object {
 
         private const val LOG_TAG = "TransactionFragment"
+
+        /** Empty months in a row, going back, before the list counts as complete. */
+        private const val MAX_EMPTY_MONTHS = 6
+
+        /**
+         * Where the next older month starts: the oldest day asked for, once the rows shown
+         * reach no further back than that.
+         */
+        @androidx.annotation.VisibleForTesting
+        internal fun olderWindowStart(lastShown: String, oldestAsked: String): String =
+            if (oldestAsked.isNotEmpty() && oldestAsked < lastShown) oldestAsked else lastShown
 
         // Static reference
 

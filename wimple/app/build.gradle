@@ -78,6 +78,11 @@ android {
             // Robolectric tests inflate the real layouts and read the real strings, so the
             // splash/main-screen flows can be exercised as the user sees them.
             includeAndroidResources = true
+            // Every test class runs in one JVM; the default 512 MB ran out once the suite
+            // passed about 600 tests, and the run stopped halfway without a failing test.
+            all {
+                maxHeapSize = "2g"
+            }
         }
     }
 }

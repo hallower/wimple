@@ -167,6 +167,45 @@ class WimpleActivityTest {
         assertTrue(fake.paths.isEmpty())
     }
 
+    /**
+     * Back on the login screen, or the terms declined there, brought this screen back, and
+     * it opened the login screen again: the app could not be left.
+     */
+    @Test
+    fun leavingTheLoginScreenWithoutSigningIn_closesTheApp() {
+        val controller = launch()
+        val activity = controller.get()
+        assertEquals(SplashScreenActivity::class.java.name, shadowOf(activity).nextStartedActivity.component?.className)
+
+        // The login screen is closed without a login: this screen comes back.
+        controller.pause().resume()
+
+        assertTrue(activity.isFinishing)
+        assertEquals(null, shadowOf(activity).nextStartedActivity)
+    }
+
+    @Test
+    fun signingInAfterTheLoginScreen_keepsTheAppOpen_andAskingAgainLaterWorks() {
+        val controller = launch()
+        val activity = controller.get()
+        shadowOf(activity).nextStartedActivity
+        // The login screen signs in and brings this screen back.
+        seedSession(app)
+        wimple.resetForTest()
+        wimple.setApplicationContext(app)
+        controller.pause().resume()
+        assertFalse(activity.isFinishing)
+        assertEquals(null, shadowOf(activity).nextStartedActivity)
+
+        // Signed out later in the same screen: the login screen is offered once more.
+        AppFlowTestSupport.authPrefs(app).edit().clear().commit()
+        wimple.resetForTest()
+        wimple.setApplicationContext(app)
+        controller.pause().resume()
+        assertFalse(activity.isFinishing)
+        assertEquals(SplashScreenActivity::class.java.name, shadowOf(activity).nextStartedActivity?.component?.className)
+    }
+
     @Test
     fun openMenuExtra_routesToThatScreen_andIsUsedOnce() {
         seedSession(app)

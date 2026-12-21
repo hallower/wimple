@@ -476,7 +476,7 @@ public class WimpleImpl implements IWimpleImpl {
         static final String ITEM_FREQUENT = "api/frequent_items.json_array";
         static final String ITEM_LATEST = "api/entries/latest_items.json_array";
         static final String ITEM_MONTHLY = "api/monthly_items.json_array";
-        static final String ITEM_MONTHLY_REMOVE = "api/monthly_items/slot1/";
+        static final String ITEM_MONTHLY_REMOVE = "api/monthly_items/";
 
         static final String FINANCIAL_STATE = "api/bs.json_array";
 

@@ -577,6 +577,28 @@ class WimpleImplCoreTest {
         assertEquals(1, requestsAfterInitialise())
     }
 
+    @Test
+    fun aMonthlyItemOfTheSecondSlot_isDeletedFromThatSlot() {
+        initialise()
+        server.enqueue(json("""{"code":200,"rest_of_api":"120","results":{
+            "slot1":[{"item_id":"m1","item":"관리비","l_account":"expenses","l_account_id":"x41","r_account":"assets","r_account_id":"x1","money":"150000","due_date":"25"}],
+            "slot2":[{"item_id":"m2","item":"보험","l_account":"expenses","l_account_id":"x41","r_account":"assets","r_account_id":"x1","money":"30000","due_date":"5"}]}}""".trimIndent()))
+        assertTrue(wimple.getMonthlyItems(true))
+        drain { responses.monthlyItems != null }
+        server.takeRequest(5, TimeUnit.SECONDS)
+
+        server.enqueue(json("""{"code":200,"rest_of_api":"119","results":[]}"""))
+        assertTrue(wimple.removeMonthlyItem("m2"))
+        val deleted = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("DELETE", deleted.method)
+        // It used to go to slot1, where m2 is not: the item stayed on Whooing.
+        assertEquals("/api/monthly_items/slot2/m2/s1.json_array", deleted.path)
+
+        server.enqueue(json("""{"code":200,"rest_of_api":"118","results":[]}"""))
+        assertTrue(wimple.removeMonthlyItem("m1"))
+        assertEquals("/api/monthly_items/slot1/m1/s1.json_array", server.takeRequest(5, TimeUnit.SECONDS)!!.path)
+    }
+
     // -------------------- recording listeners --------------------
 
     class RecordingResponseListener : IWimpleResponseListener {

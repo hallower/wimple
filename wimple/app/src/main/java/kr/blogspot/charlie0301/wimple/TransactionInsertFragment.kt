@@ -212,8 +212,67 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
         // fragment was opened via BankNotificationReviewActivity → "수동 입력". Args are
         // cleared after read so a config change rebuild doesn't re-stomp user edits.
         consumePrefillArguments()
+        restoreFormState(savedInstanceState)
 
         //initWimple();
+    }
+
+    /**
+     * What the screen alone does not keep when the system rebuilds the form (dark mode, font
+     * size, the app brought back after its process was ended): the title and amount came
+     * back, but the form was a new entry again. Saving an entry being edited then booked it
+     * a second time, and an entry made from a bank notification left that notification
+     * waiting in the queue.
+     */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_TOOL_MODE, toolMode.name)
+        editingItem?.id?.let { outState.putString(STATE_EDITING_ID, it) }
+        outState.putLong(STATE_DATE, datePicker.selectedDate)
+        fun chosen(adapter: AccountExpandableListAdapter, pending: String?): String? =
+            pending ?: adapter.takeIf { it.isSelected }?.selected?.id?.takeIf { it.isNotEmpty() }
+        if (::leftAccountListAdapter.isInitialized) {
+            chosen(leftAccountListAdapter, pendingLeftAccountId)?.let { outState.putString(STATE_LEFT, it) }
+        }
+        if (::rightAccountListAdapter.isInitialized) {
+            chosen(rightAccountListAdapter, pendingRightAccountId)?.let { outState.putString(STATE_RIGHT, it) }
+        }
+        outState.putBoolean(STATE_PREFILLED, prefilledSinceSubmit)
+        activeReviewItemId?.let { id ->
+            outState.putString(STATE_REVIEW_ID, id)
+            outState.putString(STATE_REVIEW_PARTNER, activeReviewPartnerItemId)
+            outState.putString(STATE_REVIEW_MERCHANT, activeReviewMerchant)
+            outState.putString(STATE_REVIEW_KIND, activeReviewKind)
+            outState.putString(STATE_REVIEW_TEXT, activeReviewNotificationText)
+            outState.putString(STATE_REVIEW_TITLE, activeReviewNotificationTitle)
+        }
+    }
+
+    private fun restoreFormState(state: Bundle?) {
+        if (state == null || !state.containsKey(STATE_TOOL_MODE)) return
+        val mode = runCatching { CurrentToolMode.valueOf(state.getString(STATE_TOOL_MODE).orEmpty()) }
+            .getOrDefault(CurrentToolMode.INSERT)
+        val editingId = state.getString(STATE_EDITING_ID)
+        if (mode != CurrentToolMode.INSERT && !editingId.isNullOrEmpty()) {
+            // Only the id of the entry being edited is sent with the change.
+            editingItem = Item().apply { id = editingId }
+            toolMode = mode
+            setSubmitButton(mode)
+        }
+        if (state.containsKey(STATE_DATE)) setupItemDate(state.getLong(STATE_DATE))
+        pendingLeftAccountId = state.getString(STATE_LEFT)
+        pendingRightAccountId = state.getString(STATE_RIGHT)
+        tryApplyPendingAccountSelection()
+        prefilledSinceSubmit = state.getBoolean(STATE_PREFILLED, false)
+        state.getString(STATE_REVIEW_ID)?.let { id ->
+            activeReviewItemId = id
+            activeReviewPartnerItemId = state.getString(STATE_REVIEW_PARTNER)
+            activeReviewMerchant = state.getString(STATE_REVIEW_MERCHANT)
+            activeReviewKind = state.getString(STATE_REVIEW_KIND)
+            activeReviewNotificationText = state.getString(STATE_REVIEW_TEXT)
+            activeReviewNotificationTitle = state.getString(STATE_REVIEW_TITLE)
+            applyNotificationPanel(activeReviewNotificationText, null, activeReviewNotificationTitle)
+        }
     }
 
     private fun consumePrefillArguments() {
@@ -1247,6 +1306,19 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
     companion object {
 
         private const val LOG_TAG = "TransactionInsertFrag"
+
+        private const val STATE_TOOL_MODE = "form_mode"
+        private const val STATE_EDITING_ID = "form_editing_id"
+        private const val STATE_DATE = "form_date"
+        private const val STATE_LEFT = "form_left"
+        private const val STATE_RIGHT = "form_right"
+        private const val STATE_PREFILLED = "form_prefilled"
+        private const val STATE_REVIEW_ID = "form_review_id"
+        private const val STATE_REVIEW_PARTNER = "form_review_partner"
+        private const val STATE_REVIEW_MERCHANT = "form_review_merchant"
+        private const val STATE_REVIEW_KIND = "form_review_kind"
+        private const val STATE_REVIEW_TEXT = "form_review_text"
+        private const val STATE_REVIEW_TITLE = "form_review_title"
 
         // Account.what values that mark the item-category column on each side
         // (left = 비용, right = 수익). Used by [shouldCascadeAccountSide] to

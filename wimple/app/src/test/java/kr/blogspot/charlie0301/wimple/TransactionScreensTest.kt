@@ -537,6 +537,53 @@ class TransactionScreensTest {
             .putExtra(WimpleActivity.EXTRA_REVIEW_MERCHANT, "스타벅스")
             .putExtra(WimpleActivity.EXTRA_REVIEW_KIND, "expense")
 
+    /**
+     * The system rebuilds the screen while an entry is being edited (dark mode, font size).
+     * The form came back as a new entry: Save booked the edited entry a second time.
+     */
+    @Test
+    fun anEntryBeingEdited_isStillEditedAfterTheScreenIsRebuilt() {
+        val controller = launch(R.id.menu_transaction_list)
+        editEntryE1(controller.get())
+        controller.get().title().setText("점심 식사")
+
+        val again = controller.recreate().get()
+        drainUntil { accountsLoaded(again) }
+        settle(400)
+
+        assertEquals("점심 식사", again.title().text.toString())
+        assertEquals(app.getString(R.string.mode_entry_modify), again.submit().text.toString())
+        assertEquals("식비", again.leftTitle())
+        again.submit().performClick()
+        drainUntil { fake.requested("PUT", "api/entries/e1.json_array") }
+        val body = fake.body("PUT", "api/entries/e1.json_array")!!
+        assertTrue(body, body.contains("item=점심 식사"))
+        assertTrue(body, body.contains("entry_date=$yesterday"))
+        assertFalse(fake.requested("POST", "api/entries/latest.json_array"))
+    }
+
+    /** An entry made from a notification, with the screen rebuilt halfway: the row still closes. */
+    @Test
+    fun aNotificationsEntry_closesItsRow_evenAfterTheScreenIsRebuilt() {
+        val id = queuedNotification()
+        val controller = launch(R.id.menu_transaction_insert)
+        drainUntil { accountsLoaded(controller.get()) }
+        controller.newIntent(reviewPrefill(id))
+        idleMain()
+        tapAccount(controller.get().leftList(), 5)
+        tapAccount(controller.get().rightList(), 1)
+
+        val again = controller.recreate().get()
+        drainUntil { accountsLoaded(again) }
+        settle(400)
+        assertEquals("스타벅스", again.title().text.toString())
+        again.submit().performClick()
+        drainUntil { again.snackbarText() == app.getString(R.string.insert_success) }
+
+        // The accounts chosen before came back too: without them the entry is refused.
+        drainUntil { LocalReviewQueue.count(app) == 0 }
+    }
+
     private fun editEntryE1(activity: WimpleActivity) {
         WimpleActivity.sm(CommandID.MODIFY_ENTRY, Entry(JSONObject(entryRow("e1", yesterday, "점심"))))
         idleMain()
@@ -735,6 +782,48 @@ class TransactionScreensTest {
         settle(500)
 
         assertEquals(2, activity.entryList().adapter.count)
+    }
+
+    /**
+     * Scrolling down asks for one older month at a time. Two months without entries used to
+     * end the list there: the same month was asked for again and again, and what came
+     * before the gap never showed.
+     */
+    @Test
+    fun scrollingBack_goesPastMonthsWithoutEntries_andStopsAtTheStart() {
+        val old = serverDate.format(Calendar.getInstance().apply { add(Calendar.MONTH, -5) }.time)
+        val rows = listOf(entryRow("e1", today, "점심"), entryRow("e2", yesterday, "커피"), entryRow("e0", old, "오래된"))
+        fake.responder = { method, path ->
+            if (method == "GET" && path.startsWith("api/entries.json_array")) {
+                val q = path.substringAfter('?').split('&').associate { it.substringBefore('=') to it.substringAfter('=') }
+                val from = q["start_date"].orEmpty(); val to = q["end_date"].orEmpty()
+                val shown = rows.filter { JSONObject(it).getString("entry_date").let { d -> d >= from && d <= to } }
+                """{"code":200,"rest_of_api":"150","results":{"rows":[${shown.joinToString(",")}]}}"""
+            } else null
+        }
+        val activity = launch(R.id.menu_transaction_list).get()
+        drainUntil { activity.entryList().adapter.count == 2 }
+        val banner = activity.findViewById<View>(R.id.entry_list_notification)
+        fun items() = (0 until activity.entryList().adapter.count).map { (activity.entryList().adapter.getItem(it) as Item).item }
+
+        repeat(8) {
+            if ("오래된" !in items()) {
+                activity.listFragment().loadOlder()
+                drainUntil { banner.visibility == View.GONE }
+                settle(100)
+            }
+        }
+        assertEquals(listOf("점심", "커피", "오래된"), items())
+
+        // Past the first entry, a few empty months end the list: no endless asking.
+        val before = fake.count("GET", "api/entries.json_array")
+        repeat(20) {
+            activity.listFragment().loadOlder()
+            drainUntil { banner.visibility == View.GONE }
+            settle(50)
+        }
+        assertTrue(fake.count("GET", "api/entries.json_array") - before <= 7)
+        assertEquals(3, activity.entryList().adapter.count)
     }
 
     @Test
