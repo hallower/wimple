@@ -70,6 +70,8 @@ object SessionActions {
         MerchantMappingDBHandler(appContext).clear()
         ExtractionExampleDBHandler(appContext).clear()
         ShadowMode.clear(appContext)
+        // The home-screen widget must not go on showing this account's month.
+        MonthlySummaryWidgetProvider.onSessionChanged(appContext)
 
         return Intent(appContext, SplashScreenActivity::class.java).putExtra("auth_again", "")
     }
@@ -87,6 +89,7 @@ object SessionActions {
             .putString("section_id", sectionId)
             .putString("section_name", sectionName)
             .apply()
+        MonthlySummaryWidgetProvider.onSessionChanged(appContext)
 
         return Intent(appContext, SplashScreenActivity::class.java)
     }

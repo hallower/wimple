@@ -125,7 +125,7 @@ class MonthlySummaryWidgetService : RemoteViewsService() {
                 if (income != 0L) {
                     views.setTextViewText(
                         R.id.widget_cell_income,
-                        "+${MonthlySummaryWidgetProvider.formatCompact(income)}"
+                        MonthlySummaryWidgetProvider.signedCompact(income)
                     )
                     views.setTextColor(
                         R.id.widget_cell_income,
@@ -138,7 +138,7 @@ class MonthlySummaryWidgetService : RemoteViewsService() {
                 if (expense != 0L) {
                     views.setTextViewText(
                         R.id.widget_cell_expense,
-                        "-${MonthlySummaryWidgetProvider.formatCompact(expense)}"
+                        MonthlySummaryWidgetProvider.signedCompact(-expense)
                     )
                     views.setTextColor(
                         R.id.widget_cell_expense,

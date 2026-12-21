@@ -57,6 +57,12 @@ internal class RestResponseHandler {
                     }
                     Log.e(kr.blogspot.charlie0301.wimple.impl.RestResponseHandler.LOG_TAG, "Server requests reauthentication(405), restarting this app!!!")
                     WimpleImpl.getInstance().cleanAuth()
+                    // The login is gone and so is the stored ledger: whoever signs in next
+                    // starts on the default ledger, maybe as someone else. The caches hold
+                    // the old ledger's rows and would be shown as the new one's; they are
+                    // fetched again. What the user taught the classifier is kept.
+                    WimpleImpl.getInstance().clearAllDBRecords()
+                    kr.blogspot.charlie0301.wimple.MonthlySummaryWidgetProvider.onSessionChanged(this.context!!)
                 }
 
                 val intent = Intent(this.context, SplashScreenActivity::class.java)

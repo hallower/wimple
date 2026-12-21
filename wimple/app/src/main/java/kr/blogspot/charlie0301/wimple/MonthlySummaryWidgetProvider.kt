@@ -43,14 +43,26 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
+        // The update broadcast can be sent by any app, with any ids: only widgets that are
+        // really ours are painted and fetched for.
+        val ours = ownWidgetIds(context, appWidgetManager)
         for (id in appWidgetIds) {
-            renderWidget(context, appWidgetManager, id)
-            // First paint with no cache → kick off a fetch so the widget
-            // populates instead of sitting blank forever.
-            val (year, month) = computeYearMonth(context, id)
-            if (readCache(context, id, year, month) == null) {
-                triggerFetch(context, id)
-            }
+            if (id in ours) showMonth(context, appWidgetManager, id)
+        }
+    }
+
+    /**
+     * Paints the widget's month from the cache and fetches it when there is none: the
+     * first paint, a month not seen yet, or the first paint of a new month (the widget is
+     * updated by the system now and then, so the month changes on its own).
+     */
+    private fun showMonth(ctx: Context, mgr: AppWidgetManager, widgetId: Int) {
+        renderWidget(ctx, mgr, widgetId)
+        val (year, month) = computeYearMonth(ctx, widgetId)
+        if (readCache(ctx, widgetId, year, month) == null) {
+            triggerFetch(ctx, widgetId)
+        } else {
+            mgr.notifyAppWidgetViewDataChanged(widgetId, R.id.widget_day_grid)
         }
     }
 
@@ -63,30 +75,22 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
         if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
 
         val mgr = AppWidgetManager.getInstance(context)
+        if (widgetId !in ownWidgetIds(context, mgr)) return
         when (intent.action) {
             ACTION_PREV_MONTH -> {
                 shiftMonthOffset(context, widgetId, -1)
-                renderWidget(context, mgr, widgetId)
-                val (y, m) = computeYearMonth(context, widgetId)
-                if (readCache(context, widgetId, y, m) == null) {
-                    triggerFetch(context, widgetId)
-                } else {
-                    mgr.notifyAppWidgetViewDataChanged(widgetId, R.id.widget_day_grid)
-                }
+                setStatus(context, widgetId, STATUS_NONE)
+                showMonth(context, mgr, widgetId)
             }
             ACTION_NEXT_MONTH -> {
                 shiftMonthOffset(context, widgetId, 1)
-                renderWidget(context, mgr, widgetId)
-                val (y, m) = computeYearMonth(context, widgetId)
-                if (readCache(context, widgetId, y, m) == null) {
-                    triggerFetch(context, widgetId)
-                } else {
-                    mgr.notifyAppWidgetViewDataChanged(widgetId, R.id.widget_day_grid)
-                }
+                setStatus(context, widgetId, STATUS_NONE)
+                showMonth(context, mgr, widgetId)
             }
             ACTION_REFRESH -> {
-                val (y, m) = computeYearMonth(context, widgetId)
-                invalidateCache(context, widgetId, y, m)
+                // The month on show stays until the new one has really arrived: a refresh
+                // without network or quota used to replace it with nothing.
+                setStatus(context, widgetId, STATUS_NONE)
                 renderWidget(context, mgr, widgetId)
                 triggerFetch(context, widgetId)
             }
@@ -98,13 +102,8 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
                     .edit()
                     .putInt(monthOffsetKey(widgetId), 0)
                     .apply()
-                renderWidget(context, mgr, widgetId)
-                val (y, m) = computeYearMonth(context, widgetId)
-                if (readCache(context, widgetId, y, m) == null) {
-                    triggerFetch(context, widgetId)
-                } else {
-                    mgr.notifyAppWidgetViewDataChanged(widgetId, R.id.widget_day_grid)
-                }
+                setStatus(context, widgetId, STATUS_NONE)
+                showMonth(context, mgr, widgetId)
             }
         }
     }
@@ -129,6 +128,7 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
             editor.remove(monthOffsetKey(id))
             editor.remove(daySizeKey(id))
             editor.remove(amountSizeKey(id))
+            editor.remove(statusKey(id))
             // Clear all cached months for this widget id.
             for (key in prefs.all.keys) {
                 if (key.startsWith("widget_data_${id}_")) editor.remove(key)
@@ -221,21 +221,13 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
         val cache = readCache(ctx, widgetId, year, month)
         when {
             cache == null -> {
-                // Either first-paint or just invalidated. The follow-up
-                // triggerFetch will repaint when the network call returns.
-                views.setTextViewText(
-                    R.id.widget_empty_view,
-                    ctx.getString(R.string.widget_loading)
-                )
-                views.setTextViewText(R.id.widget_total_income, "")
-                views.setTextViewText(R.id.widget_total_expense, "")
-                views.setTextViewText(R.id.widget_total_net, "")
-            }
-            !cache.authReady -> {
-                views.setTextViewText(
-                    R.id.widget_empty_view,
-                    ctx.getString(R.string.widget_login_required)
-                )
+                // No month to show: it is being fetched, or the last fetch said why not.
+                val note = when (status(ctx, widgetId)) {
+                    STATUS_LOGIN -> R.string.widget_login_required
+                    STATUS_FAILED -> R.string.widget_fetch_failed
+                    else -> R.string.widget_loading
+                }
+                views.setTextViewText(R.id.widget_empty_view, ctx.getString(note))
                 views.setTextViewText(R.id.widget_total_income, "")
                 views.setTextViewText(R.id.widget_total_expense, "")
                 views.setTextViewText(R.id.widget_total_net, "")
@@ -280,15 +272,36 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
      */
     private fun triggerFetch(ctx: Context, widgetId: Int) {
         val appCtx = ctx.applicationContext
+        val (year, month) = computeYearMonth(appCtx, widgetId)
+        // One fetch per widget and month at a time, however often refresh is tapped.
+        val key = "$widgetId:$year:$month"
+        if (!fetching.add(key)) return
+        val epoch = dataEpoch
         Thread {
-            val (year, month) = computeYearMonth(appCtx, widgetId)
-            Log.d(LOG_TAG, "[trigger] widgetId=$widgetId fetching $year-$month")
-            val data = fetchMonth(year, month)
-            writeCache(appCtx, widgetId, year, month, data)
-            val mgr = AppWidgetManager.getInstance(appCtx)
-            renderWidget(appCtx, mgr, widgetId)
-            mgr.notifyAppWidgetViewDataChanged(widgetId, R.id.widget_day_grid)
-            Log.d(LOG_TAG, "[trigger] widgetId=$widgetId done $year-$month")
+            try {
+                Log.d(LOG_TAG, "[trigger] widgetId=$widgetId fetching $year-$month")
+                val result = fetchMonth(appCtx, year, month)
+                // The account or the ledger changed meanwhile: this answer is the old one's.
+                if (epoch != dataEpoch) return@Thread
+                when (result) {
+                    is FetchResult.Month -> {
+                        writeCache(appCtx, widgetId, year, month, result.data)
+                        setStatus(appCtx, widgetId, STATUS_NONE)
+                    }
+                    // Nothing is stored for a fetch that could not run or did not finish:
+                    // the month the widget had stays, and the next try starts clean.
+                    FetchResult.NotSignedIn -> setStatus(appCtx, widgetId, STATUS_LOGIN)
+                    FetchResult.Failed -> setStatus(appCtx, widgetId, STATUS_FAILED)
+                }
+                val mgr = AppWidgetManager.getInstance(appCtx)
+                renderWidget(appCtx, mgr, widgetId)
+                mgr.notifyAppWidgetViewDataChanged(widgetId, R.id.widget_day_grid)
+                Log.d(LOG_TAG, "[trigger] widgetId=$widgetId done $year-$month")
+            } catch (t: Throwable) {
+                Log.e(LOG_TAG, "[trigger] widgetId=$widgetId failed", t)
+            } finally {
+                fetching.remove(key)
+            }
         }.start()
     }
 
@@ -381,6 +394,66 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
 
         // ---------- per-widget month state ----------
 
+        private const val STATUS_NONE = ""
+        private const val STATUS_LOGIN = "login"
+        private const val STATUS_FAILED = "failed"
+
+        private val fetching: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+        /** Counts up when the account or the ledger changes; see [onSessionChanged]. */
+        @Volatile
+        private var dataEpoch = 0
+
+        private sealed class FetchResult {
+            class Month(val data: MonthlyCacheData) : FetchResult()
+            object NotSignedIn : FetchResult()
+            object Failed : FetchResult()
+        }
+
+        private fun statusKey(id: Int) = "widget_${id}_status"
+
+        private fun status(ctx: Context, widgetId: Int): String =
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(statusKey(widgetId), STATUS_NONE) ?: STATUS_NONE
+
+        private fun setStatus(ctx: Context, widgetId: Int, status: String) {
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putString(statusKey(widgetId), status).apply()
+        }
+
+        private fun ownWidgetIds(ctx: Context, mgr: AppWidgetManager): Set<Int> = try {
+            mgr.getAppWidgetIds(android.content.ComponentName(ctx, MonthlySummaryWidgetProvider::class.java))
+                ?.toSet() ?: emptySet()
+        } catch (e: RuntimeException) {
+            emptySet()
+        }
+
+        /**
+         * The account or the ledger is another one now (logout, a revoked login, a switch
+         * of ledger): the months stored are the old one's. They are dropped and every
+         * widget is painted anew, which fetches the new ledger's month or, signed out,
+         * says so. The widget used to keep the previous account's figures on the home
+         * screen until refresh was tapped month by month.
+         */
+        @JvmStatic
+        fun onSessionChanged(ctx: Context) {
+            try {
+                val app = ctx.applicationContext
+                dataEpoch++
+                val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val editor = prefs.edit()
+                for (key in prefs.all.keys) {
+                    if (key.startsWith("widget_data_") || key.endsWith("_status")) editor.remove(key)
+                }
+                editor.apply()
+                val mgr = AppWidgetManager.getInstance(app) ?: return
+                val ids = ownWidgetIds(app, mgr)
+                if (ids.isNotEmpty()) MonthlySummaryWidgetProvider().onUpdate(app, mgr, ids.toIntArray())
+            } catch (e: RuntimeException) {
+                Log.e(LOG_TAG, "[session] widgets not refreshed", e)
+            }
+        }
+
         private fun monthOffsetKey(id: Int) = "widget_${id}_month_offset"
         private fun daySizeKey(id: Int) = "widget_${id}_day_size"
         private fun amountSizeKey(id: Int) = "widget_${id}_amount_size"
@@ -442,11 +515,14 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
                     val d = k.toIntOrNull() ?: continue
                     perDay[d] = longArrayOf(arr.optLong(0, 0L), arr.optLong(1, 0L))
                 }
+                // Earlier versions stored "could not fetch, not signed in" as a month of its
+                // own. That is not a month; the next paint fetches it properly.
+                if (!obj.optBoolean("authReady", true)) return null
                 MonthlyCacheData(
                     perDay = perDay,
                     totalIncome = obj.optLong("totalIncome", 0L),
                     totalExpense = obj.optLong("totalExpense", 0L),
-                    authReady = obj.optBoolean("authReady", true),
+                    authReady = true,
                     ts = obj.optLong("ts", 0L)
                 )
             } catch (e: Exception) {
@@ -481,12 +557,6 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
                 .apply()
         }
 
-        private fun invalidateCache(ctx: Context, widgetId: Int, year: Int, month: Int) {
-            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                .remove(cacheKey(widgetId, year, month))
-                .apply()
-        }
-
         // ---------- network fetch (background thread only) ----------
 
         private const val ENTRIES_ALL_PATH = "api/entries.json_array"
@@ -496,20 +566,17 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
          * aggregates them into per-day income/expense buckets. Caller is
          * responsible for running this off the main thread.
          */
-        private fun fetchMonth(year: Int, month: Int): MonthlyCacheData {
-            val wimple = WimpleImpl.getInstance()
+        private fun fetchMonth(appCtx: Context, year: Int, month: Int): FetchResult {
+            val wimple = WimpleImpl.getInstance() ?: return FetchResult.NotSignedIn
             val now = System.currentTimeMillis()
-            if (wimple == null ||
-                wimple.isAuthed != true ||
-                wimple.isInitializedFinished != true
-            ) {
-                return MonthlyCacheData(
-                    perDay = emptyMap(),
-                    totalIncome = 0L,
-                    totalExpense = 0L,
-                    authReady = false,
-                    ts = now
-                )
+            // After a reboot, or once Android has ended the app, the widget runs with no
+            // screen having loaded the session. It is loaded from disk here; the token and
+            // the ledger are all a fetch needs. Waiting for a screen to have fetched the
+            // ledgers first made the widget tell a signed-in user to sign in.
+            wimple.setApplicationContext(appCtx)
+            val sectionId = wimple.defaultSectionID ?: ""
+            if (wimple.isAuthed != true || sectionId.isEmpty()) {
+                return FetchResult.NotSignedIn
             }
 
             val firstOfMonth = Calendar.getInstance().apply {
@@ -534,7 +601,6 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
             var classifiedIncome = 0
             var classifiedExpense = 0
             var transferRows = 0
-            val sectionId = wimple.defaultSectionID ?: ""
             val startDate = DateFormatUtils.getServerDateString(firstOfMonth.timeInMillis)
             val endCal = (firstOfMonth.clone() as Calendar).apply {
                 set(Calendar.DAY_OF_MONTH, daysInMonth)
@@ -578,8 +644,10 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
                         ""
                     )
                     if (json == null || !json.optString("code").startsWith("2")) {
+                        // No network, the quota used up, the server down: what was summed
+                        // so far is part of a month at best, and is not passed off as one.
                         Log.w(LOG_TAG, "[fetch] iter=$iteration non-2xx: code=${json?.optString("code")}")
-                        break
+                        return FetchResult.Failed
                     }
                     val rows = json.optJSONObject("results")?.optJSONArray("rows")
                     val rowCount = rows?.length() ?: 0
@@ -678,15 +746,16 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
                 Log.d(LOG_TAG, "[fetch] done iterations=$iteration rows=$grandTotalRows days=${perDay.size} income=$totalIncome expense=$totalExpense (i=$classifiedIncome e=$classifiedExpense xfer=$transferRows)")
             } catch (t: Throwable) {
                 Log.e(LOG_TAG, "[fetch] failed", t)
+                return FetchResult.Failed
             }
 
-            return MonthlyCacheData(
+            return FetchResult.Month(MonthlyCacheData(
                 perDay = perDay,
                 totalIncome = totalIncome,
                 totalExpense = totalExpense,
                 authReady = true,
                 ts = now
-            )
+            ))
         }
 
         private fun parseAmount(s: String): Long? {
@@ -738,6 +807,14 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
                 else -> "$sign${abs / 100_000_000}억"
             }
         }
+
+        /**
+         * [formatCompact] with exactly one sign: "+" for a gain, "-" for a loss. Putting a
+         * fixed "+" or "-" in front of formatCompact gave "+-5만" for a reversed income and
+         * "--5만" for a day whose refunds exceeded its spending.
+         */
+        fun signedCompact(amount: Long): String =
+            if (amount > 0) "+${formatCompact(amount)}" else formatCompact(amount)
 
         /**
          * Income amount → green shade. Four bands (≤10만 / ≤30만 / ≤100만 / >100만)
