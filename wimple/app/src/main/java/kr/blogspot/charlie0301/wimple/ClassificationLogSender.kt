@@ -5,6 +5,12 @@ import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.widget.Toast
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kr.blogspot.charlie0301.wimple.impl.AiClassificationLog
 import kr.blogspot.charlie0301.wimple.impl.AiLogConsentManager
 
@@ -15,11 +21,38 @@ import kr.blogspot.charlie0301.wimple.impl.AiLogConsentManager
  */
 object ClassificationLogSender {
 
-    /** Automatic prompt from the review screen: send / skip once / never ask. */
+    /** A decision is being made for [maybePrompt]; a second resume meanwhile does not start another. */
+    private var deciding = false
+
+    /**
+     * Automatic prompt from the review screen: send / skip once / never ask. The decision
+     * parses the whole log (up to ~1 MB of JSON), so it is made off the main thread; the
+     * dialog is shown only if the screen is still in front when it is ready.
+     */
     fun maybePrompt(activity: Activity) {
-        if (!AiLogConsentManager.shouldPrompt(activity)) return
+        val owner = activity as? LifecycleOwner
+        if (owner == null) {
+            if (AiLogConsentManager.shouldPrompt(activity)) showPrompt(activity, preview(activity))
+            return
+        }
+        if (deciding) return
+        deciding = true
+        owner.lifecycleScope.launch {
+            try {
+                val preview = withContext(Dispatchers.IO) {
+                    if (AiLogConsentManager.shouldPrompt(activity)) preview(activity) else null
+                } ?: return@launch
+                if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
+                showPrompt(activity, preview)
+            } finally {
+                deciding = false
+            }
+        }
+    }
+
+    private fun showPrompt(activity: Activity, preview: String) {
         AiLogConsentManager.markShown(activity)
-        dialog(activity)
+        dialog(activity, preview)
             .setPositiveButton(R.string.ai_log_consent_agree) { _, _ -> send(activity) }
             .setNeutralButton(R.string.ai_log_consent_skip_once) { _, _ ->
                 AiLogConsentManager.recordSkip(activity)
@@ -36,19 +69,20 @@ object ClassificationLogSender {
             Toast.makeText(activity, R.string.local_review_send_log_empty, Toast.LENGTH_SHORT).show()
             return
         }
-        dialog(activity)
+        dialog(activity, preview(activity))
             .setPositiveButton(R.string.local_review_send_log_send) { _, _ -> send(activity) }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
-    private fun dialog(activity: Activity): AlertDialog.Builder {
-        // Preview: the first 300 chars of the log, so the user sees what would be sent.
-        val preview = AiClassificationLog.exportJson(activity).take(300) + "\n…"
-        return AlertDialog.Builder(activity)
+    /** The first 300 chars of the log, so the user sees what would be sent. */
+    private fun preview(activity: Activity): String =
+        AiClassificationLog.exportJson(activity).take(300) + "\n…"
+
+    private fun dialog(activity: Activity, preview: String): AlertDialog.Builder =
+        AlertDialog.Builder(activity)
             .setTitle(R.string.ai_log_consent_title)
             .setMessage(activity.getString(R.string.ai_log_consent_message, preview))
-    }
 
     private fun send(activity: Activity) {
         val intent = AiLogConsentManager.buildEmailIntent(activity)

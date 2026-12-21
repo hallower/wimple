@@ -224,7 +224,12 @@ class WimpleActivityTest {
         idleMain()
 
         val text = activity.findViewById<TextView>(com.google.android.material.R.id.snackbar_text)
-        assertNotNull(text)
+        // Seen missing once in a full run and never again; say what the screen looked like.
+        assertNotNull(
+            "no snackbar: fragment=${currentFragment(activity)} finishing=${activity.isFinishing} " +
+                "next=${shadowOf(activity).peekNextStartedActivity()?.component?.className}",
+            text
+        )
         assertEquals("저장했습니다", text.text.toString())
     }
 

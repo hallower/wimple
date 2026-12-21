@@ -68,6 +68,19 @@ object LocalReviewQueue {
                 return AddResult(arr.length(), added = false)
             }
         }
+        // A repost keeps the original post time, so the same notification with the same time
+        // anywhere in the queue is the same notification, even after others arrived in
+        // between. A new transaction that happens to read the same is posted at another time.
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optLong("t") == time
+                && o.optString("p") == pkg
+                && o.optString("title") == title
+                && o.optString("text") == text) {
+                Log.d(LOG_TAG, "[add] repost of a queued entry (pkg=$pkg), skipping")
+                return AddResult(arr.length(), added = false)
+            }
+        }
 
         val obj = JSONObject().apply {
             put("id", UUID.randomUUID().toString())

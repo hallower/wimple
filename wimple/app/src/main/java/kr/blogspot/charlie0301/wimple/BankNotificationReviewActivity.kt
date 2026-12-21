@@ -921,6 +921,13 @@ class BankNotificationReviewActivity : AppCompatActivity() {
                 // A retry starts a new pass before the cancelled one unwinds: leave its notice.
                 if (classifyJob === thisPass) classificationNotice.visibility = View.GONE
             }
+            // A notification that arrived while this pass ran is not in its snapshot, and the
+            // queue listener does not start a pass while one is running: run again for it,
+            // or the row stays "확인 중…" until the screen is reopened.
+            if (classifyJob === thisPass && adapter.itemsSnapshot().any { it.classificationJson == null }) {
+                classifyJob = null
+                startClassificationPass()
+            }
         }
     }
 

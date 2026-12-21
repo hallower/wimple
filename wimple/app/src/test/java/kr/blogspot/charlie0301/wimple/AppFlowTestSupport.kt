@@ -35,6 +35,10 @@ class FakeWhooingServer : Closeable {
     /** Path prefixes (without the leading slash) that answer a server error. */
     val failing = mutableSetOf<String>()
 
+    /** Milliseconds every response is held back, to observe a screen while a request is out. */
+    @Volatile
+    var delayMs = 0L
+
     var tempToken = """{"token":"tmp1"}"""
     var accessToken = """{"token":"newtok","token_secret":"newsec","user_id":"u9"}"""
     var user = """{"code":200,"rest_of_api":"199","results":
@@ -111,6 +115,7 @@ class FakeWhooingServer : Closeable {
     private fun json(body: String) = MockResponse()
         .setResponseCode(200)
         .setHeader("Content-Type", "application/json; charset=utf-8")
+        .setHeadersDelay(delayMs, java.util.concurrent.TimeUnit.MILLISECONDS)
         .setBody(body)
 }
 

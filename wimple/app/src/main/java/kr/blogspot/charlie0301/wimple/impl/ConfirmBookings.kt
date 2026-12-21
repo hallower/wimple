@@ -60,14 +60,11 @@ object ConfirmBookings {
     @Volatile
     var listener: Listener? = null
 
-    // Seams for tests.
-    @VisibleForTesting
-    internal var clock: () -> Long = { System.currentTimeMillis() }
-    @VisibleForTesting
-    internal var accountsProvider: () -> Collection<Account> = { WimpleImpl.getInstance()?.cachedAccounts.orEmpty() }
-    /** Sends the request; calls `done(status)` from any thread. Returns false when nothing was sent. */
-    @VisibleForTesting
-    internal var sender: (Booking, (Boolean) -> Unit) -> Boolean = { booking, done ->
+    // Seams for tests; [resetForTest] puts every one back.
+    private val defaultClock: () -> Long = { System.currentTimeMillis() }
+    private val defaultAccountsProvider: () -> Collection<Account> =
+        { WimpleImpl.getInstance()?.cachedAccounts.orEmpty() }
+    private val defaultSender: (Booking, (Boolean) -> Unit) -> Boolean = { booking, done ->
         val wimple = WimpleImpl.getInstance()
         // Dated when the notification arrived, not when the user got round to confirming:
         // a weekend's notifications confirmed on Monday belong to their own days.
@@ -76,6 +73,13 @@ object ConfirmBookings {
             booking.result.merchant.orEmpty(), booking.result.amount, ""
         ) { status, _ -> done(status) }
     }
+    @VisibleForTesting
+    internal var clock: () -> Long = defaultClock
+    @VisibleForTesting
+    internal var accountsProvider: () -> Collection<Account> = defaultAccountsProvider
+    /** Sends the request; calls `done(status)` from any thread. Returns false when nothing was sent. */
+    @VisibleForTesting
+    internal var sender: (Booking, (Boolean) -> Unit) -> Boolean = defaultSender
 
     /** True for the row that started a request and, for a merged transfer, its partner leg. */
     fun isInFlight(itemId: String): Boolean = synchronized(inFlight) {
@@ -182,9 +186,14 @@ object ConfirmBookings {
         }
     }
 
+    /** Forgets every booking and restores the production seams. */
     @VisibleForTesting
     internal fun resetForTest() {
         synchronized(inFlight) { inFlight.clear() }
         listener = null
+        worker = Executors.newSingleThreadExecutor()
+        clock = defaultClock
+        accountsProvider = defaultAccountsProvider
+        sender = defaultSender
     }
 }
