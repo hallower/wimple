@@ -1806,18 +1806,41 @@ public class WimpleImpl implements IWimpleImpl {
             return false;
         }
 
-        if (isIncome) {
-            if (!apiGate.tryAcquire("getIncomeBudget")) {
-                return true;
+        if (!apiGate.tryAcquire(isIncome ? "getIncomeBudget" : "getExpenseBudget")) {
+            // A refresh asked for while the cached answer is still being read is not
+            // dropped: it runs as soon as that one is done.
+            if (forceUpdate) {
+                String[] waiting = new String[]{startDate, endDate};
+                if (isIncome) {
+                    pendingIncomeBudgetRefresh = waiting;
+                } else {
+                    pendingExpenseBudgetRefresh = waiting;
+                }
             }
-        } else {
-            if (!apiGate.tryAcquire("getExpenseBudget")) {
-                return true;
-            }
+            return true;
         }
 
         new GetBudgetTaskThread(defaultSectionID, isIncome, startDate, endDate, forceUpdate).start();
         return true;
+    }
+
+    private volatile String[] pendingIncomeBudgetRefresh = null;
+    private volatile String[] pendingExpenseBudgetRefresh = null;
+
+    private void runPendingBudgetRefresh(boolean isIncome) {
+        String[] waiting;
+        synchronized (this) {
+            if (isIncome) {
+                waiting = pendingIncomeBudgetRefresh;
+                pendingIncomeBudgetRefresh = null;
+            } else {
+                waiting = pendingExpenseBudgetRefresh;
+                pendingExpenseBudgetRefresh = null;
+            }
+        }
+        if (waiting != null) {
+            getBudget(isIncome, waiting[0], waiting[1], true);
+        }
     }
 
     private class GetBudgetTaskThread extends Thread {
@@ -1843,7 +1866,7 @@ public class WimpleImpl implements IWimpleImpl {
             try {
 
                 if ((!forceUpdate) &&
-                        bddbh.hasData()) {
+                        bddbh.hasData(isIncome)) {
 
                     Collection<Budget> list;
                     list = bddbh.getAllBudgets(isIncome);
@@ -2037,7 +2060,7 @@ public class WimpleImpl implements IWimpleImpl {
                     return;
                 }
 
-                bddbh.insert(map);
+                bddbh.replace(isIncome, map);
 
                 Log.d(LOG_TAG, "[Budget] Providing GetBudgetTaskThread from Server!!!");
                 sm(CommandID.CMD_GET_BUDGET, 1, isIncome ? 1 : 0, map);
@@ -2049,6 +2072,7 @@ public class WimpleImpl implements IWimpleImpl {
                 } else {
                     apiGate.release("getExpenseBudget");
                 }
+                runPendingBudgetRefresh(isIncome);
             }
         }
 

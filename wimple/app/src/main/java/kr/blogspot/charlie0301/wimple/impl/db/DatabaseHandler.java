@@ -158,6 +158,31 @@ class DatabaseHandler {
         return true;
     }
 
+    /**
+     * Puts [items] in place of everything in the table, in one transaction: a reader sees
+     * the old rows or the new ones, never an empty or half-filled table, and rows the new
+     * set no longer has are gone.
+     */
+    public synchronized boolean replaceAll(Collection<? extends IDatabaseRecord> items) {
+        SQLiteDatabase db = dbms.getWritableDatabase();
+
+        try {
+            db.beginTransaction();
+            db.delete(tableName, null, null);
+            for (IDatabaseRecord item : items) {
+                ContentValues v = importContentValues(item);
+                db.insertWithOnConflict(tableName, null, v, SQLiteDatabase.CONFLICT_REPLACE);
+            }
+            db.setTransactionSuccessful();
+        } catch (Exception e) {
+            e.printStackTrace();
+            return false;
+        } finally {
+            db.endTransaction();
+        }
+        return true;
+    }
+
     public synchronized boolean updateItem(IDatabaseRecord item) {
 
         ContentValues v = importContentValues(item);

@@ -111,6 +111,9 @@ class IncomeSummaryFragment : androidx.fragment.app.Fragment(), IWimpleFragment 
                 val values = ArrayList<Double>()
                 val names = ArrayList<String>()
 
+                // Every answer is the whole picture: a row that is now zero or gone must not
+                // stay with the amount of the cached answer shown first.
+                this.asAdapter.clean()
                 @Suppress("UNCHECKED_CAST") val accountStates = obj as Collection<AccountState>
                 for (acs in accountStates) {
                     //Log.d(LOG_TAG, "[" + as.getAccountID() + "], " + as.getAccountName() +
@@ -148,6 +151,8 @@ class IncomeSummaryFragment : androidx.fragment.app.Fragment(), IWimpleFragment 
 
                     binding.chart.removeAllViews()
                     binding.chart.addView(pcv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+                } else {
+                    binding.chart.removeAllViews()
                 }
             }
 

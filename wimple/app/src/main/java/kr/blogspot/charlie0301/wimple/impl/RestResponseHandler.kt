@@ -36,7 +36,7 @@ internal class RestResponseHandler {
                 Log.e(kr.blogspot.charlie0301.wimple.impl.RestResponseHandler.LOG_TAG, "All free report are used!!!(402), Open the payment dialog!!!")
 
                 // TODO : remove backcall
-                if (!PaymentNoticeActivity.noMore) {
+                if (!PaymentNoticeActivity.isSnoozed(this.context!!)) {
                     val intent = Intent(this.context, PaymentNoticeActivity::class.java)
                     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     this.context!!.startActivity(intent)

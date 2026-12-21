@@ -17,15 +17,10 @@ class PaymentNoticeActivity : Activity() {
         setContentView(R.layout.activity_payment_notice)
 
         val settings = applicationContext.getSharedPreferences(SETTING_KEY, Context.MODE_PRIVATE)
-        var value: Long = settings.getLong(NOMORE_TIME, 0)
-        if (value != 0L) {
-            value -= Calendar.getInstance().timeInMillis
-            if (value < 1000 * 60 * 60 * 12) {
-                Log.d("PaymentNoticeActivity", "within 12 hours, user clicked no more payment notice activity.")
-                PaymentNoticeActivity.noMore = true
-                finish()
-                return
-            }
+        if (isSnoozed(applicationContext)) {
+            Log.d("PaymentNoticeActivity", "within 12 hours, user clicked no more payment notice activity.")
+            finish()
+            return
         }
 
         findViewById<View>(R.id.fullscreen_go_to_payment).setOnClickListener {
@@ -36,9 +31,7 @@ class PaymentNoticeActivity : Activity() {
         }
 
         findViewById<View>(R.id.fullscreen_close).setOnClickListener {
-            PaymentNoticeActivity.noMore = true
-            //val settings = applicationContext.getSharedPreferences(SETTING_KEY, Context.MODE_PRIVATE)
-            settings.edit().putLong(NOMORE_TIME, Calendar.getInstance().timeInMillis).apply()
+            settings.edit().putLong(NOMORE_TIME, System.currentTimeMillis()).apply()
 
             finish()
         }
@@ -47,10 +40,24 @@ class PaymentNoticeActivity : Activity() {
     companion object {
 
         private const val paymentURL = "https://whooing.com/#account/payment"
-        var noMore = false
-
         private const val SETTING_KEY = "wimple.settings"
         private const val NOMORE_TIME = "nomoretime"
+        private const val SNOOZE_MS = 12L * 60 * 60 * 1000
+
+        /**
+         * Whether the user closed the notice less than 12 hours ago. The old check took
+         * "closed at some time" for "closed recently", so one close silenced the notice for
+         * good, across restarts and accounts.
+         */
+        @JvmStatic
+        fun isSnoozed(context: Context): Boolean {
+            val closedAt = context.applicationContext
+                .getSharedPreferences(SETTING_KEY, Context.MODE_PRIVATE).getLong(NOMORE_TIME, 0L)
+            if (closedAt == 0L) return false
+            val elapsed = System.currentTimeMillis() - closedAt
+            // A clock set back makes the close lie in the future: not a reason to stay silent.
+            return elapsed in 0 until SNOOZE_MS
+        }
     }
 
 }

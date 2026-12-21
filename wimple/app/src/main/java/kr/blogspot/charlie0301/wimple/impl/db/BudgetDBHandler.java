@@ -8,88 +8,68 @@ import java.util.Map;
 
 import kr.blogspot.charlie0301.wimple.model.Budget;
 
+/**
+ * The budgets last fetched, income and expense each in a table of its own.
+ *
+ * They used to share one table and were read back by a "type" of income or expense that
+ * no row ever had (the column holds account or group): once anything was stored, the cache
+ * answered every question with nothing. The two "summary" rows also overwrote each other.
+ * The old table "budget" is left alone; nothing reads it any more.
+ */
 public class BudgetDBHandler {
 
-    private static String tableName = "budget";
-    private static String createSchema = "CREATE TABLE IF NOT EXISTS " + tableName + "(" +
+    private static final String INCOME_TABLE = "budget_income";
+    private static final String EXPENSE_TABLE = "budget_expense";
 
+    private static final String createSchema = "CREATE TABLE IF NOT EXISTS %s(" +
             "accountid TEXT, " +
             "budget TEXT, " +
             "current TEXT, " +
             "remains TEXT, " +
             "type TEXT, " +
-
-            "PRIMARY KEY (accountid, type)" +
+            "PRIMARY KEY (accountid)" +
             ") ";
 
-    private static DatabaseHandler dbHandler = null;
+    private final DatabaseHandler income;
+    private final DatabaseHandler expense;
 
     public BudgetDBHandler(Context context) {
         super();
-
-        dbHandler = new DatabaseHandler(context, createSchema, tableName);
-        dbHandler.setColumns(Budget.columns);
+        income = new DatabaseHandler(context, String.format(createSchema, INCOME_TABLE), INCOME_TABLE);
+        income.setColumns(Budget.columns);
+        expense = new DatabaseHandler(context, String.format(createSchema, EXPENSE_TABLE), EXPENSE_TABLE);
+        expense.setColumns(Budget.columns);
     }
 
-    public boolean insert(Budget data) {
-        if (data != null) {
-            return dbHandler.addItem(data);
-        }
-        //dbHandler.showAll();
-        return false;
+    private DatabaseHandler table(boolean isIncome) {
+        return isIncome ? income : expense;
     }
 
-    public boolean hasData() {
-        return dbHandler.getCountAll() > 0;
+    public boolean hasData(boolean isIncome) {
+        return table(isIncome).getCountAll() > 0;
     }
 
     public void clean() {
-        //dbHandler.delete("user_id", ee.getInstance().getProfileID());
-        dbHandler.deleteAll();
+        income.deleteAll();
+        expense.deleteAll();
     }
 
-    public boolean insert(Map<String, Budget> data) {
-
-        if (data == null || data.isEmpty()) {
-            return false;
-        }
-
-        // TODO : use TCL
-        for (String key : data.keySet()) {
-
-            Budget act = data.get(key);
-            if (act != null) {
-                dbHandler.addItem(act);
+    /** Puts [data] in place of what was stored for this kind, in one step. */
+    public boolean replace(boolean isIncome, Map<String, Budget> data) {
+        Collection<Budget> rows = new ArrayList<>();
+        if (data != null) {
+            for (Budget budget : data.values()) {
+                if (budget != null) {
+                    rows.add(budget);
+                }
             }
         }
-        dbHandler.showAll();
-        return true;
+        return table(isIncome).replaceAll(rows);
     }
-
-	/*
-    private Collection<Budget> get(String where){
-    	Collection<Budget> acts = new ArrayList<Budget>();
-    	Collection<IDatabaseRecord> records = dbHandler.getItems(where);
-
-    	Log.d(tableName, where);
-
-    	for(IDatabaseRecord record : records){
-    		Budget data = new Budget();
-
-    		if(!data.setValues(record.getValues())){
-    			continue;
-    		}
-    		acts.add(data);
-    	}
-
-    	dbHandler.showAll();
-    	return acts;
-    }
-	 */
 
     public Collection<Budget> getAllBudgets(boolean isIncome) {
         Collection<Budget> acts = new ArrayList<>();
-        Collection<IDatabaseRecord> records = dbHandler.getItems("type", isIncome ? "income" : "expense");
+        Collection<IDatabaseRecord> records = table(isIncome).getItems("1 = 1");
 
         for (IDatabaseRecord record : records) {
             Budget data = new Budget();
@@ -99,14 +79,6 @@ public class BudgetDBHandler {
             }
             acts.add(data);
         }
-
-        //dbHandler.showAll();
         return acts;
     }
-
-
-    public void print() {
-        dbHandler.showAll();
-    }
-
 }
