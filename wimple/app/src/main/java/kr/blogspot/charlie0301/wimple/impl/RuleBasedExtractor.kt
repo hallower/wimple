@@ -32,6 +32,10 @@ internal object RuleBasedExtractor {
     private val MERCHANT_RULES = listOf(
         // 하나카드 Web발신: "사용처 브라이트에너지파트"
         MerchantRule("labelled", Regex("""사용처\s+(.+)$""", ML)),
+        // BNK경남은행: "내용 홍길동카페"
+        MerchantRule("labelled_content", Regex("""^내용\s+(.+?)\s*$""", ML)),
+        // KB Pay: "[KB Pay] 신용 1*2* 11/20 15:15 22,222원 홍길동카페 승인"
+        MerchantRule("amount_then_approved", Regex("""[0-9,]+\s*원\s+(.+?)\s+승인\s*$""", ML)),
         // 네이버페이 등 간편결제: "평창(하)휴게소에서 6,000원 결제되었습니다."
         MerchantRule("easy_pay", Regex("""^(.+?)에서\s*[0-9,]+\s*원\s*결제""", ML)),
         // 카카오뱅크 출금: "입출금통장(4321) → 코인원"
@@ -46,9 +50,9 @@ internal object RuleBasedExtractor {
         // 해외 승인: ".../승인/KRW 13,745/AliExpress.com         London ..."
         MerchantRule("overseas", Regex("""/KRW\s*[0-9,]+/(\S+)""")),
         // 현대카드: "… 승인 335,000원 3개월, 8/24 21:42 \r\nTeslaMotors \r\n누적…"
-        MerchantRule("card_next_line", Regex("""승인\s*[0-9,]+원[^\n]*\n\s*(.+?)\s*$""", ML)),
+        MerchantRule("card_next_line", Regex("""승인\s*[0-9,]+\s*원[^\n]*\n\s*(.+?)\s*$""", ML)),
         // 우리카드 승인내역: "…원 / 누적:571,508원\n씨제이대한통운"
-        MerchantRule("card_last_line", Regex("""누적:\s*[0-9,]+원\s*\n\s*(.+?)\s*$""", ML)),
+        MerchantRule("card_last_line", Regex("""누적:\s*[0-9,]+\s*원\s*\n\s*(.+?)\s*$""", ML)),
         // 하나카드 (결제): "삼성웰스토리(주)서울R&D / 신용(일시불,2*0*) / 08.24 12:35 / 누적…"
         MerchantRule("card_slash", Regex("""^(.+?)\s*/\s*(?:신용|체크)""", ML)),
     )

@@ -130,8 +130,17 @@ object BankNotificationClassifier {
             val v = m.groupValues[1].replace(",", "").toDoubleOrNull()
             if (v != null && v > 0.0) return v
         }
+        // Last resort: a line that is only "1,234 출금" / "1,234 입금" (BNK경남은행 layout, no
+        // "원"). Line-anchored so times and account numbers elsewhere can't match.
+        MARKER_LINE_AMOUNT_REGEX.find(text)?.let { m ->
+            val v = m.groupValues[1].replace(",", "").toDoubleOrNull()
+            if (v != null && v > 0.0) return v
+        }
         return null
     }
+
+    private val MARKER_LINE_AMOUNT_REGEX =
+        Regex("""^\s*(\d{1,3}(?:,\d{3})+|\d+)\s*(?:출금|입금)\s*$""", RegexOption.MULTILINE)
 
     private val AMOUNT_REGEX = Regex("""(\d{1,3}(?:,\d{3})+|\d+)\s*원""")
     private val KRW_PREFIXED_AMOUNT_REGEX = Regex("""KRW\s*(\d{1,3}(?:,\d{3})+|\d+)""")
@@ -225,9 +234,10 @@ object BankNotificationClassifier {
      *   2. **Known non-transaction phrases.** See [NON_TX_PHRASES].
      */
     internal fun nonTransactionReason(title: String, text: String): String? {
-        val combined = "$title $text"
+        val combined = prefilterForm("$title $text")
         if (!AMOUNT_REGEX.containsMatchIn(combined)
             && !FOREIGN_AMOUNT_REGEX.containsMatchIn(combined)
+            && !MARKER_LINE_AMOUNT_REGEX.containsMatchIn(combined)
         ) {
             return "no monetary amount in body"
         }
@@ -247,6 +257,26 @@ object BankNotificationClassifier {
             return "no transaction keyword (입금/출금/결제/승인/이체…)"
         }
         return null
+    }
+
+    /**
+     * Composes decomposed Hangul (NFC) and turns fullwidth digits / commas into ASCII, so a
+     * notification that arrives as "１２,０００원" or in jamo isn't dropped for "no amount" /
+     * "no keyword" (found by SyntheticNotificationCorpusTest). Deliberately not NFKC: that
+     * would also rewrite ideographic spaces and other compatibility characters, changing
+     * which phrases match for notifications that are classified correctly today. Already-NFC
+     * ASCII text comes back unchanged.
+     */
+    private fun prefilterForm(s: String): String {
+        val nfc = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFC)
+        if (nfc.none { it in '\uFF0C'..'\uFF19' }) return nfc
+        return nfc.map { c ->
+            when (c) {
+                in '\uFF10'..'\uFF19' -> '0' + (c - '\uFF10')
+                '\uFF0C' -> ','
+                else -> c
+            }
+        }.joinToString("")
     }
 
     // Movement keywords that mark a notification as an actual transaction, built from the
