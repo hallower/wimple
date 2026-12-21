@@ -118,7 +118,7 @@ class GoldenReplayTest {
             it.time == target.getLong("time") && it.text == target.getString("text")
         }
 
-        val result = runBlocking { BankNotificationClassifier.classify(ctx, item) }
+        val result = runBlocking { BankNotificationClassifier.classify(ctx, item, ClassifierEngine.AI) }
         return JSONObject().put("result", JSONObject(result.toJson())).put("prompts", prompts)
     }
 
@@ -155,9 +155,11 @@ class GoldenReplayTest {
         }
     }
 
-    // Field order in toJson() is not part of the contract; compare sorted.
+    // Field order in toJson() is not part of the contract; compare sorted. `engine` and
+    // `reason` were added after the baseline (issue #26 stage 1) and are checked elsewhere.
     private fun canonical(o: JSONObject): String =
-        o.keyList().sorted().joinToString(",") { k -> "$k=${o.get(k)}" }
+        o.keyList().filterNot { it in ADDED_AFTER_BASELINE }.sorted()
+            .joinToString(",") { k -> "$k=${o.get(k)}" }
 
     private fun JSONObject.keyList(): List<String> = keys().asSequence().toList()
     private fun JSONObject.arr(name: String): JSONArray = optJSONArray(name) ?: JSONArray()
@@ -170,5 +172,6 @@ class GoldenReplayTest {
     companion object {
         // First words of the extract prompt (BankNotificationClassifier.extractFields).
         private const val EXTRACT_PROMPT_PREFIX = "한국어 은행 알림에서"
+        private val ADDED_AFTER_BASELINE = setOf("engine", "reason")
     }
 }

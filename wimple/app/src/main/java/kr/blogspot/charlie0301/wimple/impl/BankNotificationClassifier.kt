@@ -1166,7 +1166,11 @@ object BankNotificationClassifier {
         val confidence: Double = 0.0,
         val bestMatchEntryId: String? = null,
         /** Card payment cancellation: accounts are reversed and the row is never learned. */
-        val refund: Boolean = false
+        val refund: Boolean = false,
+        /** [ClassifierEngine.wire] of the engine that produced this result (issue #26). */
+        val engine: String? = null,
+        /** Why a row has no booking suggestion: [REASON_PREFILTER], [REASON_EXTRACT_FAILED], [REASON_NO_MAPPING]. */
+        val reason: String? = null
     ) {
         /** Merchant, amount and both accounts are known — enough to book without the form. */
         val isComplete: Boolean
@@ -1186,6 +1190,8 @@ object BankNotificationClassifier {
             put("confidence", confidence)
             bestMatchEntryId?.let { put("best_match_entry_id", it) }
             if (refund) put("refund", true)
+            engine?.let { put("engine", it) }
+            reason?.let { put("reason", it) }
         }.toString()
 
         companion object {
@@ -1207,7 +1213,9 @@ object BankNotificationClassifier {
                         }.getOrDefault(Source.NONE),
                         confidence = o.optDouble("confidence", 0.0),
                         bestMatchEntryId = o.optStringOrNull("best_match_entry_id"),
-                        refund = o.optBoolean("refund", false)
+                        refund = o.optBoolean("refund", false),
+                        engine = o.optStringOrNull("engine"),
+                        reason = o.optStringOrNull("reason")
                     )
                 } catch (_: Exception) {
                     null
@@ -1221,8 +1229,11 @@ object BankNotificationClassifier {
      * Activity coroutine. Background callers will hit `BACKGROUND_USE_BLOCKED` from ML Kit
      * and end up with [State.ERROR].
      */
-    suspend fun classify(ctx: Context, item: LocalReviewQueue.ReviewItem): Result =
-        classifyInternal(ctx, item, skipMonthly = false)
+    suspend fun classify(
+        ctx: Context,
+        item: LocalReviewQueue.ReviewItem,
+        engine: ClassifierEngine = ClassifierEngineSelector.current(ctx)
+    ): Result = classifyInternal(ctx, item, skipMonthly = false, engine = engine)
 
     /**
      * Task 4: re-run the cascade with the monthly-item match (Step 2.4, [detectMonthly])
@@ -1232,18 +1243,23 @@ object BankNotificationClassifier {
      * fixed account pair leaking into the manual-entry prefill. Not used on the main
      * classification pass — only called on demand when the user overrides a monthly match.
      */
-    suspend fun classifyForManualEntry(ctx: Context, item: LocalReviewQueue.ReviewItem): Result =
-        classifyInternal(ctx, item, skipMonthly = true)
+    suspend fun classifyForManualEntry(
+        ctx: Context,
+        item: LocalReviewQueue.ReviewItem,
+        engine: ClassifierEngine = ClassifierEngineSelector.current(ctx)
+    ): Result = classifyInternal(ctx, item, skipMonthly = true, engine = engine)
 
     private suspend fun classifyInternal(
         ctx: Context,
         item: LocalReviewQueue.ReviewItem,
-        skipMonthly: Boolean
+        skipMonthly: Boolean,
+        engine: ClassifierEngine
     ): Result {
         val started = System.currentTimeMillis()
         val stages = mutableListOf<AiClassificationLog.Stage>()
         val result = try {
-            applyCancellation(item, doClassify(ctx, item, stages, skipMonthly), stages)
+            applyCancellation(item, doClassify(ctx, item, stages, skipMonthly, engine), stages)
+                .copy(engine = engine.wire)
         } catch (c: CancellationException) {
             // The review screen cancels the in-flight pass on pause / retry. A cancelled run
             // is NOT a failure — rethrow so it isn't recorded as a State.ERROR log entry. (This
@@ -1253,7 +1269,7 @@ object BankNotificationClassifier {
             throw c
         } catch (t: Throwable) {
             Log.w(LOG_TAG, "classify failed for ${item.id}", t)
-            Result(state = State.ERROR)
+            Result(state = State.ERROR, engine = engine.wire)
         }
         // Persist the run for the dev log regardless of outcome — the failure cases
         // (UNPARSED / ERROR) are exactly what we'd want to inspect to tune prompts.
@@ -1277,7 +1293,8 @@ object BankNotificationClassifier {
         ctx: Context,
         item: LocalReviewQueue.ReviewItem,
         stages: MutableList<AiClassificationLog.Stage>,
-        skipMonthly: Boolean = false
+        skipMonthly: Boolean = false,
+        engine: ClassifierEngine = ClassifierEngine.AI
     ): Result = withContext(Dispatchers.IO) {
         // Pre-filter: skip notifications that aren't transactions before any AI call.
         // The monitored bank apps interleave real transaction alerts with marketing,
@@ -1295,11 +1312,13 @@ object BankNotificationClassifier {
                     "SKIP — $skipReason; classification not attempted"
                 )
             )
-            return@withContext Result(state = State.UNPARSED)
+            return@withContext Result(state = State.UNPARSED, reason = REASON_PREFILTER)
         }
 
-        val rawExtracted = extractFields(ctx, item, stages)
-            ?: return@withContext Result(state = State.UNPARSED)
+        val rawExtracted = when (engine) {
+            ClassifierEngine.AI -> extractFields(ctx, item, stages)
+            ClassifierEngine.RULE -> ruleExtract(item, stages)
+        } ?: return@withContext Result(state = State.UNPARSED, reason = REASON_EXTRACT_FAILED)
 
         // The extracted kind sometimes flips against an explicit 입금/출금 marker (the small
         // model mislabels, or copies a shot's kind) — seen most often on 신한카드 "…승인"
@@ -1348,9 +1367,16 @@ object BankNotificationClassifier {
 
         // Step 2: mapping lookup.
         val mappingHandler = MerchantMappingDBHandler(ctx)
-        val mapping = extracted.merchant
+        // RULE: exact → kind fallback → mapping key printed in the body (see ruleMappingLookup).
+        val ruleHit = if (engine == ClassifierEngine.RULE) {
+            ruleMappingLookup(mappingHandler, item, extracted, accounts)
+        } else null
+        val mapping = if (engine == ClassifierEngine.RULE) ruleHit?.mapping else extracted.merchant
             ?.takeUnless { isUnlearnableMerchant(it, item.appLabel, accounts) }
             ?.let { mappingHandler.find(it, extracted.kind) }
+        val mappedExtracted = ruleHit?.let {
+            extracted.copy(kind = it.mapping.kind, merchant = extracted.merchant ?: it.mapping.merchantNorm)
+        } ?: extracted
         // Resolve account liveness once so the dev log and the decision branch agree on the
         // same view of the cache (cachedAccounts is a snapshot already by .orEmpty() above).
         val mappingLAcc = mapping?.let { m -> accounts.firstOrNull { it.id == m.lAccountId } }
@@ -1358,14 +1384,26 @@ object BankNotificationClassifier {
         stages.add(
             AiClassificationLog.Stage(
                 "mapping_lookup",
-                "find(merchant=\"${extracted.merchant}\", kind=\"${extracted.kind}\")",
+                "find(merchant=\"${extracted.merchant}\", kind=\"${extracted.kind}\")" +
+                    (if (engine == ClassifierEngine.RULE) " rule=${ruleHit?.method ?: "miss"}" else ""),
                 describeMappingLookup(extracted, mapping, mappingLAcc, mappingRAcc)
             )
         )
         if (mapping != null && mappingLAcc != null && mappingRAcc != null && !dirConflict) {
-            return@withContext checkNotifyingAccount(
-                item, mappingResult(extracted, mappingLAcc, mappingRAcc), accounts, stages
-            )
+            var hit = mappingResult(mappedExtracted, mappingLAcc, mappingRAcc)
+            // RULE: one confirmation can be a one-off (a person paid for two different things);
+            // only a pair confirmed RULE_READY_MIN_CONFIRMS times is offered as one-tap READY.
+            if (engine == ClassifierEngine.RULE && mapping.hitCount < RULE_READY_MIN_CONFIRMS &&
+                hit.state == State.READY
+            ) {
+                hit = hit.copy(state = State.AMBIGUOUS)
+                stages.add(AiClassificationLog.Stage(
+                    "rule_confirm_count",
+                    "hit_count=${mapping.hitCount} < $RULE_READY_MIN_CONFIRMS",
+                    "READY → AMBIGUOUS"
+                ))
+            }
+            return@withContext checkNotifyingAccount(item, hit, accounts, stages)
         }
         if (mapping != null) {
             Log.d(LOG_TAG, "mapping accounts no longer in cache; falling back to similarity")
@@ -1406,7 +1444,9 @@ object BankNotificationClassifier {
             // dictionary → AI category classification against the user's own account list.
             // Each step only runs if the previous one came up empty, so the common case
             // (similarity hits) pays no extra cost.
-            val similar = findSimilarityMatch(item, extracted, accounts, stages)
+            val similar = if (engine == ClassifierEngine.AI) {
+                findSimilarityMatch(item, extracted, accounts, stages)
+            } else null
             var categoryAcc = similar?.let { if (needsLeft) it.leftAccount else it.rightAccount }
             // 입금(income)의 경우 카테고리는 반드시 income 계정이어야 한다
             if (extracted.kind == "income" && categoryAcc?.what != "income") {
@@ -1426,7 +1466,7 @@ object BankNotificationClassifier {
                 categoryAcc = inferCategoryByKeyword(haystack, extracted.kind, accounts)
                 if (categoryAcc != null) fillMethod = "keyword dictionary"
             }
-            if (categoryAcc == null) {
+            if (categoryAcc == null && engine == ClassifierEngine.AI) {
                 categoryAcc = aiCategoryClassify(item, extracted, extracted.kind, accounts, stages)
                 if (categoryAcc != null) fillMethod = "AI category classification"
             }
@@ -1466,6 +1506,10 @@ object BankNotificationClassifier {
         }
 
         // Step 3: AI similarity (no registered account matched the notification at all).
+        // RULE has no model: the row goes to manual entry with what was extracted.
+        if (engine == ClassifierEngine.RULE) {
+            return@withContext extractedOnly(extracted, State.UNPARSED).copy(reason = REASON_NO_MAPPING)
+        }
         val similar = findSimilarityMatch(item, extracted, accounts, stages)
             ?: return@withContext extractedOnly(extracted, State.UNPARSED)
 
@@ -1567,6 +1611,83 @@ object BankNotificationClassifier {
         }
 
         return SimilarityMatch(candidateEntry, lAcc, rAcc, match.confidence)
+    }
+
+    // -------------------- RULE engine (issue #26) --------------------
+
+    const val REASON_PREFILTER = "prefilter"
+    const val REASON_EXTRACT_FAILED = "extract_failed"
+    const val REASON_NO_MAPPING = "no_mapping"
+
+    /** RULE: confirmations of the same account pair needed before a mapping hit is READY. */
+    internal const val RULE_READY_MIN_CONFIRMS = 2
+    private const val RULE_BODY_KEY_MIN_LEN = 3
+
+    private fun ruleExtract(
+        item: LocalReviewQueue.ReviewItem,
+        stages: MutableList<AiClassificationLog.Stage>
+    ): ExtractedFields? {
+        val x = RuleBasedExtractor.extract(item.title, item.text)
+        stages.add(
+            AiClassificationLog.Stage(
+                "rule_extract",
+                "RuleBasedExtractor(title=\"${item.title}\")",
+                if (x == null) "FAILED — no amount or direction"
+                else "kind=${x.fields.kind} merchant=\"${x.fields.merchant}\" " +
+                    "amount=${x.fields.amount.toLong()} (merchant rule=${x.merchantRule})"
+            )
+        )
+        return x?.fields
+    }
+
+    internal data class RuleMappingHit(val mapping: MerchantMappingDBHandler.Mapping, val method: String)
+
+    /**
+     * RULE mapping lookup, most specific first:
+     *  1. exact (merchant, kind)
+     *  2. (merchant, "transfer") — an outflow the user booked as a transfer
+     *  3. a learnable mapping key printed in the notification as a whole word; same kind
+     *     first, then transfer, then the longest key. "관리비" does not hit "생활비관리비".
+     */
+    internal fun ruleMappingLookup(
+        handler: MerchantMappingDBHandler,
+        item: LocalReviewQueue.ReviewItem,
+        extracted: ExtractedFields,
+        accounts: Collection<Account>
+    ): RuleMappingHit? {
+        val merchant = extracted.merchant?.takeUnless { isUnlearnableMerchant(it, item.appLabel, accounts) }
+        if (merchant != null) {
+            handler.find(merchant, extracted.kind)?.let { return RuleMappingHit(it, "exact") }
+            if (extracted.kind == "expense" || extracted.kind == "income") {
+                handler.find(merchant, "transfer")?.let { return RuleMappingHit(it, "kind_fallback") }
+            }
+        }
+        val body = MerchantMappingDBHandler.normalize("${item.title} ${item.text}")
+        val best = handler.findAll()
+            .filter { it.kind == extracted.kind || it.kind == "transfer" }
+            .filter { it.merchantNorm.length >= RULE_BODY_KEY_MIN_LEN }
+            .filterNot { isUnlearnableMerchant(it.merchantNorm, item.appLabel, accounts) }
+            .filter { containsWord(body, it.merchantNorm) }
+            .sortedWith(
+                compareByDescending<MerchantMappingDBHandler.Mapping> { it.kind == extracted.kind }
+                    .thenByDescending { it.merchantNorm.length }
+                    .thenByDescending { it.hitCount }
+                    .thenBy { it.merchantNorm }
+            )
+            .firstOrNull() ?: return null
+        return RuleMappingHit(best, "body_contains")
+    }
+
+    private fun containsWord(haystack: String, word: String): Boolean {
+        var idx = haystack.indexOf(word)
+        while (idx >= 0) {
+            val before = if (idx > 0) haystack[idx - 1] else ' '
+            val end = idx + word.length
+            val after = if (end < haystack.length) haystack[end] else ' '
+            if (!before.isLetterOrDigit() && !after.isLetterOrDigit()) return true
+            idx = haystack.indexOf(word, idx + 1)
+        }
+        return false
     }
 
     private fun mappingResult(

@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceManager
+import kr.blogspot.charlie0301.wimple.impl.ClassifierEngineSelector
 
 class AboutSettingsFragment : PreferenceFragmentCompat() {
 
@@ -91,10 +92,13 @@ class AboutSettingsFragment : PreferenceFragmentCompat() {
 
     private fun applyDevLogVisibility() {
         val ctx = context ?: return
-        val pref = findPreference<Preference>(KEY_DEV_AI_LOG) ?: return
         val flag = PreferenceManager.getDefaultSharedPreferences(ctx)
             .getBoolean(KEY_DEV_AI_LOG_ENABLED, false)
-        pref.isVisible = flag
+        findPreference<Preference>(KEY_DEV_AI_LOG)?.isVisible = flag
+        // Engine override is honored only by debug builds (ClassifierEngineSelector), so
+        // release builds never show it.
+        findPreference<Preference>(ClassifierEngineSelector.KEY_DEV_FORCED_ENGINE)?.isVisible =
+            flag && BuildConfig.DEBUG
     }
 
     companion object {

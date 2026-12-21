@@ -24,4 +24,15 @@
         android:summary="@string/dev_ai_log_summary"
         android:title="@string/dev_ai_log_title" />
 
+    <!-- Issue #26: debug builds only, shown together with the dev log entry. Forces the
+         bank-notification classifier engine; "auto" picks by on-device AI availability. -->
+    <ListPreference
+        app:iconSpaceReserved="false"
+        android:defaultValue="auto"
+        android:entries="@array/dev_classifier_engine_entries"
+        android:entryValues="@array/dev_classifier_engine_values"
+        android:key="pref_devClassifierEngine"
+        android:title="@string/dev_classifier_engine_title"
+        app:useSimpleSummaryProvider="true" />
+
 </PreferenceScreen>

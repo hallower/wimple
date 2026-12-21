@@ -23,4 +23,15 @@
         <item>10</item>
         <item>20</item>
     </string-array>
+    <!-- Issue #26: debug-only engine override (AboutSettingsFragment). -->
+    <string-array name="dev_classifier_engine_entries">
+        <item>자동 (기기 AI 지원 여부)</item>
+        <item>AI</item>
+        <item>확정 내역 (규칙)</item>
+    </string-array>
+    <string-array name="dev_classifier_engine_values" translatable="false">
+        <item>auto</item>
+        <item>ai</item>
+        <item>rule</item>
+    </string-array>
 </resources>

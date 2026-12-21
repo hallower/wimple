@@ -46,7 +46,8 @@ class MerchantMappingDBHandlerTest {
     }
 
     @Test
-    fun upsert_secondCallOverwritesAccountsAndIncrementsHitCount() {
+    fun upsert_secondCallWithOtherAccounts_overwritesAccountsAndRestartsHitCount() {
+        // Issue #26: hit_count counts confirmations of the current account pair.
         handler.upsert("GS25 강남점", "expense", "expenses", "x101", "assets", "x201", now = 1000L)
         handler.upsert("GS25 강남점", "expense", "expenses", "x102", "assets", "x202", now = 2000L)
 
@@ -55,7 +56,18 @@ class MerchantMappingDBHandlerTest {
         assertEquals("x102", found!!.lAccountId)
         assertEquals("x202", found.rAccountId)
         assertEquals(2000L, found.lastUsed)
-        assertEquals(2, found.hitCount)
+        assertEquals(1, found.hitCount)
+    }
+
+    @Test
+    fun upsert_secondCallWithSameAccounts_incrementsHitCount() {
+        handler.upsert("GS25 강남점", "expense", "expenses", "x101", "assets", "x201", now = 1000L)
+        handler.upsert("GS25 강남점", "expense", "expenses", "x101", "assets", "x201", now = 2000L)
+        handler.upsert("GS25 강남점", "expense", "expenses", "x101", "assets", "x201", now = 3000L)
+
+        val found = handler.find("GS25 강남점", "expense")
+        assertEquals(3, found!!.hitCount)
+        assertEquals(3000L, found.lastUsed)
     }
 
     @Test

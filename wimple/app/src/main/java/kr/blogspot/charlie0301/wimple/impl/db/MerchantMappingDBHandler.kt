@@ -57,6 +57,7 @@ class MerchantMappingDBHandler(context: Context) {
         val db = helper.writableDatabase
         db.beginTransaction()
         try {
+            val previous = find(key, kind)
             val updated = db.update(
                 TABLE_NAME,
                 ContentValues().apply {
@@ -70,10 +71,17 @@ class MerchantMappingDBHandler(context: Context) {
                 arrayOf(key, kind)
             )
             if (updated > 0) {
-                // Bump hit_count separately so we keep the existing value before adding 1.
+                // hit_count counts confirmations of the CURRENT account pair: a re-confirmation
+                // with different accounts starts over at 1 (issue #26 — the rule engine only
+                // offers READY after repeated confirmations of the same pair). Compare against
+                // the pre-update row so the check sees the old accounts.
+                val sameAccounts = previous == null || (previous.lAccountType == lAccountType &&
+                    previous.lAccountId == lAccountId && previous.rAccountType == rAccountType &&
+                    previous.rAccountId == rAccountId)
                 db.execSQL(
-                    "UPDATE $TABLE_NAME SET $COL_HIT_COUNT = $COL_HIT_COUNT + 1 " +
-                        "WHERE $COL_MERCHANT_NORM = ? AND $COL_KIND = ?",
+                    "UPDATE $TABLE_NAME SET $COL_HIT_COUNT = " +
+                        (if (sameAccounts) "$COL_HIT_COUNT + 1" else "1") +
+                        " WHERE $COL_MERCHANT_NORM = ? AND $COL_KIND = ?",
                     arrayOf(key, kind)
                 )
             } else {

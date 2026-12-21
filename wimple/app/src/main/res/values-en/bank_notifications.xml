@@ -8,4 +8,9 @@
         <item>added</item>
         <item>name</item>
     </string-array>
+    <string-array name="dev_classifier_engine_entries">
+        <item>Auto (by on-device AI support)</item>
+        <item>AI</item>
+        <item>Confirmed history (rules)</item>
+    </string-array>
 </resources>

@@ -331,6 +331,7 @@
     <!-- Dev-only AI classification log (Phase 5A+). -->
     <string name="dev_ai_log_title">AI classification log (dev)</string>
     <string name="dev_ai_log_summary">Recent bank-notification classifications with prompts and responses.</string>
+    <string name="dev_classifier_engine_title">Classifier engine (dev)</string>
     <string name="dev_ai_log_unlock_remaining">%1$d more taps to unlock developer menu</string>
     <string name="dev_ai_log_unlock_done">Developer log menu unlocked.</string>
     <string name="dev_ai_log_activity_title">AI classification log</string>
