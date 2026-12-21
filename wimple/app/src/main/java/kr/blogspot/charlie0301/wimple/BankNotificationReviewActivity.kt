@@ -87,8 +87,12 @@ class BankNotificationReviewActivity : AppCompatActivity() {
 
         // Drop learned rows keyed on bank/account names once; waits until accounts are cached
         // so account-title matches are part of the check.
+        // Also waits until on-device AI availability is known: the cleanup is engine-dependent
+        // (issue #26) and marks itself done, so running it as AI on a phone without AI would
+        // skip the rule engine's owner-name cleanup for good.
         val accounts = WimpleImpl.getInstance()?.cachedAccounts.orEmpty()
-        if (accounts.isNotEmpty()) {
+        if (accounts.isNotEmpty() &&
+            GenAiAvailability.check(this) != GenAiAvailability.Status.UNKNOWN) {
             lifecycleScope.launch(Dispatchers.IO) {
                 LearningDataCleanup.runIfNeeded(applicationContext, accounts)
             }
