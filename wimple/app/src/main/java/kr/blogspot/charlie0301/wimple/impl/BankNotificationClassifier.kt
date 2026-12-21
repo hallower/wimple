@@ -1400,19 +1400,19 @@ object BankNotificationClassifier {
         }
         // Persist the run for the dev log regardless of outcome — the failure cases
         // (UNPARSED / ERROR) are exactly what we'd want to inspect to tune prompts.
-        AiClassificationLog.record(
-            ctx,
-            AiClassificationLog.Entry(
-                timestamp = started,
-                packageName = item.packageName,
-                appLabel = item.appLabel,
-                notiTitle = item.title,
-                notiText = item.text,
-                stages = stages,
-                resultJson = result.toJson(),
-                durationMs = System.currentTimeMillis() - started
-            )
+        // The log is a JSON blob rewritten on every run (up to ~1 MB): keep that off the UI
+        // thread the review screen classifies from.
+        val entry = AiClassificationLog.Entry(
+            timestamp = started,
+            packageName = item.packageName,
+            appLabel = item.appLabel,
+            notiTitle = item.title,
+            notiText = item.text,
+            stages = stages,
+            resultJson = result.toJson(),
+            durationMs = System.currentTimeMillis() - started
         )
+        withContext(Dispatchers.IO) { AiClassificationLog.record(ctx, entry) }
         return result
     }
 

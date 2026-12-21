@@ -142,12 +142,13 @@ class ExtractionExampleDBHandler @JvmOverloads constructor(
      * older backup can't erase examples confirmed more recently than the backup.
      */
     @Synchronized
-    fun restore(example: Example) {
+    /** Returns true when the row was written; false when invalid or the local row is newer. */
+    fun restore(example: Example): Boolean {
         val norm = normalizeBody(example.notificationText)
-        if (norm.isBlank() || example.kind.isBlank() || example.merchant.isBlank() || example.amount <= 0L) return
+        if (norm.isBlank() || example.kind.isBlank() || example.merchant.isBlank() || example.amount <= 0L) return false
         val existing = findByNormAndKind(norm, example.kind)
         // The more recently confirmed row wins (same rule as the mapping restore).
-        if (existing != null && existing.lastUsed >= example.lastUsed) return
+        if (existing != null && existing.lastUsed >= example.lastUsed) return false
         val db = helper.writableDatabase
         db.insertWithOnConflict(
             TABLE_NAME, null,
@@ -164,6 +165,7 @@ class ExtractionExampleDBHandler @JvmOverloads constructor(
             SQLiteDatabase.CONFLICT_REPLACE
         )
         if (existing == null) evictOverflow(db)
+        return true
     }
 
     private fun findByNormAndKind(norm: String, kind: String): Example? {

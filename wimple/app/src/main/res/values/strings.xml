@@ -211,7 +211,7 @@
     <string name="opensource_licenses_libraries_header">사용 중인 라이브러리</string>
     <string name="settings_contact_title">Wimple 문의</string>
     <string name="settings_contact_summary">whooing 개발자 포럼에서 문의하거나 다른 사용자의 글을 확인합니다.</string>
-    <string name="settings_contact_url">https://whooing.com/#forum/developer/ko/app_list/0/_/28698</string>
+    <string name="settings_contact_url" translatable="false">https://whooing.com/#forum/developer/ko/app_list/0/_/28698</string>
     <string name="settings_contact_open_failed">브라우저를 열 수 없습니다.</string>
 
     <string name="bank_noti_sort_title">앱 목록 정렬</string>
@@ -355,6 +355,8 @@
     <string name="bank_noti_backup_restore_confirm_message">마지막 백업(%1$s)의 학습 데이터를 이 기기에 병합합니다. 이미 학습된 내용은 지워지지 않습니다. 계속할까요?</string>
     <string name="bank_noti_backup_restore_result">가맹점 매핑 %1$d건, 예시 %2$d건을 복원했습니다</string>
     <string name="bank_noti_backup_restore_failed">백업 복원에 실패했습니다</string>
+    <string name="bank_noti_backup_restore_result_skipped">가맹점 매핑 %1$d건, 예시 %2$d건을 복원했습니다 (이 폰에 더 최신 데이터가 있는 %3$d건은 건너뜀)</string>
+    <string name="bank_noti_backup_restore_other_user">다른 후잉 계정의 백업이라 복원하지 않았습니다</string>
     <string name="bank_noti_review_source_mapping">학습된 매핑</string>
     <string name="bank_noti_review_source_ai">AI 추천</string>
     <string name="bank_noti_review_source_transfer">계좌간 이체</string>
@@ -437,23 +439,23 @@
     <string name="tutorial_btn_start">시작하기</string>
     <string name="tutorial_title">자동 분류 사용법</string>
 
-    <string name="tutorial_page1_icon">🔔</string>
+    <string name="tutorial_page1_icon" translatable="false">🔔</string>
     <string name="tutorial_page1_title">은행 알림 자동 인식</string>
     <string name="tutorial_page1_desc">은행 앱 알림이 도착하면 자동 분류가 거래 유형(지출/수입/이체), 금액, 거래처를 분석합니다.\n\n이 화면에서 인식한 결과를 확인하고 Whooing에 등록할 수 있습니다.</string>
 
-    <string name="tutorial_page2_icon">✅</string>
+    <string name="tutorial_page2_icon" translatable="false">✅</string>
     <string name="tutorial_page2_title">READY — 즉시 확정</string>
     <string name="tutorial_page2_desc">녹색 READY 상태는 높은 확신으로 거래를 인식한 것입니다.\n\n[확정] 버튼을 누르면 바로 Whooing에 등록됩니다. 계좌 쌍과 금액을 미리 확인하세요.</string>
 
-    <string name="tutorial_page3_icon">✏️</string>
+    <string name="tutorial_page3_icon" translatable="false">✏️</string>
     <string name="tutorial_page3_title">AMBIGUOUS — 확인 후 입력</string>
     <string name="tutorial_page3_desc">주황색 AMBIGUOUS 상태는 제안은 했지만 확인이 필요한 것입니다.\n\n[입력] 버튼으로 거래 입력 화면을 열면 채워진 내용을 검토하고 수정하여 등록할 수 있습니다.</string>
 
-    <string name="tutorial_page4_icon">📅</string>
+    <string name="tutorial_page4_icon" translatable="false">📅</string>
     <string name="tutorial_page4_title">월별 거래 연계</string>
     <string name="tutorial_page4_desc">[월별] 버튼으로 정기 거래(관리비, 구독료, 대출이자 등)와 연결할 수 있습니다.\n\n한 번 연결하면 매달 같은 알림이 올 때 자동으로 해당 거래로 인식합니다.</string>
 
-    <string name="tutorial_page5_icon">💡</string>
+    <string name="tutorial_page5_icon" translatable="false">💡</string>
     <string name="tutorial_page5_title">인식이 잘 안 될 때</string>
     <string name="tutorial_page5_desc">인식이 실패하거나 틀렸을 때는 [재시도] 또는 [입력] 버튼을 사용하세요.\n\n확정할수록 같은 가맹점·거래처의 알림이 자동으로 분류됩니다.</string>
 

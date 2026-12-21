@@ -39,6 +39,7 @@ object ClassificationBackupManager {
     private const val BACKUP_RELATIVE_PATH = "Documents/Wimple/"
     private const val BACKUP_MIME_TYPE = "application/json"
     private const val SCHEMA_VERSION = 1
+    private const val KEY_USER_ID = "whooingUserId"
 
     private const val KEY_LAST_BACKUP_CHECK = "pref_classificationBackupLastCheck"
     private const val BACKUP_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L
@@ -100,6 +101,14 @@ object ClassificationBackupManager {
             .apply()
     }
 
+    /** The Whooing user the learned data belongs to; a backup is only restored for the same user. */
+    @VisibleForTesting
+    internal var currentUserId: () -> String? = { WimpleImpl.getInstance()?.userID?.takeIf { it.isNotBlank() } }
+
+    /** The user id a backup was written for, or null for backups from before it was recorded. */
+    fun backupUserId(json: String): String? =
+        runCatching { JSONObject(json).optString(KEY_USER_ID, "").takeIf { it.isNotBlank() } }.getOrNull()
+
     @VisibleForTesting
     internal fun buildBackupJson(ctx: Context): String {
         val mappings = MerchantMappingDBHandler(ctx).findAll()
@@ -107,6 +116,7 @@ object ClassificationBackupManager {
         return JSONObject().apply {
             put("version", SCHEMA_VERSION)
             put("exportedAt", System.currentTimeMillis())
+            currentUserId()?.let { put(KEY_USER_ID, it) }
             put("merchantMappings", JSONArray().apply {
                 mappings.forEach { m ->
                     put(JSONObject().apply {
@@ -230,7 +240,20 @@ object ClassificationBackupManager {
         }
     }
 
-    data class RestoreResult(val mappingsRestored: Int, val examplesRestored: Int)
+    /**
+     * [mappingsRestored] / [examplesRestored] count rows actually written; [mappingsSkipped] /
+     * [examplesSkipped] are rows the device already had in a newer form. [otherUser] is set,
+     * with nothing restored, when the backup was written for a different Whooing account.
+     */
+    data class RestoreResult(
+        val mappingsRestored: Int,
+        val examplesRestored: Int,
+        val mappingsSkipped: Int = 0,
+        val examplesSkipped: Int = 0,
+        val otherUser: Boolean = false
+    ) {
+        val skipped: Int get() = mappingsSkipped + examplesSkipped
+    }
 
     /**
      * Parses [json] and merges every row into the two handlers via their `restore()` writers
@@ -240,10 +263,18 @@ object ClassificationBackupManager {
     suspend fun restore(ctx: Context, json: String): RestoreResult? = withContext(Dispatchers.IO) {
         try {
             val root = JSONObject(json)
+            // Another account's learned data (and its notification texts) must not be merged
+            // into this user's stores; a backup without a user id predates the check.
+            val owner = root.optString(KEY_USER_ID, "").takeIf { it.isNotBlank() }
+            val me = currentUserId()
+            if (owner != null && me != null && owner != me) {
+                return@withContext RestoreResult(0, 0, otherUser = true)
+            }
             val mappingHandler = MerchantMappingDBHandler(ctx)
             val exampleHandler = ExtractionExampleDBHandler(ctx)
 
             var mappingsRestored = 0
+            var mappingsSkipped = 0
             root.optJSONArray("merchantMappings")?.let { arr ->
                 for (i in 0 until arr.length()) {
                     runCatching {
@@ -260,7 +291,7 @@ object ClassificationBackupManager {
                                 hitCount = o.optInt("hitCount", 1)
                             )
                         )
-                    }.onSuccess { mappingsRestored++ }
+                    }.onSuccess { written -> if (written) mappingsRestored++ else mappingsSkipped++ }
                 }
             }
 
@@ -281,6 +312,7 @@ object ClassificationBackupManager {
             }
 
             var examplesRestored = 0
+            var examplesSkipped = 0
             root.optJSONArray("extractionExamples")?.let { arr ->
                 for (i in 0 until arr.length()) {
                     runCatching {
@@ -296,11 +328,11 @@ object ClassificationBackupManager {
                                 notificationTitle = o.optString("notificationTitle", "")
                             )
                         )
-                    }.onSuccess { examplesRestored++ }
+                    }.onSuccess { written -> if (written) examplesRestored++ else examplesSkipped++ }
                 }
             }
 
-            RestoreResult(mappingsRestored, examplesRestored)
+            RestoreResult(mappingsRestored, examplesRestored, mappingsSkipped, examplesSkipped)
         } catch (t: Throwable) {
             Log.w(LOG_TAG, "restore failed", t)
             null

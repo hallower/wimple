@@ -2,6 +2,7 @@ package kr.blogspot.charlie0301.wimple.impl
 
 import android.content.Context
 import android.os.Looper
+import kr.blogspot.charlie0301.wimple.impl.db.ExtractionExampleDBHandler
 import kr.blogspot.charlie0301.wimple.impl.db.MerchantMappingDBHandler
 import kr.blogspot.charlie0301.wimple.model.Account
 import org.junit.After
@@ -38,6 +39,7 @@ class ConfirmBookingsTest {
     @Before
     fun setUp() {
         ConfirmBookings.resetForTest()
+        ConfirmBookings.worker = java.util.concurrent.Executor { it.run() }
         ConfirmBookings.clock = { t }
         ConfirmBookings.accountsProvider = { listOf(card, food) }
         ConfirmBookings.sender = { _, done ->
@@ -50,6 +52,7 @@ class ConfirmBookingsTest {
         }
         LocalReviewQueue.clear(ctx)
         MerchantMappingDBHandler(ctx).clear()
+        ExtractionExampleDBHandler(ctx).clear()
     }
 
     @After
@@ -94,6 +97,10 @@ class ConfirmBookingsTest {
         assertFalse(ConfirmBookings.isInFlight(item.id))
         assertNotNull("mapping learned", MerchantMappingDBHandler(ctx).find("편의점알파", "expense"))
         assertEquals(listOf(true), outcomes.map { it.success })
+        // D1: the example keeps the title, where card apps print the amount.
+        val example = ExtractionExampleDBHandler(ctx).findAll().single()
+        assertEquals("(결제) 3,500원", example.notificationTitle)
+        assertEquals(3500L, example.amount)
     }
 
     @Test

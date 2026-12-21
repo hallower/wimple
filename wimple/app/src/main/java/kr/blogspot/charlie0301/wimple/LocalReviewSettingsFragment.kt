@@ -143,14 +143,7 @@ class LocalReviewSettingsFragment : PreferenceFragmentCompat() {
             if (result == null) {
                 Toast.makeText(ctx, R.string.bank_noti_backup_restore_failed, Toast.LENGTH_LONG).show()
             } else {
-                Toast.makeText(
-                    ctx,
-                    getString(
-                        R.string.bank_noti_backup_restore_result,
-                        result.mappingsRestored, result.examplesRestored
-                    ),
-                    Toast.LENGTH_LONG
-                ).show()
+                Toast.makeText(ctx, BackupRestoreOffer.restoreMessage(ctx, result), Toast.LENGTH_LONG).show()
             }
         }
     }

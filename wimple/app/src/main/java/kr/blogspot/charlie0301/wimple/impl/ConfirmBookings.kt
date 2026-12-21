@@ -9,6 +9,8 @@ import kr.blogspot.charlie0301.wimple.impl.db.ExtractionExampleDBHandler
 import kr.blogspot.charlie0301.wimple.impl.db.MerchantMappingDBHandler
 import kr.blogspot.charlie0301.wimple.model.Account
 import java.util.Calendar
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 
 /**
  * One-tap bookings from the review queue, kept alive for the whole process rather than one
@@ -52,6 +54,9 @@ object ConfirmBookings {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val inFlight = LinkedHashMap<String, Booking>()
+    /** Learning writes and queue updates after a reply run here, never on the main thread. */
+    @VisibleForTesting
+    internal var worker: Executor = Executors.newSingleThreadExecutor()
 
     @Volatile
     var listener: Listener? = null
@@ -101,7 +106,7 @@ object ConfirmBookings {
         LocalReviewQueue.setBooking(app, item.id, booking.startedAt)
         partnerItem?.let { LocalReviewQueue.setBooking(app, it.id, booking.startedAt) }
         val sent = try {
-            sender(booking) { status -> mainHandler.post { complete(app, booking, status) } }
+            sender(booking) { status -> worker.execute { complete(app, booking, status) } }
         } catch (t: Throwable) {
             Log.w(LOG_TAG, "send failed for ${item.id}", t)
             false
@@ -129,7 +134,7 @@ object ConfirmBookings {
             LocalReviewQueue.setBooking(app, booking.item.id, null)
             booking.partnerItem?.let { LocalReviewQueue.setBooking(app, it.id, null) }
         }
-        listener?.onOutcome(Outcome(booking, status))
+        mainHandler.post { listener?.onOutcome(Outcome(booking, status)) }
     }
 
     private fun learn(app: Context, booking: Booking) {
@@ -156,7 +161,9 @@ object ConfirmBookings {
             // so the result fields are de-facto labels.
             val amount = result.amount?.takeIf { it > 0.0 }?.toLong() ?: 0L
             if (amount > 0L && item.text.isNotBlank()) {
-                ExtractionExampleDBHandler(app).upsert(item.text, kind, merchant, amount)
+                // The title goes with the body: card apps print the amount only in the title
+                // ("(결제) 3,500원"), so a body-only example would teach the model to invent it.
+                ExtractionExampleDBHandler(app).upsert(item.text, kind, merchant, amount, notificationTitle = item.title)
             }
         }
         val partner = booking.partnerItem

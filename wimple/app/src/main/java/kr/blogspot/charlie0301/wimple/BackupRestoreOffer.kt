@@ -113,13 +113,21 @@ object BackupRestoreOffer {
             val message = when {
                 json == null -> ctx.getString(R.string.bank_noti_backup_restore_failed)
                 !isBackupJson(json) -> ctx.getString(R.string.backup_pick_not_a_backup)
-                else -> ClassificationBackupManager.restore(ctx, json)?.let {
-                    ctx.getString(R.string.bank_noti_backup_restore_result, it.mappingsRestored, it.examplesRestored)
-                } ?: ctx.getString(R.string.bank_noti_backup_restore_failed)
+                else -> ClassificationBackupManager.restore(ctx, json)?.let { restoreMessage(ctx, it) }
+                    ?: ctx.getString(R.string.bank_noti_backup_restore_failed)
             }
             Toast.makeText(ctx, message, Toast.LENGTH_LONG).show()
             then()
         }
+    }
+
+    /** What a restore did, for the user: counts of rows written, rows skipped, or a refusal. */
+    fun restoreMessage(ctx: Context, r: ClassificationBackupManager.RestoreResult): String = when {
+        r.otherUser -> ctx.getString(R.string.bank_noti_backup_restore_other_user)
+        r.skipped > 0 -> ctx.getString(
+            R.string.bank_noti_backup_restore_result_skipped, r.mappingsRestored, r.examplesRestored, r.skipped
+        )
+        else -> ctx.getString(R.string.bank_noti_backup_restore_result, r.mappingsRestored, r.examplesRestored)
     }
 
     internal fun isBackupJson(json: String): Boolean = runCatching {

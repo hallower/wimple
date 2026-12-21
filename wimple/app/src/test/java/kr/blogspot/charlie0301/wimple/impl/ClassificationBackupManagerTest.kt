@@ -6,6 +6,7 @@ import kr.blogspot.charlie0301.wimple.impl.db.ExtractionExampleDBHandler
 import kr.blogspot.charlie0301.wimple.impl.db.MerchantMappingDBHandler
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -35,6 +36,7 @@ class ClassificationBackupManagerTest {
     fun tearDown() {
         mappingHandler.clear()
         exampleHandler.clear()
+        ClassificationBackupManager.currentUserId = { WimpleImpl.getInstance()?.userID?.takeIf { it.isNotBlank() } }
         androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit()
             .remove(ClassificationBackupManager.KEY_BACKUP_ENABLED)
             .apply()
@@ -142,6 +144,56 @@ class ClassificationBackupManagerTest {
         ClassificationBackupManager.restore(context, json)
         assertEquals(2, mappingHandler.pairHistory().size)
         assertEquals(2, mappingHandler.distinctPairCount("김철수", now = 7000L))
+    }
+
+    @Test
+    fun restore_countsOnlyRowsActuallyWritten() = runBlocking {
+        mappingHandler.upsert("GS25 강남점", "expense", "expenses", "x999", "assets", "x888", now = 9000L)
+        val backup = """
+            {"version":1,"exportedAt":0,"merchantMappings":[
+              {"merchantNorm":"gs25 강남점","kind":"expense","lAccountType":"expenses",
+               "lAccountId":"x101","rAccountType":"assets","rAccountId":"x201","lastUsed":1000,"hitCount":1},
+              {"merchantNorm":"다이소","kind":"expense","lAccountType":"expenses",
+               "lAccountId":"x102","rAccountType":"assets","rAccountId":"x201","lastUsed":1000,"hitCount":1}
+            ],"extractionExamples":[]}
+        """.trimIndent()
+        val r = ClassificationBackupManager.restore(context, backup)!!
+        assertEquals(1, r.mappingsRestored)
+        assertEquals(1, r.mappingsSkipped)
+        assertEquals(1, r.skipped)
+        assertFalse(r.otherUser)
+    }
+
+    @Test
+    fun backup_recordsTheUser_andRestoreRefusesAnotherUsersBackup() = runBlocking {
+        ClassificationBackupManager.currentUserId = { "user-a" }
+        mappingHandler.upsert("GS25 강남점", "expense", "expenses", "x101", "assets", "x201", now = 1000L)
+        val json = ClassificationBackupManager.buildBackupJson(context)
+        assertEquals("user-a", ClassificationBackupManager.backupUserId(json))
+        mappingHandler.clear()
+
+        ClassificationBackupManager.currentUserId = { "user-b" }
+        val refused = ClassificationBackupManager.restore(context, json)!!
+        assertTrue(refused.otherUser)
+        assertEquals(0, refused.mappingsRestored)
+        assertNull(mappingHandler.find("GS25 강남점", "expense"))
+
+        ClassificationBackupManager.currentUserId = { "user-a" }
+        val ok = ClassificationBackupManager.restore(context, json)!!
+        assertFalse(ok.otherUser)
+        assertEquals(1, ok.mappingsRestored)
+    }
+
+    @Test
+    fun restore_backupWithoutUser_isAcceptedByAnyUser() = runBlocking {
+        ClassificationBackupManager.currentUserId = { "user-b" }
+        val legacy = """{"version":1,"exportedAt":0,"merchantMappings":[
+              {"merchantNorm":"다이소","kind":"expense","lAccountType":"expenses",
+               "lAccountId":"x102","rAccountType":"assets","rAccountId":"x201","lastUsed":1000,"hitCount":1}
+            ],"extractionExamples":[]}"""
+        val r = ClassificationBackupManager.restore(context, legacy)!!
+        assertFalse(r.otherUser)
+        assertEquals(1, r.mappingsRestored)
     }
 
     @Test

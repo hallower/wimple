@@ -184,12 +184,13 @@ class MerchantMappingDBHandler(context: Context, dbName: String = DB_NAME) {
      * learning. hit_count is not the measure: a correction to other accounts restarts it at 1
      * (see [upsert]), so an old backup with a high count would otherwise undo the correction.
      */
+    /** Returns true when the row was written; false when invalid or the local row is newer. */
     @Synchronized
-    fun restore(mapping: Mapping) {
+    fun restore(mapping: Mapping): Boolean {
         val key = normalize(mapping.merchantNorm)
-        if (key.isBlank() || mapping.kind.isBlank()) return
+        if (key.isBlank() || mapping.kind.isBlank()) return false
         val existing = find(key, mapping.kind)
-        if (existing != null && existing.lastUsed >= mapping.lastUsed) return
+        if (existing != null && existing.lastUsed >= mapping.lastUsed) return false
         helper.writableDatabase.insertWithOnConflict(
             TABLE_NAME, null,
             ContentValues().apply {
@@ -204,6 +205,7 @@ class MerchantMappingDBHandler(context: Context, dbName: String = DB_NAME) {
             },
             SQLiteDatabase.CONFLICT_REPLACE
         )
+        return true
     }
 
     fun findAll(): List<Mapping> {

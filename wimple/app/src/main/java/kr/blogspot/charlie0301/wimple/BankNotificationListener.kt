@@ -29,6 +29,9 @@ private fun String.stripBidiMarks(): String {
 class BankNotificationListener : NotificationListenerService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    // The review queue is a JSON blob rewritten on every add; one worker keeps that (and its
+    // ordering) off the main thread the system delivers notifications on.
+    private val queueWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
@@ -88,15 +91,13 @@ class BankNotificationListener : NotificationListenerService() {
         // entries; one with only forwarding on gets the outside.json path; both on duplicates
         // (the dual-use warning in settings owns that tradeoff).
         if (localReviewOn) {
-            val reviewResult = LocalReviewQueue.add(
-                applicationContext,
-                sbn.packageName,
-                appLabel,
-                title,
-                text,
-                sbn.postTime
-            )
-            Log.d(LOG_TAG, "review queue (count=${reviewResult.count}, added=${reviewResult.added})")
+            val app = applicationContext
+            val pkg = sbn.packageName
+            val postTime = sbn.postTime
+            queueWorker.execute {
+                val reviewResult = LocalReviewQueue.add(app, pkg, appLabel, title, text, postTime)
+                Log.d(LOG_TAG, "review queue (count=${reviewResult.count}, added=${reviewResult.added})")
+            }
         }
 
         if (!forwardOn) return
