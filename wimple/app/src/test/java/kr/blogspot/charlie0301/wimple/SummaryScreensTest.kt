@@ -107,6 +107,96 @@ class SummaryScreensTest {
         idleMain()
     }
 
+    private val bs = "api/bs.json_array"
+
+    private fun bsAnswer(vararg assets: Pair<String, Int>) = """{"code":200,"rest_of_api":"150","results":{
+        "assets":{"total":${assets.sumOf { it.second }},"accounts":[${assets.joinToString(",") { """{"account_id":"${it.first}","money":${it.second}}""" }}]},
+        "liabilities":{"total":0,"accounts":[]}}}"""
+
+    /** The savings screen shows the server's rows; an account the answer no longer has goes. */
+    @Test
+    fun theSavingScreen_dropsARowTheNewAnswerNoLongerHas() {
+        fake.custom[bs] = bsAnswer("x1" to 500_000)
+        val first = launch(R.id.menu_saving)
+        drainUntil { first.get().incomeList().adapter.count == 1 }
+        close(first)
+        fake.custom[bs] = bsAnswer()
+        val askedBefore = fake.count("GET", bs)
+
+        val activity = launch(R.id.menu_saving).get()
+        drainUntil { fake.count("GET", bs) > askedBefore }
+        AppFlowTestSupport.settle(800)
+
+        assertEquals(0, activity.incomeList().adapter.count)
+    }
+
+    /** A row without a budget, drawn into a view a budgeted row used, shows no budget. */
+    @Test
+    fun aRowWithoutABudget_doesNotShowTheBudgetOfTheRowBeforeIt() {
+        val activity = launch(R.id.menu_expense).get()
+        val list = activity.expenseList()
+        drainUntil { list.adapter.count == 3 && budgetShown(list, "식비") == "200,000" }
+        val position = { name: String -> (0 until list.adapter.count).first { (list.adapter.getItem(it) as AccountState).accountName == name } }
+
+        val used = list.adapter.getView(position("식비"), null, list)
+        val reused = list.adapter.getView(position("교통"), used, list) as ViewGroup
+
+        assertEquals("", reused.findViewById<TextView>(R.id.as_item_budget).text.toString())
+    }
+
+    /**
+     * The cache holds one month. Opened in a new month without a connection, the screen
+     * showed last month's income as this month's.
+     */
+    @Test
+    fun theIncomeScreen_doesNotShowAnotherMonthsCacheAsThisMonths() {
+        val first = launch(R.id.menu_income)
+        drainUntil { first.get().incomeList().adapter.count == 1 }
+        close(first)
+        // The cache was written for another month; now the server cannot be reached.
+        app.getSharedPreferences("wimple.summary.cache", Context.MODE_PRIVATE).edit()
+            .putString("income_expense", "20000101").apply()
+        fake.failing += pl
+        val askedBefore = fake.count("GET", pl)
+
+        val activity = launch(R.id.menu_income).get()
+        drainUntil { fake.count("GET", pl) > askedBefore }
+        AppFlowTestSupport.settle(800)
+
+        assertEquals(0, activity.incomeList().adapter.count)
+    }
+
+    /**
+     * The screens ask for a refresh on the cached answer, while the thread that read it may
+     * not have let go yet. That refresh used to be dropped without a word.
+     */
+    @Test
+    fun aRefreshAskedWhileTheCacheIsRead_stillReachesTheServer() {
+        val first = launch(R.id.menu_saving)
+        drainUntil { first.get().incomeList().adapter.count >= 0 && fake.count("GET", bs) >= 1 }
+        close(first)
+        AppFlowTestSupport.settle(300)
+        repeat(5) {
+            val bsBefore = fake.count("GET", bs)
+            val plBefore = fake.count("GET", pl)
+            wimple.getFinancialState("", false)
+            wimple.getFinancialState("", true)
+            wimple.getIncomeAndExpense("20261201", "20261231", false)
+            wimple.getIncomeAndExpense("20261201", "20261231", true)
+            drainUntil { fake.count("GET", bs) > bsBefore && fake.count("GET", pl) > plBefore }
+            AppFlowTestSupport.settle(200)
+        }
+    }
+
+    @Test
+    fun theOverviewBars_scaleToTheLarger_andAreEmptyWithNothingToCompare() {
+        assertEquals(1000 to 500, IncomeExpenseSummaryFragment.barWidths(1000, 200.0, 100.0))
+        assertEquals(250 to 1000, IncomeExpenseSummaryFragment.barWidths(1000, 100.0, 400.0))
+        assertEquals("nothing yet this month", 0 to 0, IncomeExpenseSummaryFragment.barWidths(1000, 0.0, 0.0))
+        assertEquals("only refunds so far", 0 to 0, IncomeExpenseSummaryFragment.barWidths(1000, 0.0, -500.0))
+        assertEquals(1000 to 0, IncomeExpenseSummaryFragment.barWidths(1000, 300.0, -500.0))
+    }
+
     /** A month without spending shows 0 spent; -1 * 0.0 used to print "-0". */
     @Test
     fun aMonthWithoutSpending_showsZero_notMinusZero() {

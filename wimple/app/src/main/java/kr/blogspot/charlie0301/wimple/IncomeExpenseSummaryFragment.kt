@@ -100,6 +100,25 @@ class IncomeExpenseSummaryFragment : androidx.fragment.app.Fragment(), IWimpleFr
         super.onResume()
     }
     
+    companion object {
+        private const val LOG_TAG = "IncomeExpenseSumFrag"
+
+        /**
+         * The two bars, the larger one full width. Nothing to compare (both 0) gives two empty
+         * bars; the full expense bar shown on the 1st of a month was a 0 against a 0. A
+         * negative amount (only refunds so far) is no bar: a negative width is read by
+         * Android as "match parent" or "wrap content".
+         */
+        @JvmStatic
+        fun barWidths(full: Int, income: Double, expense: Double): Pair<Int, Int> {
+            val inc = income.coerceAtLeast(0.0)
+            val exp = expense.coerceAtLeast(0.0)
+            val scale = maxOf(inc, exp)
+            if (scale <= 0.0 || full <= 0) return 0 to 0
+            return (full * (inc / scale)).toInt() to (full * (exp / scale)).toInt()
+        }
+    }
+
     override fun onDestroyView() {
         super.onDestroyView()
         _binding = null
@@ -186,33 +205,14 @@ class IncomeExpenseSummaryFragment : androidx.fragment.app.Fragment(), IWimpleFr
 
                 Log.d(LOG_TAG, "width = $width, expense = $expense, income = $income")
 
-                var params: FrameLayout.LayoutParams
-
-                if (income > expense) {
-                    Log.d(LOG_TAG, "expense / income = " + expense / income)
-
-                    params = binding.ineBarIncome.layoutParams as FrameLayout.LayoutParams
-                    params.width = width
-                    binding.ineBarIncome.layoutParams = params
-
-                    width = (width * (expense / income)).toInt()
-
-                    params = binding.ineBarExpense.layoutParams as FrameLayout.LayoutParams
-                    params.width = width
-                    binding.ineBarExpense.layoutParams = params
-
-                } else {
-                    Log.d(LOG_TAG, "income / expense = " + income / expense)
-
-                    params = binding.ineBarExpense.layoutParams as FrameLayout.LayoutParams
-                    params.width = width
-                    binding.ineBarExpense.layoutParams = params
-
-                    width = (width * (income / expense)).toInt()
-
-                    params = binding.ineBarIncome.layoutParams as FrameLayout.LayoutParams
-                    params.width = width
-                    binding.ineBarIncome.layoutParams = params
+                val (incomeWidth, expenseWidth) = barWidths(width, income, expense)
+                (binding.ineBarIncome.layoutParams as FrameLayout.LayoutParams).let {
+                    it.width = incomeWidth
+                    binding.ineBarIncome.layoutParams = it
+                }
+                (binding.ineBarExpense.layoutParams as FrameLayout.LayoutParams).let {
+                    it.width = expenseWidth
+                    binding.ineBarExpense.layoutParams = it
                 }
 
 
@@ -349,9 +349,6 @@ class IncomeExpenseSummaryFragment : androidx.fragment.app.Fragment(), IWimpleFr
 
     override fun setActivityInstance(instance: WimpleActivity) {}
 
-    companion object {
 
-        private const val LOG_TAG = "IncomeExpenseSumFrag"
-    }
 
 }

@@ -659,6 +659,7 @@ public class WimpleImpl implements IWimpleImpl {
                     break;
 
                 case CommandID.CMD_POST_ENTRY:
+                    if (booleanStatus) entriesChanged();
                     responseListener.onMakeEntryResponseReceived(booleanStatus, (String) obj);
                     break;
 
@@ -671,6 +672,7 @@ public class WimpleImpl implements IWimpleImpl {
                     break;
 
                 case CommandID.CMD_PUT_ENTRY:
+                    if (booleanStatus) entriesChanged();
                     responseListener.onModifyEntryResponseReceived(booleanStatus, (Entry) obj);
                     break;
 
@@ -679,6 +681,7 @@ public class WimpleImpl implements IWimpleImpl {
                     break;
 
                 case CommandID.CMD_DELETE_ENTRY:
+                    if (booleanStatus) entriesChanged();
                     responseListener.onRemoveEntryResponseReceived(booleanStatus, (String) obj);
                     break;
 
@@ -773,6 +776,32 @@ public class WimpleImpl implements IWimpleImpl {
     }
 
     private final java.util.concurrent.atomic.AtomicInteger cacheWipes = new java.util.concurrent.atomic.AtomicInteger();
+
+    // ---- the month a summary cache holds ----
+    // The income/expense and budget caches hold one month. Without the month noted, the
+    // cache was served as this month's whatever month it was: opened offline on the 1st,
+    // the screens showed last month's figures as this month's.
+    private static final String SUMMARY_CACHE_PREFS = "wimple.summary.cache";
+
+    /** An entry was booked, changed or deleted: the widget's months are older than that. */
+    private void entriesChanged() {
+        Context c = context == null ? null : context.get();
+        if (c != null) kr.blogspot.charlie0301.wimple.MonthlySummaryWidgetProvider.onEntriesChanged(c);
+    }
+
+    private boolean cacheIsFor(String key, String startDate) {
+        Context c = context == null ? null : context.get();
+        if (c == null || startDate == null) return true;
+        // A cache written before the month was noted is taken as it was taken before.
+        String noted = c.getSharedPreferences(SUMMARY_CACHE_PREFS, Context.MODE_PRIVATE).getString(key, null);
+        return noted == null || noted.equals(startDate);
+    }
+
+    private void noteCacheFor(String key, String startDate) {
+        Context c = context == null ? null : context.get();
+        if (c == null || startDate == null) return;
+        c.getSharedPreferences(SUMMARY_CACHE_PREFS, Context.MODE_PRIVATE).edit().putString(key, startDate).apply();
+    }
 
     /**
      * Counts up every time the caches are emptied (logout, another ledger). A request that
@@ -1487,6 +1516,16 @@ public class WimpleImpl implements IWimpleImpl {
         }
 
         if (!apiGate.tryAcquire("getFinancialState")) {
+            // A refresh asked for while the cached answer is still being read is not
+            // dropped (as budgets): the screen asks for it on that very answer, and it was
+            // lost whenever the reading thread had not let go yet.
+            // A plain request is kept too: a screen opened while the last one's request
+            // runs got no answer at all, and so never asked for its refresh.
+            synchronized (this) {
+                boolean force = forceUpdate || (pendingFinancialStateRefresh != null && pendingFinancialStateForce);
+                pendingFinancialStateRefresh = date;
+                pendingFinancialStateForce = force;
+            }
             return true;
         }
 
@@ -1494,11 +1533,43 @@ public class WimpleImpl implements IWimpleImpl {
         return true;
     }
 
+    private String pendingFinancialStateRefresh = null;
+    private boolean pendingFinancialStateForce = false;
+    private String[] pendingIncomeAndExpenseRefresh = null;
+    private boolean pendingIncomeAndExpenseForce = false;
+
+    private void runPendingFinancialStateRefresh() {
+        String waiting;
+        boolean force;
+        synchronized (this) {
+            waiting = pendingFinancialStateRefresh;
+            force = pendingFinancialStateForce;
+            pendingFinancialStateRefresh = null;
+            pendingFinancialStateForce = false;
+        }
+        if (waiting != null) getFinancialState(waiting, force);
+    }
+
+    private void runPendingIncomeAndExpenseRefresh() {
+        String[] waiting;
+        boolean force;
+        synchronized (this) {
+            waiting = pendingIncomeAndExpenseRefresh;
+            force = pendingIncomeAndExpenseForce;
+            pendingIncomeAndExpenseRefresh = null;
+            pendingIncomeAndExpenseForce = false;
+        }
+        if (waiting != null) getIncomeAndExpense(waiting[0], waiting[1], force);
+    }
+
     private class GetFinancialStateTaskThread extends Thread {
 
         final String sectionID;
         final String date;
         final boolean forceUpdate;
+
+        // The caches as they were when asked: an answer for a ledger since left is not stored.
+        final int generation = cacheWipes.get();
 
         GetFinancialStateTaskThread(String sectionID, String date, boolean forceUpdate) {
             this.sectionID = sectionID;
@@ -1603,13 +1674,14 @@ public class WimpleImpl implements IWimpleImpl {
                     return;
                 }
 
-                asdbh.replaceAll(list);
+                if (generation == cacheWipes.get()) asdbh.replaceAll(list);
 
                 Log.d(LOG_TAG, "[FState] Providing GetFinancialStateTaskThread from Server!!!");
                 sm(CommandID.CMD_GET_FINANCIAL_STATE, 1, 0, list);
 
             } finally {
                 apiGate.release("getFinancialState");
+                runPendingFinancialStateRefresh();
             }
         }
 
@@ -1629,6 +1701,11 @@ public class WimpleImpl implements IWimpleImpl {
         }
 
         if (!apiGate.tryAcquire("getIncomeAndExpense")) {
+            synchronized (this) {
+                boolean force = forceUpdate || (pendingIncomeAndExpenseRefresh != null && pendingIncomeAndExpenseForce);
+                pendingIncomeAndExpenseRefresh = new String[]{startDate, endDate};
+                pendingIncomeAndExpenseForce = force;
+            }
             return true;
         }
 
@@ -1643,6 +1720,8 @@ public class WimpleImpl implements IWimpleImpl {
         final String endDate;
         final boolean forceUpdate;
 
+        final int generation = cacheWipes.get();
+
         GetIncomeAndExpenseTaskThread(String sectionID, String startDate, String endDate, boolean forceUpdate) {
             this.sectionID = sectionID;
             this.startDate = startDate;
@@ -1656,7 +1735,7 @@ public class WimpleImpl implements IWimpleImpl {
             try {
 
                 if ((!forceUpdate) &&
-                        iedbh.hasData()) {
+                        iedbh.hasData() && cacheIsFor("income_expense", startDate)) {
 
                     Collection<AccountState> list;
                     list = iedbh.getAllAccountStates();
@@ -1786,7 +1865,10 @@ public class WimpleImpl implements IWimpleImpl {
                     return;
                 }
 
-                iedbh.replaceAll(list);
+                if (generation == cacheWipes.get()) {
+                    iedbh.replaceAll(list);
+                    noteCacheFor("income_expense", startDate);
+                }
 
                 Log.d(LOG_TAG, "[InE] Providing GetIncomeAndExpenseTaskThread from Server!!!");
                 sm(CommandID.CMD_GET_INCOME_AND_EXPENSE, 1, 0, list);
@@ -1794,6 +1876,7 @@ public class WimpleImpl implements IWimpleImpl {
 
             } finally {
                 apiGate.release("getIncomeAndExpense");
+                runPendingIncomeAndExpenseRefresh();
             }
 
         }
@@ -1858,6 +1941,8 @@ public class WimpleImpl implements IWimpleImpl {
         final String endDate;
         final boolean forceUpdate;
 
+        final int generation = cacheWipes.get();
+
         GetBudgetTaskThread(String sectionID, Boolean isIncome,
                             String startDate, String endDate, boolean forceUpdate) {
             this.sectionID = sectionID;
@@ -1873,7 +1958,7 @@ public class WimpleImpl implements IWimpleImpl {
             try {
 
                 if ((!forceUpdate) &&
-                        bddbh.hasData(isIncome)) {
+                        bddbh.hasData(isIncome) && cacheIsFor(isIncome ? "budget_income" : "budget_expense", startDate)) {
 
                     Collection<Budget> list;
                     list = bddbh.getAllBudgets(isIncome);
@@ -2065,7 +2150,10 @@ public class WimpleImpl implements IWimpleImpl {
                     return;
                 }
 
-                bddbh.replace(isIncome, map);
+                if (generation == cacheWipes.get()) {
+                    bddbh.replace(isIncome, map);
+                    noteCacheFor(isIncome ? "budget_income" : "budget_expense", startDate);
+                }
 
                 Log.d(LOG_TAG, "[Budget] Providing GetBudgetTaskThread from Server!!!");
                 sm(CommandID.CMD_GET_BUDGET, 1, isIncome ? 1 : 0, map);

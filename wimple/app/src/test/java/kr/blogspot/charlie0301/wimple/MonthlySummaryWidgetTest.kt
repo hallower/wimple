@@ -208,6 +208,37 @@ class MonthlySummaryWidgetTest {
         drainUntil { cache()?.totalExpense == 99_000L }
     }
 
+    /** A ledger switch while a fetch is running: the new ledger's month is still loaded. */
+    @Test
+    fun aLedgerSwitchDuringAFetch_stillLoadsTheNewLedger() {
+        openTheAppOnce()
+        fake.delays[entries] = 1_500L
+        placeWidget()
+        drainUntil { entryRequests() >= 1 }
+
+        SessionActions.switchSection(app, "s7", "우리집")
+        fake.delays.clear()
+
+        drainUntil(10_000) { cache()?.totalExpense == 99_000L }
+    }
+
+    /** An entry booked in the app: the month on show is fetched again at the next update. */
+    @Test
+    fun aBookingInTheApp_isOnTheWidgetAfterTheNextUpdate() {
+        openTheAppOnce()
+        placeWidgetAndLoad()
+        val before = entryRequests()
+
+        MonthlySummaryWidgetProvider().onUpdate(app, mgr, intArrayOf(widgetId))
+        settle(600)
+        assertEquals("nothing changed: the stored month is shown", before, entryRequests())
+
+        expenseOf["s1"] = 20_000L
+        MonthlySummaryWidgetProvider.onEntriesChanged(app)
+        MonthlySummaryWidgetProvider().onUpdate(app, mgr, intArrayOf(widgetId))
+        drainUntil { cache()?.totalExpense == 20_000L }
+    }
+
     /** Any app can send an update for any widget id; only our own widgets are served. */
     @Test
     fun anUpdateForAWidgetThatIsNotOurs_asksTheServerNothing() {

@@ -68,12 +68,16 @@ public class BudgetStateItemView extends LinearLayout {
         }
         llBackground.setLayoutParams(layoutParams);
 
-        if (null == budget) {
-            return true;
-        }
-
         amount.setTextColor(androidx.core.content.ContextCompat.getColor(getContext(), R.color.md_theme_on_surface));
         percentage.setTextColor(androidx.core.content.ContextCompat.getColor(getContext(), R.color.md_theme_on_surface));
+
+        // A row is drawn into a view another row used before: one without a budget showed
+        // that row's budget and share.
+        if (null == budget) {
+            this.budget.setText("");
+            this.percentage.setText("");
+            return true;
+        }
 
         if (budget.getBudget() > 0) {
 

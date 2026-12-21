@@ -91,6 +91,9 @@ class DebtStateSummaryFragment : androidx.fragment.app.Fragment(), IWimpleFragme
                 val values = ArrayList<Double>()
                 val names = ArrayList<String>()
 
+                // Each answer replaces the rows: the cached answer comes first, then the
+                // server's, and an account it no longer has used to stay listed.
+                this.asAdapter.clean()
                 @Suppress("UNCHECKED_CAST") val accountStates = obj as Collection<AccountState>
                 for (acs in accountStates) {
                     //Log.d(LOG_TAG, "[" + as.getAccountID() + "], " + as.getAccountName() +
@@ -130,6 +133,8 @@ class DebtStateSummaryFragment : androidx.fragment.app.Fragment(), IWimpleFragme
                             LinearLayout.LayoutParams.MATCH_PARENT
                         )
                     )
+                } else {
+                    binding.chart.removeAllViews()
                 }
             }
         }

@@ -59,7 +59,11 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
     private fun showMonth(ctx: Context, mgr: AppWidgetManager, widgetId: Int) {
         renderWidget(ctx, mgr, widgetId)
         val (year, month) = computeYearMonth(ctx, widgetId)
-        if (readCache(ctx, widgetId, year, month) == null) {
+        val cache = readCache(ctx, widgetId, year, month)
+        // Also fetched again when an entry was booked, changed or deleted in the app since
+        // the month was fetched: the widget showed the month as of its first fetch. It is
+        // fetched once, at the next update (hourly) or tap, not on every booking.
+        if (cache == null || cache.ts < entriesChangedAt(ctx)) {
             triggerFetch(ctx, widgetId)
         } else {
             mgr.notifyAppWidgetViewDataChanged(widgetId, R.id.widget_day_grid)
@@ -273,16 +277,20 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
     private fun triggerFetch(ctx: Context, widgetId: Int) {
         val appCtx = ctx.applicationContext
         val (year, month) = computeYearMonth(appCtx, widgetId)
-        // One fetch per widget and month at a time, however often refresh is tapped.
-        val key = "$widgetId:$year:$month"
-        if (!fetching.add(key)) return
+        // One fetch per widget and month at a time, however often refresh is tapped. The
+        // epoch is part of it: a fetch for the account or ledger just left must not hold
+        // off the new one's (it ends without painting, and the widget stayed on "loading").
         val epoch = dataEpoch
+        val key = "$epoch:$widgetId:$year:$month"
+        if (!fetching.add(key)) return
         Thread {
             try {
                 Log.d(LOG_TAG, "[trigger] widgetId=$widgetId fetching $year-$month")
                 val result = fetchMonth(appCtx, year, month)
                 // The account or the ledger changed meanwhile: this answer is the old one's.
                 if (epoch != dataEpoch) return@Thread
+                // The widget was removed meanwhile: nothing is kept for it.
+                if (widgetId !in ownWidgetIds(appCtx, AppWidgetManager.getInstance(appCtx))) return@Thread
                 when (result) {
                     is FetchResult.Month -> {
                         writeCache(appCtx, widgetId, year, month, result.data)
@@ -410,6 +418,18 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
             object Failed : FetchResult()
         }
 
+        private const val KEY_ENTRIES_CHANGED_AT = "entries_changed_at"
+
+        private fun entriesChangedAt(ctx: Context): Long =
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getLong(KEY_ENTRIES_CHANGED_AT, 0L)
+
+        /** The app booked, changed or deleted an entry: the months on show are fetched again. */
+        @JvmStatic
+        fun onEntriesChanged(ctx: Context) {
+            ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putLong(KEY_ENTRIES_CHANGED_AT, System.currentTimeMillis()).apply()
+        }
+
         private fun statusKey(id: Int) = "widget_${id}_status"
 
         private fun status(ctx: Context, widgetId: Int): String =
@@ -494,7 +514,7 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
             val totalExpense: Long,
             /** false ⇒ widget shows "login required" instead of zeros. */
             val authReady: Boolean,
-            /** epoch millis, recorded for future stale-checking but not consulted today. */
+            /** epoch millis of the fetch; older than the last booking means fetch again. */
             val ts: Long
         )
 
