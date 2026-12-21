@@ -129,7 +129,9 @@ object ConfirmBookings {
 
     private fun complete(app: Context, booking: Booking, status: Boolean) {
         // Queue first, in-flight set last: a refresh in between must not read the row as
-        // "answer lost" (mark still set, nothing in flight).
+        // "answer lost" (mark still set, nothing in flight). "Last" means on the main thread,
+        // together with telling the screen: until then the list may still hold the row as it
+        // read it before the answer, mark included.
         if (status) {
             try {
                 learn(app, booking)
@@ -143,8 +145,10 @@ object ConfirmBookings {
             LocalReviewQueue.setBooking(app, booking.item.id, null)
             booking.partnerItem?.let { LocalReviewQueue.setBooking(app, it.id, null) }
         }
-        synchronized(inFlight) { inFlight.remove(booking.item.id) }
-        mainHandler.post { listener?.onOutcome(Outcome(booking, status)) }
+        mainHandler.post {
+            synchronized(inFlight) { inFlight.remove(booking.item.id) }
+            listener?.onOutcome(Outcome(booking, status))
+        }
     }
 
     private fun learn(app: Context, booking: Booking) {

@@ -103,6 +103,45 @@ class ConfirmBookingsTest {
         assertEquals(3500L, example.amount)
     }
 
+    /**
+     * The answer is handled off the main thread, and the list on screen still holds the row
+     * as it read it before. Until the screen has been told, that row must read as "being
+     * booked", not flash "check the record" as if the answer had been lost.
+     */
+    @Test
+    fun aRowTheScreenStillHolds_readsAsBeingBooked_untilTheScreenIsTold_afterAFailure() {
+        val item = queued()
+        assertTrue(ConfirmBookings.submit(ctx, item, result, food, card))
+        val onScreen = row(item.id)!!
+
+        pendingDone!!(false)
+
+        assertEquals(ConfirmBookings.State.IN_FLIGHT, ConfirmBookings.stateOf(onScreen))
+        assertTrue("and it cannot be sent a second time meanwhile", ConfirmBookings.isInFlight(item.id))
+        assertTrue(outcomes.isEmpty())
+
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(false), outcomes.map { it.success })
+        assertEquals("the refreshed row can be confirmed again", ConfirmBookings.State.NONE, ConfirmBookings.stateOf(row(item.id)!!))
+        assertFalse(ConfirmBookings.isInFlight(item.id))
+    }
+
+    @Test
+    fun aRowTheScreenStillHolds_readsAsBeingBooked_untilTheScreenIsTold_afterASuccess() {
+        val item = queued()
+        assertTrue(ConfirmBookings.submit(ctx, item, result, food, card))
+        val onScreen = row(item.id)!!
+
+        pendingDone!!(true)
+
+        assertNull("already out of the queue", row(item.id))
+        assertEquals(ConfirmBookings.State.IN_FLIGHT, ConfirmBookings.stateOf(onScreen))
+
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(true), outcomes.map { it.success })
+        assertFalse(ConfirmBookings.isInFlight(item.id))
+    }
+
     @Test
     fun mergedTransfer_bothLegsAreInFlight_untilTheAnswer() {
         val a = queued()
