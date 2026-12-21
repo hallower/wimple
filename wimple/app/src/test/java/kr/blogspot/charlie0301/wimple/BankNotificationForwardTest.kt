@@ -68,6 +68,114 @@ class BankNotificationForwardTest {
 
     private fun waiting() = BankNotifications.count(app) + BankNotifications.pendingCount(app)
 
+    // -------------------- what is kept waiting --------------------
+
+    private val kakao = "com.kakaobank.channel"
+
+    /**
+     * The system posts a notification again (panel opened, group reflowed) with its original
+     * time. With another notification in between, the copy was stored and forwarded twice.
+     */
+    @Test
+    fun aRepostOfAnEarlierNotification_isNotStoredAgain() {
+        val again = BankNotifications.add(app, kakao, "카카오뱅크", "입금 10,000원", "홍길동 → 입출금통장(4321)", 1_797_814_800_000L)
+
+        assertFalse(again.added)
+        assertEquals(2, BankNotifications.count(app))
+    }
+
+    @Test
+    fun theSameWordingAtAnotherTime_isANewTransaction() {
+        val later = BankNotifications.add(app, kakao, "카카오뱅크", "입금 10,000원", "홍길동 → 입출금통장(4321)", 1_797_818_400_000L)
+
+        assertTrue(later.added)
+        assertEquals(3, BankNotifications.count(app))
+    }
+
+    @Test
+    fun aRepostOfANotificationBeingSent_isNotStoredAgain() {
+        fake.delays[outside] = 600
+        fake.custom[outside] = """{"code":500,"message":"server"}"""
+        var done: Boolean? = null
+        assertTrue(BankNotifications.forwardToWhooing(app) { done = it })
+        assertEquals("both are on their way", 2, BankNotifications.pendingCount(app))
+
+        val again = BankNotifications.add(app, kakao, "카카오뱅크", "입금 10,000원", "홍길동 → 입출금통장(4321)", 1_797_814_800_000L)
+
+        assertFalse(again.added)
+        drainUntil { done != null }
+        assertEquals(2, waiting())
+    }
+
+    /** Forwarding that fails for weeks (logged out, no network) must not grow without end. */
+    @Test
+    fun notificationsThatCannotBeSent_stopPilingUpAtTheLimit() {
+        BankNotifications.clear(app)
+        repeat(BankNotifications.MAX_UNSENT_ITEMS + 5) {
+            BankNotifications.add(app, kakao, "카카오뱅크", "출금 ${it + 1}원", "입출금통장(4321)", 1_797_814_800_000L + it)
+        }
+
+        val stored = BankNotifications.getAll(app)
+        assertEquals(BankNotifications.MAX_UNSENT_ITEMS, stored.size)
+        assertEquals("the oldest made room", "출금 6원", stored.first().title)
+        assertEquals("출금 ${BankNotifications.MAX_UNSENT_ITEMS + 5}원", stored.last().title)
+    }
+
+    @Test
+    fun aFailedBatch_plusNewOnes_staysWithinTheLimit() {
+        BankNotifications.clear(app)
+        fake.custom[outside] = """{"code":500,"message":"server"}"""
+        repeat(BankNotifications.MAX_UNSENT_ITEMS) {
+            BankNotifications.add(app, kakao, "카카오뱅크", "출금 ${it + 1}원", "입출금통장(4321)", 1_797_814_800_000L + it)
+        }
+        assertFalse(forward())
+        assertEquals(BankNotifications.MAX_UNSENT_ITEMS, BankNotifications.pendingCount(app))
+
+        repeat(3) {
+            BankNotifications.add(app, kakao, "카카오뱅크", "새 출금 ${it + 1}원", "입출금통장(4321)", 1_797_900_000_000L + it)
+        }
+        assertFalse(forward())
+
+        assertEquals(BankNotifications.MAX_UNSENT_ITEMS, waiting())
+        val kept = BankNotifications.getPending(app)
+        assertEquals("새 출금 3원", kept.last().title)
+        assertEquals("출금 4원", kept.first().title)
+    }
+
+    /**
+     * Logging out clears what is waiting. A send that was out at that moment and failed
+     * used to put its notifications back, to be forwarded under whoever logs in next.
+     */
+    @Test
+    fun clearingDuringAFailingSend_staysCleared() {
+        fake.delays[outside] = 600
+        fake.custom[outside] = """{"code":500,"message":"server"}"""
+        var done: Boolean? = null
+        assertTrue(BankNotifications.forwardToWhooing(app) { done = it })
+        drainUntil { fake.requested("POST", outside) }
+
+        BankNotifications.clear(app)
+        drainUntil { done != null }
+
+        assertEquals(0, waiting())
+        assertEquals(0, BankNotifications.rejectedCount(app))
+    }
+
+    @Test
+    fun clearingDuringARejectedSend_staysCleared() {
+        fake.delays[outside] = 600
+        fake.custom[outside] = """{"code":400,"message":"지원하지 않는 형식입니다."}"""
+        var done: Boolean? = null
+        assertTrue(BankNotifications.forwardToWhooing(app) { done = it })
+        drainUntil { fake.requested("POST", outside) }
+
+        BankNotifications.clear(app)
+        drainUntil { done != null }
+
+        assertEquals(0, waiting())
+        assertEquals("nothing of the old account is left for review either", 0, BankNotifications.rejectedCount(app))
+    }
+
     @Test
     fun accepted_clearsTheNotifications() {
         fake.custom[outside] = """{"code":200,"rest_of_api":"180","results":{"cnt":2}}"""

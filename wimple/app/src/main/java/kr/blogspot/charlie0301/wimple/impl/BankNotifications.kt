@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import kr.blogspot.charlie0301.wimple.BuildConfig
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -35,12 +36,30 @@ object BankNotifications {
     private const val REJECTED_TTL_MS = 14L * 24 * 60 * 60 * 1000
     private const val MAX_REJECTED_ITEMS = 100
 
+    /** The most notifications kept waiting to be sent; see [dropOldestBeyond]. */
+    const val MAX_UNSENT_ITEMS = 300
+
     // Default-SharedPreferences key for user-added (custom) monitored apps, stored as an
     // ordered JSON array string so we can sort by insertion order in the settings UI.
     private const val KEY_CUSTOM_APPS = "pref_bankNotiCustomApps"
 
     private val sending = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * Counts up on every [clear]. A send that was out when the stores were cleared (logout,
+     * "clear all") must not write its notifications back afterwards.
+     */
+    @Volatile
+    private var clearEpoch = 0
+
+    /**
+     * Logs that carry notification text (amounts, names, balances). Debug builds only: the
+     * system log is not the place for a user's bank notifications.
+     */
+    private inline fun logContent(message: () -> String) {
+        if (BuildConfig.DEBUG) Log.d(LOG_TAG, message())
+    }
 
     data class StoredNotification(
         val time: Long,
@@ -79,15 +98,17 @@ object BankNotifications {
         // without this guard the same transaction would be stored (and forwarded) twice.
         // We persist the comparison rather than holding it in memory like the reference does,
         // so dedup survives listener rebinds.
-        if (arr.length() > 0) {
-            val last = arr.optJSONObject(arr.length() - 1)
-            if (last != null
-                && last.optString("p") == pkg
-                && last.optString("title") == title
-                && last.optString("text") == text) {
-                Log.d(LOG_TAG, "[add] duplicate of last stored entry (pkg=$pkg), skipping")
-                return AddResult(arr.length(), added = false)
-            }
+        if (arr.length() > 0 && sameNotification(arr.optJSONObject(arr.length() - 1), pkg, title, text)) {
+            Log.d(LOG_TAG, "[add] duplicate of last stored entry (pkg=$pkg), skipping")
+            return AddResult(arr.length(), added = false)
+        }
+        // A repost keeps the original post time: the same notification with the same time
+        // is the same notification, whether it is still stored or already on its way, even
+        // with others in between. A new transaction that reads the same has another time.
+        val pendingArr = loadArray(prefs, KEY_PENDING_JSON)
+        if (isRepost(arr, pkg, title, text, time) || isRepost(pendingArr, pkg, title, text, time)) {
+            Log.d(LOG_TAG, "[add] repost of a waiting entry (pkg=$pkg), skipping")
+            return AddResult(arr.length(), added = false)
         }
 
         val obj = JSONObject().apply {
@@ -99,22 +120,45 @@ object BankNotifications {
             put("text", text)
         }
         arr.put(obj)
-        prefs.edit().putString(KEY_STORED_JSON, arr.toString()).apply()
+        // The new ones are never the ones to go: the batch waiting for a retry is older, and
+        // gives way when the two are put together (mergeStoredIntoPending).
+        val kept = dropOldestBeyond(arr, MAX_UNSENT_ITEMS)
+        if (kept.length() < arr.length()) {
+            Log.w(LOG_TAG, "[add] too many unsent notifications, dropped the oldest ${arr.length() - kept.length()}")
+        }
+        prefs.edit().putString(KEY_STORED_JSON, kept.toString()).apply()
 
-        Log.d(LOG_TAG, "[add] new item saved:")
-        Log.d(LOG_TAG, "       pkg   = $pkg")
-        Log.d(LOG_TAG, "       label = '$appLabel'")
-        Log.d(LOG_TAG, "       title = '$title'")
-        Log.d(LOG_TAG, "       text  = '$text'")
-        Log.d(LOG_TAG, "       time  = $time (${Date(time)})")
-        val pendingArr = loadArray(prefs, KEY_PENDING_JSON)
-        Log.d(LOG_TAG, "[add] counts: stored=${arr.length()}, pending=${pendingArr.length()}, total=${arr.length() + pendingArr.length()}")
-        dumpArray("stored", arr)
-        dumpArray("pending", pendingArr)
-        return AddResult(arr.length(), added = true)
+        Log.d(LOG_TAG, "[add] saved pkg=$pkg; stored=${kept.length()}, pending=${pendingArr.length()}")
+        logContent { "[add] label='$appLabel' title='$title' text='$text' time=$time (${Date(time)})" }
+        return AddResult(kept.length(), added = true)
+    }
+
+    private fun sameNotification(o: JSONObject?, pkg: String, title: String, text: String): Boolean =
+        o != null && o.optString("p") == pkg && o.optString("title") == title && o.optString("text") == text
+
+    private fun isRepost(arr: JSONArray, pkg: String, title: String, text: String, time: Long): Boolean {
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i)
+            if (o != null && o.optLong("t") == time && sameNotification(o, pkg, title, text)) return true
+        }
+        return false
+    }
+
+    /**
+     * [arr] without its oldest entries beyond [max]. Forwarding that keeps failing (logged
+     * out, no network for weeks) would otherwise grow the stored text without end, and every
+     * new notification rewrites all of it.
+     */
+    private fun dropOldestBeyond(arr: JSONArray, max: Int): JSONArray {
+        val excess = arr.length() - max
+        if (excess <= 0) return arr
+        val kept = JSONArray()
+        for (i in excess until arr.length()) kept.put(arr.get(i))
+        return kept
     }
 
     private fun dumpArray(label: String, arr: JSONArray) {
+        if (!BuildConfig.DEBUG) return
         if (arr.length() == 0) {
             Log.d(LOG_TAG, "       [$label] (empty)")
             return
@@ -140,6 +184,7 @@ object BankNotifications {
 
     @Synchronized
     fun clear(ctx: Context) {
+        clearEpoch++
         prefs(ctx).edit()
             .putString(KEY_STORED_JSON, "[]")
             .putString(KEY_PENDING_JSON, "[]")
@@ -240,10 +285,11 @@ object BankNotifications {
 
     @Synchronized
     private fun mergeStoredIntoPending(prefs: SharedPreferences): Int {
-        val pending = loadArray(prefs, KEY_PENDING_JSON)
+        var pending = loadArray(prefs, KEY_PENDING_JSON)
         val stored = loadArray(prefs, KEY_STORED_JSON)
         if (stored.length() > 0) {
             for (i in 0 until stored.length()) pending.put(stored.get(i))
+            pending = dropOldestBeyond(pending, MAX_UNSENT_ITEMS)
             prefs.edit()
                 .putString(KEY_PENDING_JSON, pending.toString())
                 .putString(KEY_STORED_JSON, "[]")
@@ -275,7 +321,12 @@ object BankNotifications {
      */
     private fun doSynchronousSend(ctx: Context, wimple: WimpleImpl): Boolean {
         val prefs = prefs(ctx)
-        val pending = loadArray(prefs, KEY_PENDING_JSON)
+        val pending: JSONArray
+        val epoch: Int
+        synchronized(this) {
+            pending = loadArray(prefs, KEY_PENDING_JSON)
+            epoch = clearEpoch
+        }
         if (pending.length() == 0) return false
 
         // Group pending items by source package while remembering each item's original index,
@@ -306,7 +357,7 @@ object BankNotifications {
             }
 
             Log.d(LOG_TAG, "[send] → ${g.pkg} (${g.items.length()} items, ${payload.length} bytes)")
-            Log.d(LOG_TAG, "[send] payload:\n$payload")
+            logContent { "[send] payload:\n$payload" }
 
             val content = "section_id=" + sectionId +
                 "&rows=" + URLEncoder.encode(payload, "UTF-8")
@@ -317,7 +368,7 @@ object BankNotifications {
                 Log.e(LOG_TAG, "[send] REST invocation failed for ${g.pkg}", e)
                 null
             }
-            Log.d(LOG_TAG, "[send] ${g.pkg} response: $json")
+            Log.d(LOG_TAG, "[send] ${g.pkg} response code: ${json?.optString("code")}")
 
             // Classify the response so we can decide retry vs drop. Whooing responses use
             // stringy codes ("200","400"); fall back to -1 if the response is null/malformed.
@@ -334,7 +385,7 @@ object BankNotifications {
                         Log.w(LOG_TAG, "[send] ${g.pkg} code=200 but server recognized 0 entries — " +
                             "this bank's notification format is NOT being parsed. Report a sample " +
                             "to Whooing support with the payload below so they can add a parser:")
-                        Log.w(LOG_TAG, "[send] ${g.pkg} unparsed payload:\n$payload")
+                        logContent { "[send] ${g.pkg} unparsed payload:\n$payload" }
                     } else {
                         Log.d(LOG_TAG, "[send] ${g.pkg} ok, results.cnt=$cnt (of ${g.items.length()} sent)")
                     }
@@ -358,8 +409,11 @@ object BankNotifications {
                     val msg = json?.optString("message") ?: "no message"
                     Log.w(LOG_TAG, "[send] ${g.pkg} SERVER REJECTED code=$code msg='$msg' — " +
                         "moving ${g.items.length()} items to rejected store for user review.")
-                    Log.w(LOG_TAG, "[send] ${g.pkg} rejected payload:\n$payload")
-                    appendRejected(prefs, g.items)
+                    logContent { "[send] ${g.pkg} rejected payload:\n$payload" }
+                    synchronized(this) {
+                        // Cleared meanwhile (logout): nothing of it is kept for review either.
+                        if (epoch == clearEpoch) appendRejected(prefs, g.items)
+                    }
                     // Don't add to failedIndices — drop from pending.
                 }
                 else -> {
@@ -378,6 +432,10 @@ object BankNotifications {
             if (i in failedIndices) newPending.put(pending.get(i))
         }
         synchronized(this) {
+            if (epoch != clearEpoch) {
+                Log.d(LOG_TAG, "[forward] the stores were cleared during the send; nothing is written back")
+                return false
+            }
             prefs.edit().putString(KEY_PENDING_JSON, newPending.toString()).apply()
         }
         val clearedCount = pending.length() - newPending.length()
