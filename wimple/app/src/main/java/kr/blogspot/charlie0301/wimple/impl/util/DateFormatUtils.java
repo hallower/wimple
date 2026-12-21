@@ -21,12 +21,19 @@ public class DateFormatUtils {
         formatCalcNumNoPoint.applyPattern("###,###");
     }
 
+    /**
+     * Dates the server reads, the cache stores or a message carries are written in plain
+     * digits whatever the phone's language: Persian or Arabic digits, or another calendar,
+     * made the server refuse a booking.
+     */
+    private static final Locale MACHINE = Locale.US;
+
     public static final Locale getDefaultLocale() {
         return locale;
     }
 
     public static final SimpleDateFormat getServerDateFormat() {
-        return new SimpleDateFormat("yyyyMMdd", locale);
+        return new SimpleDateFormat("yyyyMMdd", MACHINE);
     }
 
     public static final SimpleDateFormat getGUIDateFormat() {
@@ -34,11 +41,11 @@ public class DateFormatUtils {
     }
 
     public static final SimpleDateFormat getDBDateFormat() {
-        return new SimpleDateFormat("yyyy-MM-dd", locale);
+        return new SimpleDateFormat("yyyy-MM-dd", MACHINE);
     }
 
     public static final SimpleDateFormat getSMSDateFormat() {
-        return new SimpleDateFormat("MM/dd HH:mm", locale);
+        return new SimpleDateFormat("MM/dd HH:mm", MACHINE);
     }
 
     public static final NumberFormat getNumberFormat() {

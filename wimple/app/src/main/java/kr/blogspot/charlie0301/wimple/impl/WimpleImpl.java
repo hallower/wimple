@@ -75,8 +75,14 @@ public class WimpleImpl implements IWimpleImpl {
     private BudgetDBHandler bddbh = null;
 
     // static references
-    private static final Locale locale = Resources.getSystem().getConfiguration().locale;
-    private static final SimpleDateFormat sdf = new SimpleDateFormat("yyyyMMdd", locale);
+    // Each request runs on a thread of its own and a SimpleDateFormat is not safe to share
+    // between threads: one parser shared by all of them could read one request's date into
+    // another's. Server dates are plain digits, whatever the phone's language.
+    private static final ThreadLocal<SimpleDateFormat> SERVER_DAY = ThreadLocal.withInitial(() -> {
+        SimpleDateFormat f = new SimpleDateFormat("yyyyMMdd", Locale.US);
+        f.setLenient(false);
+        return f;
+    });
     public static final String settingsKey = "wimple.auth";
 
     // Data
@@ -1198,8 +1204,7 @@ public class WimpleImpl implements IWimpleImpl {
             */
 
             try {
-                sdf.setLenient(false);
-                itemDate = sdf.parse(dateFilter);
+                itemDate = SERVER_DAY.get().parse(dateFilter);
             } catch (Exception e) {
                 Log.d(LOG_TAG, "[Account] Filtering failed !!! date fileter=" + dateFilter);
                 return accountList;
@@ -1210,13 +1215,13 @@ public class WimpleImpl implements IWimpleImpl {
                 String closed = item.getClosedDate();
 
                 try {
-                    Date openDate = sdf.parse(open);
+                    Date openDate = SERVER_DAY.get().parse(open);
                     if (closed.startsWith("2999")) {
                         if (itemDate.getTime() >= openDate.getTime()) {
                             list.add(item);
                         }
                     } else {
-                        Date closedDate = sdf.parse(closed);
+                        Date closedDate = SERVER_DAY.get().parse(closed);
                         if (itemDate.getTime() >= openDate.getTime() &&
                                 itemDate.getTime() <= closedDate.getTime()) {
                             list.add(item);
@@ -1529,8 +1534,7 @@ public class WimpleImpl implements IWimpleImpl {
 
                 if (!date.isEmpty()) {
                     try {
-                        sdf.setLenient(false);
-                        sdf.parse(date);
+                        SERVER_DAY.get().parse(date);
                         path += "&end_date=" + date;
                     } catch (Exception e) {
                         e.printStackTrace();
@@ -1677,8 +1681,7 @@ public class WimpleImpl implements IWimpleImpl {
                 String path = "?section_id=" + sectionID;
 
                 try {
-                    sdf.setLenient(false);
-                    sdf.parse(startDate);
+                    SERVER_DAY.get().parse(startDate);
                     path += "&start_date=" + startDate;
                 } catch (Exception e) {
                     e.printStackTrace();
@@ -1686,8 +1689,7 @@ public class WimpleImpl implements IWimpleImpl {
                 }
 
                 try {
-                    sdf.setLenient(false);
-                    sdf.parse(endDate);
+                    SERVER_DAY.get().parse(endDate);
                     path += "&end_date=" + endDate;
                 } catch (Exception e) {
                     e.printStackTrace();
@@ -1905,8 +1907,7 @@ public class WimpleImpl implements IWimpleImpl {
                 String path = "?section_id=" + sectionID;
 
                 try {
-                    sdf.setLenient(false);
-                    sdf.parse(startDate);
+                    SERVER_DAY.get().parse(startDate);
                     path += "&start_date=" + startDate;
                 } catch (Exception e) {
                     e.printStackTrace();
@@ -1914,8 +1915,7 @@ public class WimpleImpl implements IWimpleImpl {
                 }
 
                 try {
-                    sdf.setLenient(false);
-                    sdf.parse(endDate);
+                    SERVER_DAY.get().parse(endDate);
                     path += "&end_date=" + endDate;
                 } catch (Exception e) {
                     e.printStackTrace();

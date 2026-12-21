@@ -1,5 +1,7 @@
 package kr.blogspot.charlie0301.wimple.impl
 
+import androidx.annotation.VisibleForTesting
+import java.util.Locale
 import android.content.SharedPreferences
 import android.util.Log
 import kr.blogspot.charlie0301.wimple.impl.RestAPIInvoker.HTTPMethod
@@ -546,8 +548,12 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
                 "${urlEncode(key)}=${urlEncode(value)}"
             }
 
-        private fun formatMoney(amount: Double?): String =
-            String.format(DateFormatUtils.getDefaultLocale(), "%.4f", amount)
+        // The amount as the server reads it: a dot for the decimals and plain digits, whatever
+        // the phone's language. A German or French phone wrote "12000,0000", which the
+        // server does not take as a number.
+        @VisibleForTesting
+        internal fun formatMoney(amount: Double?): String =
+            String.format(Locale.US, "%.4f", amount ?: 0.0)
 
         private fun urlEncode(value: String): String =
             URLEncoder.encode(value, "UTF-8")
