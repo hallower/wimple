@@ -76,6 +76,36 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
         setShowingNotification(show = requested, isLatest = true)
     }
 
+    /**
+     * Day ranges (newest date, oldest date) whose refresh was refused because another entry
+     * request was running. Only one runs at a time, so a booking or a change that lands
+     * while the list is loading would otherwise never show up.
+     */
+    private val deferredRefreshes = LinkedHashSet<Pair<String, String>>()
+    private var deferredRetries = 0
+
+    /** Refetches the entries of one day range now, or as soon as the running request is done. */
+    private fun refreshRange(latest: String, oldest: String) {
+        if (!wimple.getAllEntries(latest, oldest, 0)) deferredRefreshes.add(latest to oldest)
+    }
+
+    /** Runs one refresh that had to wait. Called when an entry request has been answered. */
+    private fun runDeferredRefresh() {
+        val next = deferredRefreshes.firstOrNull() ?: return
+        if (wimple.getAllEntries(next.first, next.second, 0)) {
+            deferredRefreshes.remove(next)
+            deferredRetries = 0
+            return
+        }
+        // The answer can reach this screen a moment before the request lets go of its turn.
+        if (deferredRetries++ < DEFERRED_RETRY_LIMIT) {
+            _binding?.root?.postDelayed({ if (isAdded && _binding != null) runDeferredRefresh() }, DEFERRED_RETRY_MS)
+        } else {
+            // Stays queued for the next answered request.
+            deferredRetries = 0
+        }
+    }
+
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?,
                               savedInstanceState: Bundle?): View? {
         _binding = FragmentTransactionListTabBinding.inflate(inflater, container, false)
@@ -256,6 +286,7 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
                         // TODO : I cant' find how to solve this issue.
                         if (available.availablePermits() < 1)
                             available.release()
+                        runDeferredRefresh()
                     }
                 }
             }
@@ -264,7 +295,7 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
                 run {
                     val entryDate = obj as String
 
-                    wimple.getAllEntries(DateFormatUtils.getServerDateString(entryDate), DateFormatUtils.getServerDateString(entryDate, -1), 0)
+                    refreshRange(DateFormatUtils.getServerDateString(entryDate), DateFormatUtils.getServerDateString(entryDate, -1))
                     // by date limit
                     //wimple.getAllEntries(DateFormatUtils.getCurrentDateString(), DateFormatUtils.getServerDateString(entryDate, -(int)(long)(monthlyDisplayAllowingDays)), 0);
 
@@ -290,7 +321,7 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
                     if (lastDate.isNotEmpty())
                         lastDate = lastDate.substring(1)
 
-                    wimple.getAllEntries(DateFormatUtils.getServerDateString(lastDate), DateFormatUtils.getServerDateString(lastDate, -1), 0)
+                    refreshRange(DateFormatUtils.getServerDateString(lastDate), DateFormatUtils.getServerDateString(lastDate, -1))
                     // by date limit
                     //wimple.getAllEntries(DateFormatUtils.getCurrentDateString(), DateFormatUtils.getServerDateString(entryDate, -(int)(long)(monthlyDisplayAllowingDays)), 0);
                 }
@@ -435,5 +466,7 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
         private var monthlyDisplay = true
         private var monthlyDisplayItemsNumbers = 4
         private val available = Semaphore(1)
+        private const val DEFERRED_RETRY_LIMIT = 5
+        private const val DEFERRED_RETRY_MS = 200L
     }
 }

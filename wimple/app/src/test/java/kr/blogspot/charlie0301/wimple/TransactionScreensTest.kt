@@ -484,6 +484,59 @@ class TransactionScreensTest {
         assertEquals(app.getString(R.string.remove_entry_success), activity.snackbarText())
     }
 
+    /** Starts an entry request whose answer is held back, as when the list is loading more. */
+    private fun holdTheListBusy() {
+        fake.delays["api/entries.json_array"] = 800
+        var before = 0
+        // An earlier request of the list itself may still be on its way; wait for our turn.
+        drainUntil {
+            before = fake.count("GET", "api/entries.json_array")
+            wimple.getAllEntries(
+                kr.blogspot.charlie0301.wimple.impl.util.DateFormatUtils.getCurrentDateString(),
+                kr.blogspot.charlie0301.wimple.impl.util.DateFormatUtils.getLastMonthDateString(0L), 0)
+        }
+        drainUntil { fake.count("GET", "api/entries.json_array") > before }
+    }
+
+    /**
+     * Form and list side by side (tablet): a booking lands while the list is in the middle of
+     * loading. Only one entry request runs at a time, so the list's refresh was refused and
+     * the new entry never showed up.
+     */
+    @Test
+    fun aBookedEntry_appearsInTheList_evenWhenTheListWasBusyLoading() {
+        val activity = launch(R.id.menu_transaction_list).get()
+        drainUntil { activity.entryList().adapter.count == 2 }
+        ready()
+        holdTheListBusy()
+        // That request is answered with what the server had when it arrived.
+        fake.delays.clear()
+        fake.entries = """{"code":200,"rest_of_api":"194","results":{"rows":[${entryRow("e9", today, "택시", "7000")},${entryRow("e1", today, "점심")}]}}"""
+
+        WimpleActivity.sm(CommandID.GET_MAKE_ENTRY_RESPONSE_RECEIVED, 1, 0, today)
+
+        drainUntil { activity.entryList().adapter.count == 3 }
+        assertNotNull((0 until 3).map { (activity.entryList().adapter.getItem(it) as Item).item }.firstOrNull { it == "택시" })
+    }
+
+    @Test
+    fun aModifiedEntry_isRefreshedInTheList_evenWhenTheListWasBusyLoading() {
+        val activity = launch(R.id.menu_transaction_list).get()
+        drainUntil { activity.entryList().adapter.count == 2 }
+        ready()
+        holdTheListBusy()
+        fake.delays.clear()
+        fake.entries = """{"code":200,"rest_of_api":"194","results":{"rows":[${entryRow("e1", today, "점심 수정", "12000")},${entryRow("e2", yesterday, "커피", "4500")}]}}"""
+
+        val modified = (activity.entryList().adapter.getItem(0) as kr.blogspot.charlie0301.wimple.model.Entry)
+        WimpleActivity.sm(CommandID.GET_MODIFY_ENTRY_RESPONSE_RECEIVED, 1, 0, modified)
+
+        drainUntil {
+            activity.entryList().adapter.count == 2 &&
+                (0 until 2).any { (activity.entryList().adapter.getItem(it) as Item).item == "점심 수정" }
+        }
+    }
+
     @Test
     fun aBookedEntry_appearsInTheList() {
         val activity = launch(R.id.menu_transaction_list).get()
