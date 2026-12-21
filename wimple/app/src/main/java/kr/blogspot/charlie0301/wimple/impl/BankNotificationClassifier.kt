@@ -1939,6 +1939,7 @@ object BankNotificationClassifier {
         val target = extracted.amount
         val isIncome = extracted.kind == "income"
         val isExpense = extracted.kind == "expense"
+        val now = System.currentTimeMillis()
 
         return entries.asSequence()
             .map { e ->
@@ -1958,13 +1959,28 @@ object BankNotificationClassifier {
                     if (e.leftAccount == "expenses" || e.rightAccount == "expenses") 0.2 else -0.2
                 } else 0.0
 
-                e to (overlap * 0.7 + amountScore * 0.3 + kindBonus)
+                e to (overlap * 0.7 + amountScore * 0.3 + kindBonus + recencyBonus(e.date, now))
             }
             .filter { if (isIncome) it.second > 0.0 else true }
             .sortedByDescending { it.second }
             .take(max)
             .map { it.first }
             .toList()
+    }
+
+    /**
+     * Small tie-breaker that favors recent entries now that the cache holds 3 months:
+     * +0.1 within 30 days, fading linearly to 0 at 90 days. Kept well below the merchant
+     * overlap weight so an older exact-merchant match still beats a recent unrelated one.
+     */
+    internal fun recencyBonus(entryDate: Long?, now: Long): Double {
+        if (entryDate == null || entryDate <= 0L) return 0.0
+        val days = (now - entryDate).toDouble() / (24 * 60 * 60 * 1000)
+        return when {
+            days <= 30.0 -> 0.1
+            days >= 90.0 -> 0.0
+            else -> 0.1 * (90.0 - days) / 60.0
+        }
     }
 
     private fun tokenize(s: String): Set<String> =

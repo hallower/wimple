@@ -89,6 +89,8 @@ class BankNotificationReviewActivity : AppCompatActivity() {
                 LearningDataCleanup.runIfNeeded(applicationContext, accounts)
             }
         }
+        // Fill the 3-month entry cache (similarity candidates) if it is due; throttled.
+        WimpleImpl.getInstance()?.syncEntryCacheIfNeeded()
 
         dualUseBanner.setOnClickListener {
             // Settings is a fragment hosted by WimpleActivity, not its own activity. Send

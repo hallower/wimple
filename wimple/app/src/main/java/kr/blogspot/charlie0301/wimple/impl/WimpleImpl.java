@@ -683,6 +683,11 @@ public class WimpleImpl implements IWimpleImpl {
         asdbh.clean();
         iedbh.clean();
         bddbh.clean();
+
+        Context ctx = context != null ? context.get() : null;
+        if (ctx != null) {
+            ctx.getSharedPreferences(ENTRY_CACHE_PREFS, Context.MODE_PRIVATE).edit().clear().apply();
+        }
     }
 
 	/*
@@ -1127,6 +1132,22 @@ public class WimpleImpl implements IWimpleImpl {
 
     public boolean getStoredEntries() {
         return em.getStoredEntries();
+    }
+
+    private static final String ENTRY_CACHE_PREFS = "wimple.entrycache";
+
+    /**
+     * Background fill of the last few months of entries into the local cache (classifier
+     * candidate pool). Throttled inside EntryManager to roughly once a week.
+     */
+    public boolean syncEntryCacheIfNeeded() {
+        if (!isInitializedFinished() || defaultSectionID == null || defaultSectionID.isEmpty()) {
+            return false;
+        }
+        Context ctx = context != null ? context.get() : null;
+        if (ctx == null) return false;
+        return em.syncEntryCacheIfNeeded(defaultSectionID,
+                ctx.getSharedPreferences(ENTRY_CACHE_PREFS, Context.MODE_PRIVATE), false);
     }
 
     public Entry getEntry(String entryID) {

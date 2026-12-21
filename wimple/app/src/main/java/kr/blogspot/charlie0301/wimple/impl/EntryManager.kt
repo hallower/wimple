@@ -1,5 +1,6 @@
 package kr.blogspot.charlie0301.wimple.impl
 
+import android.content.SharedPreferences
 import android.util.Log
 import kr.blogspot.charlie0301.wimple.impl.RestAPIInvoker.HTTPMethod
 import kr.blogspot.charlie0301.wimple.impl.WimpleImpl.CommandID
@@ -22,19 +23,145 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
             return false
         }
 
-        //object : Thread() {
-            //override fun run() {
-                val cl = Calendar.getInstance()
-                cl.add(Calendar.MONTH, -1)
-                Log.d(LOG_TAG, "[StoredEntries] Flushing entries before " + cl.time.toString())
-                wimpl.entryDBHandler.cleanOldEntries(cl.timeInMillis)
+        // The cache keeps CACHE_MONTHS of history so the bank-notification classifier has a
+        // wider pool of past entries to match against, but the list screen keeps showing
+        // only the last month (older rows are fetched by scrolling, as before).
+        val cutoff = Calendar.getInstance().apply { add(Calendar.MONTH, -CACHE_MONTHS) }
+        Log.d(LOG_TAG, "[StoredEntries] Flushing entries before " + cutoff.time.toString())
+        wimpl.entryDBHandler.cleanOldEntries(cutoff.timeInMillis)
 
-                Log.d(LOG_TAG, "[StoredEntries] Providing Stored Entries from Cache.")
-                wimpl.sm(CommandID.CMD_GET_ENTRIES, 1, 0, wimpl.entryDBHandler.allEntrys)
-            //}
-        //}.start()
+        val listFrom = Calendar.getInstance().apply { add(Calendar.MONTH, -1) }.timeInMillis
+        val recent = wimpl.entryDBHandler.allEntrys.filter { (it.date ?: 0L) >= listFrom }
+        Log.d(LOG_TAG, "[StoredEntries] Providing Stored Entries from Cache.")
+        wimpl.sm(CommandID.CMD_GET_ENTRIES, 1, 0, ArrayList(recent))
 
         return true
+    }
+
+    /**
+     * Fills the entry cache with the last [CACHE_MONTHS] months from the server, at most once
+     * every [SYNC_INTERVAL_MS]. The list screen only fetches the latest 40 rows (plus what the
+     * user scrolls to), so without this the classifier's candidate pool would be sparse.
+     *
+     * Pages backwards with limit=40 and stops after [SYNC_MAX_PAGES] calls so it never eats
+     * a meaningful share of the daily API quota (level 2 = 200/day). On a complete fetch,
+     * cached rows in the window that the server no longer has (deleted on another device)
+     * are dropped; on a partial fetch only inserts happen and the sync is retried next time.
+     */
+    fun syncEntryCacheIfNeeded(sectionID: String, prefs: SharedPreferences, force: Boolean = false): Boolean {
+        val now = System.currentTimeMillis()
+        if (!force && now - prefs.getLong(KEY_SYNC_AT, 0L) < SYNC_INTERVAL_MS) return false
+        // A failed/partial run is retried, but not on every screen resume.
+        if (!force && now - lastAttemptAt < RETRY_INTERVAL_MS) return false
+        if (!syncRunning.compareAndSet(false, true)) return false
+        lastAttemptAt = now
+
+        object : Thread("EntryCacheSync") {
+            override fun run() {
+                try {
+                    if (syncEntryCache(sectionID)) {
+                        prefs.edit().putLong(KEY_SYNC_AT, System.currentTimeMillis()).apply()
+                    }
+                } catch (e: Exception) {
+                    Log.e(LOG_TAG, "[EntryCacheSync] failed", e)
+                } finally {
+                    syncRunning.set(false)
+                }
+            }
+        }.start()
+        return true
+    }
+
+    /** @return true when the whole window was fetched. */
+    private fun syncEntryCache(sectionID: String): Boolean {
+        val db = wimpl.entryDBHandler ?: return false
+        val windowStart = Calendar.getInstance().apply {
+            add(Calendar.MONTH, -CACHE_MONTHS)
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }
+        val todayStart = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val startDate = DateFormatUtils.getServerDateString(windowStart.timeInMillis)
+        var endDate = DateFormatUtils.getCurrentDateString()
+
+        val fetchedIds = HashSet<String>()
+        var fetched = 0
+        var complete = false
+        var skippedRows = false
+        for (page in 0 until SYNC_MAX_PAGES) {
+            val path = "?section_id=$sectionID&start_date=$startDate&end_date=$endDate&limit=$PAGE_SIZE"
+            val json = wimpl.invokeRESTAPI(HTTPMethod.GET, Path.ENTRIES_ALL + path, "") ?: break
+            if (!json.optString("code").startsWith("2")) {
+                Log.e(LOG_TAG, "[EntryCacheSync] Error response - " + json.optString("message"))
+                json.optString("code").toIntOrNull()?.let { wimpl.handleRESTErrorResponse(it) }
+                break
+            }
+            wimpl.setRemainedAPICall(json.optString("rest_of_api"))
+            val rows = json.optJSONObject("results")?.optJSONArray("rows") ?: JSONArray()
+
+            val list = ArrayList<Entry>()
+            parseRows(rows, list)
+            for (i in 0 until rows.length()) {
+                rows.optJSONObject(i)?.optString("entry_id")?.takeIf { it.isNotEmpty() }?.let { fetchedIds.add(it) }
+            }
+            db.insert(list)
+            fetched += list.size
+
+            if (rows.length() < PAGE_SIZE) { complete = true; break }
+
+            // Rows come newest-first; continue from the oldest day on this page. Rows of
+            // that day are fetched again (REPLACE makes it harmless). If the whole page is
+            // one day, step back a day — some rows of that day may be skipped, so the run
+            // no longer counts as complete.
+            val oldest = rows.optJSONObject(rows.length() - 1)?.optString("entry_date").orEmpty()
+            val oldestDay = oldest.substringBefore(".")
+            if (oldestDay.isEmpty() || oldestDay < startDate) { complete = true; break }
+            endDate = if (oldestDay == endDate) {
+                DateFormatUtils.getServerDateString(oldestDay, -1).also { skippedRows = true }
+            } else oldestDay
+            if (page == SYNC_MAX_PAGES - 1) Log.w(LOG_TAG, "[EntryCacheSync] page cap reached at $endDate")
+        }
+
+        complete = complete && !skippedRows
+        if (complete && fetchedIds.isNotEmpty()) {
+            // Before today only: a row booked while this ran may not be in fetchedIds yet.
+            val stale = db.allEntrys.filter {
+                val d = it.date ?: 0L
+                d >= windowStart.timeInMillis && d < todayStart && it.id != null && it.id !in fetchedIds
+            }
+            stale.forEach { db.remove(it.id) }
+            Log.d(LOG_TAG, "[EntryCacheSync] removed ${stale.size} stale rows")
+        }
+        Log.d(LOG_TAG, "[EntryCacheSync] fetched=$fetched complete=$complete")
+        return complete
+    }
+
+    private fun parseRows(rows: JSONArray, out: MutableList<Entry>) {
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONObject(i)
+
+            if (0 == row.getString("l_account_id").compareTo("x0", ignoreCase = true) ||
+                    0 == row.getString("r_account_id").compareTo("x0", ignoreCase = true)) {
+                // omit removed item.
+                continue
+            }
+
+            // to hide unnecessary entries
+            if (row.getString("item").startsWith("Adjusted to close")) {
+                continue
+            }
+
+            val item = Entry(row)
+            val balance = row.optString("total")
+            if (balance.isNotEmpty()) {
+                item.setBalance(balance)
+            }
+
+            out.add(item)
+        }
     }
 
     fun getAllEntries(sectionID: String, latestDate: String, oldestDate: String): Boolean {
@@ -119,28 +246,7 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
                         continue
                     }
 
-                    val rows = results.getJSONArray(type)
-                    for (i in 0 until rows.length()) {
-                        val row = rows.getJSONObject(i)
-
-                        if (0 == row.getString("l_account_id").compareTo("x0", ignoreCase = true) || 0 == row.getString("r_account_id").compareTo("x0", ignoreCase = true)) {
-                            // TODO : handle this as removed item.
-                            continue
-                        }
-
-                        // to hide unnecessary entries
-                        if (row.getString("item").startsWith("Adjusted to close")) {
-                            continue
-                        }
-
-                        val item = Entry(row)
-                        val balance = row.getString("total")
-                        if (balance.isNotEmpty()) {
-                            item.setBalance(balance)
-                        }
-
-                        list.add(item)
-                    }
+                    parseRows(results.getJSONArray(type), list)
                 }
 
                 if (list.isEmpty()) {
@@ -191,29 +297,7 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
                 }
 
                 wimpl.setRemainedAPICall(json.getString("rest_of_api"))
-                val results = json.getJSONArray("results")
-                for (i in 0 until results.length()) {
-                    val row = results.getJSONObject(i)
-
-                    if (0 == row.getString("l_account_id").compareTo("x0", ignoreCase = true) ||
-                            0 == row.getString("r_account_id").compareTo("x0", ignoreCase = true)) {
-                        // omit removed item.
-                        continue
-                    }
-
-                    // to hide unnecessary entries
-                    if (row.getString("item").startsWith("Adjusted to close")) {
-                        continue
-                    }
-
-                    val item = Entry(row)
-                    val balance = row.getString("total")
-                    if (balance.isNotEmpty()) {
-                        item.setBalance(balance)
-                    }
-
-                    list.add(item)
-                }
+                parseRows(json.getJSONArray("results"), list)
                 Log.d(LOG_TAG, "[LatestEntries] Providing Latest Entries from Server")
                 wimpl.sm(CommandID.CMD_GET_LATEST_ENTRIES, 1, 0, list)
 
@@ -337,6 +421,16 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
     companion object {
 
         private const val LOG_TAG = "EntryManager"
+
+        /** How long the local entry cache keeps rows (classifier candidate pool). */
+        const val CACHE_MONTHS = 3
+        const val KEY_SYNC_AT = "pref_entryCacheSyncAt"
+        private const val SYNC_INTERVAL_MS = 7L * 24 * 60 * 60 * 1000
+        private const val SYNC_MAX_PAGES = 15
+        private const val PAGE_SIZE = 40
+        private const val RETRY_INTERVAL_MS = 6L * 60 * 60 * 1000
+        private val syncRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+        @Volatile private var lastAttemptAt = 0L
 
         private fun buildEntryPostParams(
             sectionID: String,

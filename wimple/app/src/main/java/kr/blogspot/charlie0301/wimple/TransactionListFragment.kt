@@ -60,6 +60,7 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
         Log.e(LOG_TAG, "Force Refresh!!!")
         setShowingNotification(show = true, isLatest = true)
         wimple.getAllEntries(DateFormatUtils.getCurrentDateString(), DateFormatUtils.getLastMonthDateString(0L), 0)
+        wimple.syncEntryCacheIfNeeded()
 
         if (monthlyDisplay) {
             wimple.getMonthlyItems(forceUpdateMonthlyItems)
