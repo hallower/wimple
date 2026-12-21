@@ -173,6 +173,8 @@
     <string name="bank_noti_enable_summary">Capture notifications from bank/card apps and forward them to Whooing. Requires notification access permission.</string>
     <string name="bank_noti_apps_title">Apps to Monitor</string>
     <string name="bank_noti_apps_summary">Select bank/card apps whose notifications should be captured.</string>
+    <string name="bank_noti_apps_summary_none">No apps selected. No notifications will be captured.</string>
+    <string name="bank_noti_apps_summary_count">Capturing notifications from %1$d apps.</string>
     <string name="bank_noti_threshold_title">Batch Size Before Sending</string>
     <string name="bank_noti_threshold_summary">Once this many notifications are collected, forward them to Whooing. (minimum 2)</string>
     <string name="bank_noti_toast_title">Show Toast on Capture</string>
@@ -297,6 +299,7 @@
     <!-- Local review queue activity (Phase 2) -->
     <string name="bank_noti_review_title">Notification review</string>
     <string name="bank_noti_review_empty">No notifications to review.</string>
+    <string name="bank_noti_review_empty_no_apps">No bank/card apps are selected, so no notifications arrive.\nTap here to pick apps.</string>
     <string name="bank_noti_review_dismiss">Dismiss</string>
     <string name="bank_noti_review_manual_entry">Enter manually</string>
     <string name="bank_noti_review_clear_confirm">Delete all notifications in the review queue?</string>

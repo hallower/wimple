@@ -208,6 +208,12 @@ class LocalReviewSettingsFragment : PreferenceFragmentCompat() {
         if (appsPref.values != monitored) {
             appsPref.values = HashSet(monitored)
         }
+        // Say how many apps are watched; with none, nothing will ever reach the review queue.
+        appsPref.summary = if (monitored.isEmpty()) {
+            ctx.getString(R.string.bank_noti_apps_summary_none)
+        } else {
+            ctx.getString(R.string.bank_noti_apps_summary_count, monitored.size)
+        }
 
         appsPref.onPreferenceChangeListener = OnPreferenceChangeListener { _, newValue ->
             @Suppress("UNCHECKED_CAST")
@@ -257,13 +263,18 @@ class LocalReviewSettingsFragment : PreferenceFragmentCompat() {
         // granted permission. Drop the "requested" flag and (if granted) move on to the data-
         // handling notice they came for. Mirrors BankNotificationSettingsFragment.onResume.
         val prefs = PreferenceManager.getDefaultSharedPreferences(ctx)
+        // The flag is consumed whether or not access was granted: a refusal must not leave
+        // it behind to start the enable flow unasked on a later visit, once the user grants
+        // access for some other reason.
         val requested = prefs.getBoolean(BankNotificationListener.KEY_BANK_NOTI_ACCESS_REQUESTED, false)
-        if (requested && BankNotificationListener.isNotificationAccessGranted(ctx)) {
+        if (requested) {
             prefs.edit().putBoolean(BankNotificationListener.KEY_BANK_NOTI_ACCESS_REQUESTED, false).apply()
-            val toggle = findPreference<CheckBoxPreference>(
-                BankNotificationListener.KEY_BANK_NOTI_LOCAL_REVIEW)
-            if (toggle != null && !toggle.isChecked) {
-                advanceFromAccess(ctx, prefs, toggle)
+            if (BankNotificationListener.isNotificationAccessGranted(ctx)) {
+                val toggle = findPreference<CheckBoxPreference>(
+                    BankNotificationListener.KEY_BANK_NOTI_LOCAL_REVIEW)
+                if (toggle != null && !toggle.isChecked) {
+                    advanceFromAccess(ctx, prefs, toggle)
+                }
             }
         }
         // After the initial bank-app picker launched from the AI-enable flow, navigate to the

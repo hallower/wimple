@@ -20,6 +20,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 import kr.blogspot.charlie0301.wimple.model.Account
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.PreferenceManager
 import kotlinx.coroutines.Dispatchers
@@ -782,10 +783,35 @@ class BankNotificationReviewActivity : AppCompatActivity() {
         adapter.reload()
         val empty = adapter.count == 0
         emptyView.visibility = if (empty) View.VISIBLE else View.GONE
+        if (empty) applyEmptyState()
         listView.visibility = if (empty) View.GONE else View.VISIBLE
         // Empty queue → clear the toolbar progress subtitle so it doesn't linger from a
         // prior session.
         if (empty) supportActionBar?.subtitle = null
+    }
+
+    /**
+     * The empty queue is expected when no bank app is being watched (the user left the app
+     * picker without ticking any), so say so and let a tap open the picker; otherwise the
+     * plain "nothing to review" text.
+     */
+    private fun applyEmptyState() {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        val featureOn = prefs.getBoolean(BankNotificationListener.KEY_BANK_NOTI_LOCAL_REVIEW, false)
+        val apps = prefs.getStringSet(BankNotificationListener.KEY_BANK_NOTI_APPS, emptySet()) ?: emptySet()
+        if (featureOn && apps.isEmpty()) {
+            emptyView.setText(R.string.bank_noti_review_empty_no_apps)
+            emptyView.setOnClickListener {
+                startActivity(
+                    Intent(this, BankAppPickerActivity::class.java)
+                        .putExtra(BankAppPickerActivity.EXTRA_FINANCE_FILTER, true)
+                )
+            }
+        } else {
+            emptyView.setText(R.string.bank_noti_review_empty)
+            emptyView.setOnClickListener(null)
+            emptyView.isClickable = false
+        }
     }
 
     /**
@@ -804,10 +830,20 @@ class BankNotificationReviewActivity : AppCompatActivity() {
         // Issue #26: the engine depends on on-device AI availability. Right after install or
         // logout it is not known yet — check once before classifying, so a phone without AI
         // doesn't run (and fail) the AI engine.
-        if (GenAiAvailability.check(this) == GenAiAvailability.Status.UNKNOWN && !availabilityChecked) {
-            availabilityChecked = true
-            GenAiAvailability.refresh(this) {
-                if (!isFinishing && !isDestroyed) startClassificationPass()
+        // Every entry waits, not only the first: a [재시도] tap while the check is still in
+        // flight must not run the AI engine on a phone that turns out to have none. The
+        // check always ends in a known status (errors map to UNAVAILABLE), so this cannot
+        // loop; while one is running, the callback restarts the pass for the latest rows.
+        if (GenAiAvailability.check(this) == GenAiAvailability.Status.UNKNOWN) {
+            if (!availabilityChecked) {
+                availabilityChecked = true
+                GenAiAvailability.refresh(this) {
+                    availabilityChecked = false
+                    if (!isFinishing && !isDestroyed &&
+                        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                        startClassificationPass()
+                    }
+                }
             }
             return
         }
