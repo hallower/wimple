@@ -1119,15 +1119,22 @@ object BankNotificationClassifier {
         val mi = matches[0]
         val lAcc = accounts.firstOrNull { it.id == mi.leftAccountID } ?: return null
         val rAcc = accounts.firstOrNull { it.id == mi.rightAccountID } ?: return null
+        // Amount and due day alone are a coincidence waiting to happen (any 9,900원 charge
+        // around the 13th). Auto-confirm only when the notification also names the monthly
+        // item (merchant clue) or one of its accounts (bank/card clue); otherwise suggest
+        // the pair but leave the row for the user to confirm.
+        val clue = monthlyClue(item, extracted, mi, lAcc, rAcc, appBankKeyword)
+        val ready = clue != null
         stages.add(
             AiClassificationLog.Stage(
                 "monthly_match",
                 "notiDay=$notiDay amount=${extracted.amount.toLong()} appBank=$appBankKeyword",
-                "MATCH '${mi.item}' (due day ${dayOfMonth(mi.date ?: 0L)}, plan ${mi.amount?.toLong()}) → READY"
+                "MATCH '${mi.item}' (due day ${dayOfMonth(mi.date ?: 0L)}, plan ${mi.amount?.toLong()}) " +
+                    if (ready) "clue=$clue → READY" else "no merchant/bank clue → AMBIGUOUS"
             )
         )
         return Result(
-            state = State.READY,
+            state = if (ready) State.READY else State.AMBIGUOUS,
             kind = kindFromAccountTypes(mi.leftAccount, mi.rightAccount),
             merchant = mi.item.ifBlank { extracted.merchant },
             amount = extracted.amount,
@@ -1136,8 +1143,42 @@ object BankNotificationClassifier {
             rightAccountId = rAcc.id,
             rightAccountTitle = rAcc.title,
             source = Source.MONTHLY,
-            confidence = 1.0
+            confidence = if (ready) 1.0 else THRESHOLD_AMBIGUOUS
         )
+    }
+
+    private val MONTHLY_NAME_SPLIT_REGEX = Regex("[\\s_()/,.\\-\\[\\]]+")
+    // Prefixes users put on monthly item names; they describe the item, not the payee.
+    private val MONTHLY_GENERIC_WORDS = setOf("구독", "이체", "납입", "자동이체", "정기", "월", "요금", "보험")
+
+    /**
+     * What ties the notification to [mi] beyond amount and due day, or null when nothing does.
+     * A merchant clue: a word of the item name (e.g. "에스케이쉴더스" of "구독_에스케이쉴더스")
+     * appears in the notification, or the extracted merchant appears in the item name.
+     * A bank clue: the notifying app is the bank of one of the item's accounts, or the
+     * notification names one of those accounts ("하나카드" for "하나카드_하나5*6*").
+     */
+    internal fun monthlyClue(
+        item: LocalReviewQueue.ReviewItem,
+        extracted: ExtractedFields,
+        mi: Item,
+        lAcc: Account,
+        rAcc: Account,
+        appBankKeyword: String?
+    ): String? {
+        val haystack = "${item.appLabel} ${item.title} ${item.text}".lowercase()
+        val itemName = mi.item.orEmpty()
+        val nameWords = itemName.lowercase().split(MONTHLY_NAME_SPLIT_REGEX)
+            .filter { it.length >= 2 && it !in MONTHLY_GENERIC_WORDS }
+        nameWords.firstOrNull { it in haystack }?.let { return "item name '$it' in text" }
+        val merchant = extracted.merchant?.trim()?.lowercase().orEmpty()
+        if (merchant.length >= 2 && merchant in itemName.lowercase()) return "merchant '$merchant' in item name"
+        if (appBankKeyword != null) return "app bank '$appBankKeyword'"
+        for (acc in listOf(lAcc, rAcc)) {
+            accountBankTokens(acc.title).firstOrNull { it.lowercase() in haystack }
+                ?.let { return "account '$it' in text" }
+        }
+        return null
     }
 
     /**
@@ -1668,11 +1709,27 @@ object BankNotificationClassifier {
                 lAcc = rAcc
                 rAcc = tmp
             } else if (rAcc.what != "income") {
+                // The matched entry is not income-shaped (an expense or transfer row that
+                // happened to share tokens/amount). Only an income account the entry itself
+                // names is a grounded substitute; otherwise the pair would be a guess, so the
+                // row goes to manual entry instead of auto-confirming a random income account.
                 val incomeAcc = accounts.firstOrNull { it.what == "income" && candidateEntry.item?.contains(it.title) == true }
-                    ?: accounts.firstOrNull { it.what == "income" }
-                if (incomeAcc != null) {
-                    rAcc = incomeAcc
+                if (incomeAcc == null) {
+                    stages.add(
+                        AiClassificationLog.Stage(
+                            "similarity_kind_mismatch",
+                            "extracted kind=income, best match '${candidateEntry.item}' is " +
+                                "${candidateEntry.leftAccount}/${candidateEntry.rightAccount}",
+                            "REJECT — no income account named in the entry; not substituting one"
+                        )
+                    )
+                    return null
                 }
+                // Left stays the entry's own account side (the one the money lands in).
+                val assetSide = listOf(lAcc, rAcc).firstOrNull { it.what == "assets" || it.what == "liabilities" }
+                    ?: return null
+                lAcc = assetSide
+                rAcc = incomeAcc
             }
         } else if (extracted.kind == "expense") {
             // Whooing 회계 원칙: 지출(비용)은 왼쪽=비용(expenses), 오른쪽=출금계좌/카드(assets/liabilities)
