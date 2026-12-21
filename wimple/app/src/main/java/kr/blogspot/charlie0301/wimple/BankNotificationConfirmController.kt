@@ -207,7 +207,12 @@ class BankNotificationConfirmController(
         if (status) {
             val merchant = ctx.result.merchant.orEmpty()
             val kind = ctx.result.kind.orEmpty()
-            if (merchant.isNotBlank() && kind.isNotBlank()) {
+            // Cancellations carry reversed accounts, and bank/account names ("MG새마을금고",
+            // "계좌이체") aren't merchants — learning either poisons every later notification.
+            val learnable = !ctx.result.refund && !BankNotificationClassifier.isUnlearnableMerchant(
+                merchant, ctx.item.appLabel, WimpleImpl.getInstance()?.cachedAccounts.orEmpty()
+            )
+            if (learnable && merchant.isNotBlank() && kind.isNotBlank()) {
                 MerchantMappingDBHandler(activity).upsert(
                     merchant, kind,
                     ctx.lAcc.what, ctx.lAcc.id,

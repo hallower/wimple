@@ -109,6 +109,40 @@
             android:text="@string/bank_noti_review_merge_transfer" />
     </LinearLayout>
 
+    <!-- Easy-pay notification duplicating a card notification of the same purchase -->
+    <LinearLayout
+        android:id="@+id/layout_card_duplicate"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:paddingTop="3dp"
+        android:paddingBottom="3dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textSize="12sp"
+            android:textColor="@color/md_theme_error"
+            android:text="@string/bank_noti_review_card_duplicate_hint" />
+
+        <Button
+            android:id="@+id/btn_drop_duplicate"
+            style="?attr/buttonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:textSize="12sp"
+            android:text="@string/bank_noti_review_drop_duplicate" />
+    </LinearLayout>
+
     <!-- Thin separator before raw notification text -->
     <View
         android:layout_width="match_parent"
@@ -177,6 +211,17 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
             android:text="@string/bank_noti_review_manual_entry" />
+
+        <!-- Visible on AMBIGUOUS rows whose fields are all filled; asks before booking. -->
+        <Button
+            android:id="@+id/btn_confirm_as_is"
+            style="?attr/borderlessButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:textStyle="bold"
+            android:text="@string/bank_noti_review_confirm_as_is"
+            android:visibility="gone" />
 
         <!-- Visible only on READY rows. -->
         <Button

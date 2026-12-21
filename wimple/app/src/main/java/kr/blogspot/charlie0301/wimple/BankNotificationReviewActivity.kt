@@ -22,9 +22,11 @@ import androidx.appcompat.widget.Toolbar
 import kr.blogspot.charlie0301.wimple.model.Account
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.PreferenceManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kr.blogspot.charlie0301.wimple.impl.BankNotificationClassifier
+import kr.blogspot.charlie0301.wimple.impl.LearningDataCleanup
 import kr.blogspot.charlie0301.wimple.impl.LocalReviewQueue
 import kr.blogspot.charlie0301.wimple.impl.WimpleImpl
 import kr.blogspot.charlie0301.wimple.impl.util.DateFormatUtils
@@ -78,6 +80,15 @@ class BankNotificationReviewActivity : AppCompatActivity() {
         listView.adapter = adapter
 
         confirmController = BankNotificationConfirmController(this) { refresh() }
+
+        // Drop learned rows keyed on bank/account names once; waits until accounts are cached
+        // so account-title matches are part of the check.
+        val accounts = WimpleImpl.getInstance()?.cachedAccounts.orEmpty()
+        if (accounts.isNotEmpty()) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                LearningDataCleanup.runIfNeeded(applicationContext, accounts)
+            }
+        }
 
         dualUseBanner.setOnClickListener {
             // Settings is a fragment hosted by WimpleActivity, not its own activity. Send
@@ -317,7 +328,7 @@ class BankNotificationReviewActivity : AppCompatActivity() {
     private fun confirmAllReady() {
         val readyItems = adapter.itemsSnapshot().mapNotNull { item ->
             val r = BankNotificationClassifier.Result.fromJson(item.classificationJson)
-            if (r?.state == BankNotificationClassifier.State.READY) item to r else null
+            if (r?.state == BankNotificationClassifier.State.READY && isBookable(item, r)) item to r else null
         }
         if (readyItems.isEmpty()) return
         confirmController.confirmBatch(readyItems)
@@ -563,11 +574,15 @@ class BankNotificationReviewActivity : AppCompatActivity() {
             // the mapping key; without those there's nothing to upsert (we still attach the
             // item id so the row gets removed on success).
             intent.putExtra(WimpleActivity.EXTRA_REVIEW_ITEM_ID, item.id)
-            result.merchant?.takeIf { it.isNotBlank() }?.let {
-                intent.putExtra(WimpleActivity.EXTRA_REVIEW_MERCHANT, it)
-            }
-            result.kind?.takeIf { it.isNotBlank() }?.let {
-                intent.putExtra(WimpleActivity.EXTRA_REVIEW_KIND, it)
+            // A cancellation's accounts are reversed — without merchant/kind the form books it
+            // but learns nothing from it.
+            if (!result.refund) {
+                result.merchant?.takeIf { it.isNotBlank() }?.let {
+                    intent.putExtra(WimpleActivity.EXTRA_REVIEW_MERCHANT, it)
+                }
+                result.kind?.takeIf { it.isNotBlank() }?.let {
+                    intent.putExtra(WimpleActivity.EXTRA_REVIEW_KIND, it)
+                }
             }
         } else {
             // Even with no classification (UNPARSED, ERROR, or pre-classify dismiss), still
@@ -607,15 +622,14 @@ class BankNotificationReviewActivity : AppCompatActivity() {
     private fun handleMergeTransfer(item: LocalReviewQueue.ReviewItem, partner: LocalReviewQueue.ReviewItem) {
         val itemText = "${item.title} ${item.text}"
         val partnerText = "${partner.title} ${partner.text}"
-        val itemInflow = BankNotificationClassifier.INFLOW_MARKER_REGEX.containsMatchIn(itemText)
-        val partnerInflow = BankNotificationClassifier.INFLOW_MARKER_REGEX.containsMatchIn(partnerText)
+        val itemInflow = BankNotificationClassifier.isInflow(itemText)
+        val partnerInflow = BankNotificationClassifier.isInflow(partnerText)
         val (inflowItem, outflowItem) = if (itemInflow && !partnerInflow) {
             item to partner
         } else if (partnerInflow && !itemInflow) {
             partner to item
         } else {
-            val itemOutflow = BankNotificationClassifier.OUTFLOW_MARKER_REGEX.containsMatchIn(itemText)
-            if (itemOutflow) partner to item else item to partner
+            if (BankNotificationClassifier.isOutflow(itemText)) partner to item else item to partner
         }
 
         val accounts = WimpleImpl.getInstance()?.cachedAccounts.orEmpty()
@@ -742,48 +756,37 @@ class BankNotificationReviewActivity : AppCompatActivity() {
         openManualEntry(inflowItem, overrideResult = result, partnerItemId = outflowItem.id)
     }
 
-    private fun findTransferPartner(item: LocalReviewQueue.ReviewItem): LocalReviewQueue.ReviewItem? {
-        val itemAmt = BankNotificationClassifier.extractAmountFromText(
-            "${item.title}\n${item.text}"
-        ) ?: return null
+    private fun findTransferPartner(item: LocalReviewQueue.ReviewItem): LocalReviewQueue.ReviewItem? =
+        BankNotificationClassifier.findTransferPartner(item, adapter.itemsSnapshot())
 
-        val itemText = "${item.title} ${item.text}"
-        val itemIsCard = !itemText.contains("취소") && (
-            item.title.contains("결제") || item.title.contains("승인") ||
-            item.text.contains("신용") || item.text.contains("체크") || item.text.contains("일시불")
-        ) && !itemText.contains("이체")
-        if (itemIsCard) return null
+    private fun findCardDuplicate(item: LocalReviewQueue.ReviewItem): LocalReviewQueue.ReviewItem? =
+        BankNotificationClassifier.findCardDuplicate(item, adapter.itemsSnapshot())
 
-        val itemOutflow = BankNotificationClassifier.OUTFLOW_MARKER_REGEX.containsMatchIn(itemText)
-        val itemInflow = BankNotificationClassifier.INFLOW_MARKER_REGEX.containsMatchIn(itemText)
+    /**
+     * A row that can be booked from the card without the form: fully resolved, not one leg of
+     * a transfer (those book once via [이체 합치기]) and not an easy-pay echo of a card
+     * notification (that would book the purchase twice).
+     */
+    private fun isBookable(item: LocalReviewQueue.ReviewItem, result: BankNotificationClassifier.Result?): Boolean =
+        result != null && result.isComplete &&
+            findTransferPartner(item) == null && findCardDuplicate(item) == null
 
-        val queue = LocalReviewQueue.getAll(this)
-        return queue.firstOrNull { other ->
-            if (other.id == item.id) return@firstOrNull false
-            val otherText = "${other.title} ${other.text}"
-            val otherIsCard = !otherText.contains("취소") && (
-                other.title.contains("결제") || other.title.contains("승인") ||
-                other.text.contains("신용") || other.text.contains("체크") || other.text.contains("일시불")
-            ) && !otherText.contains("이체")
-            if (otherIsCard) return@firstOrNull false
-
-            val diff = kotlin.math.abs(other.time - item.time)
-            if (diff > 10 * 60 * 1000L) return@firstOrNull false
-
-            val otherOutflow = BankNotificationClassifier.OUTFLOW_MARKER_REGEX.containsMatchIn(otherText)
-            val otherInflow = BankNotificationClassifier.INFLOW_MARKER_REGEX.containsMatchIn(otherText)
-
-            val directionMatch = (itemOutflow && !itemInflow && otherInflow && !otherOutflow) ||
-                (itemInflow && !itemOutflow && otherOutflow && !otherInflow) ||
-                (!itemOutflow && !itemInflow && !otherOutflow && !otherInflow)
-            if (!directionMatch) return@firstOrNull false
-
-            val otherAmt = BankNotificationClassifier.extractAmountFromText(
-                "${other.title}\n${other.text}"
-            ) ?: return@firstOrNull false
-            val max = maxOf(itemAmt, otherAmt)
-            max > 0.0 && kotlin.math.abs(itemAmt - otherAmt) / max <= 0.01
-        }
+    /** Confirm an AMBIGUOUS-but-complete row after showing the pair it will book. */
+    private fun confirmReviewedRow(item: LocalReviewQueue.ReviewItem, result: BankNotificationClassifier.Result) {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.bank_noti_review_confirm_as_is_title)
+            .setMessage(
+                getString(
+                    R.string.bank_noti_review_confirm_as_is_msg,
+                    result.merchant,
+                    getString(R.string.bank_noti_review_amount_format, result.amount!!.toLong()),
+                    result.leftAccountTitle,
+                    result.rightAccountTitle
+                )
+            )
+            .setPositiveButton(R.string.bank_noti_review_confirm) { _, _ -> confirmRow(item, result) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
 
@@ -902,6 +905,26 @@ class BankNotificationReviewActivity : AppCompatActivity() {
             applyConfirmButton(view, item)
             applyRetryButton(view, item)
             applyPairedTransferHint(view, item)
+            applyCardDuplicateHint(view, item)
+        }
+
+        /**
+         * Easy-pay notification (네이버페이 …) whose purchase the card company also notified:
+         * flag it and offer to drop it, since confirming both would book the purchase twice.
+         */
+        private fun applyCardDuplicateHint(view: View, item: LocalReviewQueue.ReviewItem) {
+            val layout = view.findViewById<View>(R.id.layout_card_duplicate) ?: return
+            val dropBtn = view.findViewById<Button>(R.id.btn_drop_duplicate)
+            if (findCardDuplicate(item) == null) {
+                layout.visibility = View.GONE
+                dropBtn?.setOnClickListener(null)
+                return
+            }
+            layout.visibility = View.VISIBLE
+            dropBtn?.setOnClickListener {
+                LocalReviewQueue.removeById(this@BankNotificationReviewActivity, item.id)
+                refresh()
+            }
         }
 
         /**
@@ -946,26 +969,22 @@ class BankNotificationReviewActivity : AppCompatActivity() {
         }
 
         /**
-         * Show the [확정] one-tap button only on READY rows that carry a fully-resolved
-         * suggestion (merchant + amount + both account ids). Lower confidence states need a
-         * picker / manual review and so route through [수동 입력] instead.
+         * READY + bookable → [확정] (one tap). AMBIGUOUS + bookable → [이대로 확정], which asks
+         * first: every field is filled but the cascade wasn't sure, e.g. a card match whose
+         * category came from the keyword dictionary. Transfer legs and easy-pay duplicates get
+         * neither (see [isBookable]).
          */
         private fun applyConfirmButton(view: View, item: LocalReviewQueue.ReviewItem) {
             val confirmBtn = view.findViewById<Button>(R.id.btn_confirm)
+            val reviewBtn = view.findViewById<Button>(R.id.btn_confirm_as_is)
             val result = BankNotificationClassifier.Result.fromJson(item.classificationJson)
-            val ready = result != null
-                && result.state == BankNotificationClassifier.State.READY
-                && !result.merchant.isNullOrBlank()
-                && result.amount != null && result.amount > 0.0
-                && !result.leftAccountId.isNullOrBlank()
-                && !result.rightAccountId.isNullOrBlank()
-            if (ready) {
-                confirmBtn.visibility = View.VISIBLE
-                confirmBtn.setOnClickListener { confirmRow(item, result!!) }
-            } else {
-                confirmBtn.visibility = View.GONE
-                confirmBtn.setOnClickListener(null)
-            }
+            val bookable = isBookable(item, result)
+            val ready = bookable && result!!.state == BankNotificationClassifier.State.READY
+            val asIs = bookable && result!!.state == BankNotificationClassifier.State.AMBIGUOUS
+            confirmBtn.visibility = if (ready) View.VISIBLE else View.GONE
+            confirmBtn.setOnClickListener(if (ready) View.OnClickListener { confirmRow(item, result!!) } else null)
+            reviewBtn.visibility = if (asIs) View.VISIBLE else View.GONE
+            reviewBtn.setOnClickListener(if (asIs) View.OnClickListener { confirmReviewedRow(item, result!!) } else null)
         }
 
         private fun applyClassificationToCard(view: View, item: LocalReviewQueue.ReviewItem) {

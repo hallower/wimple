@@ -174,6 +174,18 @@ class ExtractionExampleDBHandler @JvmOverloads constructor(
         ).use { c -> return if (c.moveToFirst()) cursorToExample(c) else null }
     }
 
+    /** Delete the example stored for [notificationText] + [kind]. */
+    @Synchronized
+    fun delete(notificationText: String, kind: String): Boolean {
+        val norm = normalizeBody(notificationText)
+        if (norm.isBlank() || kind.isBlank()) return false
+        return helper.writableDatabase.delete(
+            TABLE_NAME,
+            "$COL_TEXT_NORM = ? AND $COL_KIND = ?",
+            arrayOf(norm, kind)
+        ) > 0
+    }
+
     fun count(): Int {
         helper.readableDatabase.query(
             TABLE_NAME, arrayOf("COUNT(*)"), null, null, null, null, null

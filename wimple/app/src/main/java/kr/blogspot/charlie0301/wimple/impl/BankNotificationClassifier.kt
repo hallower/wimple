@@ -224,7 +224,6 @@ object BankNotificationClassifier {
      *      like "JPY 1,800". Absent → not a transaction.
      *   2. **Known non-transaction phrases.** See [NON_TX_PHRASES].
      */
-    @VisibleForTesting
     internal fun nonTransactionReason(title: String, text: String): String? {
         val combined = "$title $text"
         if (!AMOUNT_REGEX.containsMatchIn(combined)
@@ -263,6 +262,188 @@ object BankNotificationClassifier {
     internal val OUTFLOW_MARKER_REGEX = Regex("출금|결제|승인|인출")
     internal val INFLOW_MARKER_REGEX = Regex("입금|환급|적립|캐시백")
 
+    // Words that contain a direction marker without stating a direction. "입출금" (as in
+    // "입출금통장", "우리WON뱅킹 입출금알림") contains "출금", so a 입금 notification from a
+    // 입출금통장 read as BOTH inflow and outflow — which broke paired-transfer detection and
+    // flipped left/right on account-direct matches. "세입금" (서울시세입금) contains "입금".
+    private val DIRECTION_NOISE = listOf("입출금" to "", "세입금" to "세금")
+
+    /** [text] with direction-neutral words masked out. Every direction check goes through this. */
+    internal fun directionText(text: String): String {
+        var out = text
+        for ((from, to) in DIRECTION_NOISE) out = out.replace(from, to)
+        return out
+    }
+
+    internal fun isOutflow(text: String): Boolean = OUTFLOW_MARKER_REGEX.containsMatchIn(directionText(text))
+    internal fun isInflow(text: String): Boolean = INFLOW_MARKER_REGEX.containsMatchIn(directionText(text))
+
+    /**
+     * Card purchase or card cancellation notification (title "(결제)…/…승인", body
+     * "신용/체크/일시불"). These are merchant transactions, never one leg of a transfer.
+     */
+    internal fun isCardTransaction(title: String, text: String): Boolean =
+        (title.contains("결제") || title.contains("승인") ||
+            text.contains("신용") || text.contains("체크") || text.contains("일시불")) &&
+            !"$title $text".contains("이체")
+
+    /**
+     * Card payment cancellation ("(결제취소) -22,000원", "승인취소"). Booked as the reverse of
+     * the original purchase, never as another expense.
+     */
+    internal fun isCardCancellation(title: String, text: String): Boolean =
+        isCardTransaction(title, text) && "$title $text".contains("취소")
+
+    // Easy-pay apps re-announce a purchase that the card company also notifies about
+    // ("…에서 4,000원 결제되었습니다. (결제 수단: 카드 간편결제)").
+    private val EASY_PAY_LABEL_REGEX =
+        Regex("네이버페이|카카오페이|토스페이|페이코|PAYCO|삼성페이|스마일페이|SSG페이|쿠팡페이|L\\.pay", RegexOption.IGNORE_CASE)
+
+    internal fun isEasyPayNotification(item: LocalReviewQueue.ReviewItem): Boolean =
+        item.text.contains("간편결제") || EASY_PAY_LABEL_REGEX.containsMatchIn(item.appLabel)
+
+    /** Entry title used for a transfer between the user's own accounts. */
+    const val TRANSFER_MERCHANT = "계좌이체"
+
+    private const val PAIR_WINDOW_MS = 10 * 60 * 1000L
+    private const val PAIR_AMOUNT_TOLERANCE = 0.01
+
+    private fun amountOf(item: LocalReviewQueue.ReviewItem): Double? =
+        extractAmountFromText("${item.title}\n${item.text}")
+
+    private fun sameAmount(a: Double, b: Double): Boolean =
+        max(a, b) > 0.0 && abs(a - b) <= max(a, b) * PAIR_AMOUNT_TOLERANCE
+
+    /**
+     * The other leg of a transfer between the user's own accounts: a notification in [queue]
+     * within 10 minutes, with the same amount (±1%) and the opposite direction (or both
+     * without a direction marker). Card and easy-pay notifications never pair. Nearest in
+     * time wins. Shared by the classifier and the review screen so both agree on pairs.
+     */
+    fun findTransferPartner(
+        item: LocalReviewQueue.ReviewItem,
+        queue: List<LocalReviewQueue.ReviewItem>,
+        itemAmount: Double? = null
+    ): LocalReviewQueue.ReviewItem? {
+        if (isCardTransaction(item.title, item.text) || isEasyPayNotification(item)) return null
+        val amt = itemAmount ?: amountOf(item) ?: return null
+        val itemText = "${item.title} ${item.text}"
+        val itemOut = isOutflow(itemText)
+        val itemIn = isInflow(itemText)
+        return queue.asSequence()
+            .filter { it.id != item.id }
+            .filter { abs(it.time - item.time) <= PAIR_WINDOW_MS }
+            .filter { !isCardTransaction(it.title, it.text) && !isEasyPayNotification(it) }
+            .filter { other ->
+                val otherText = "${other.title} ${other.text}"
+                val otherOut = isOutflow(otherText)
+                val otherIn = isInflow(otherText)
+                (itemOut && !itemIn && otherIn && !otherOut) ||
+                    (itemIn && !itemOut && otherOut && !otherIn) ||
+                    (!itemOut && !itemIn && !otherOut && !otherIn)
+            }
+            .filter { other -> amountOf(other)?.let { sameAmount(it, amt) } == true }
+            .minByOrNull { abs(it.time - item.time) }
+    }
+
+    /**
+     * For an easy-pay notification, the card company's notification of the same purchase
+     * (same amount, within 10 minutes, from another app). Non-null means confirming [item]
+     * would book the purchase twice.
+     */
+    fun findCardDuplicate(
+        item: LocalReviewQueue.ReviewItem,
+        queue: List<LocalReviewQueue.ReviewItem>
+    ): LocalReviewQueue.ReviewItem? {
+        if (!isEasyPayNotification(item)) return null
+        val amt = amountOf(item) ?: return null
+        return queue.firstOrNull { other ->
+            other.id != item.id &&
+                other.packageName != item.packageName &&
+                abs(other.time - item.time) <= PAIR_WINDOW_MS &&
+                isCardTransaction(other.title, other.text) &&
+                !isCardCancellation(other.title, other.text) &&
+                amountOf(other)?.let { sameAmount(it, amt) } == true
+        }
+    }
+
+    // ---- Merchant names that must never key a learned mapping or extraction shot ----------
+    // Seen in the device's mapping DB: the bank/app name ("mg새마을금고" → 용돈, so every MG
+    // withdrawal auto-confirmed as 용돈), account names ("입출금통장", "모임통장"), the
+    // fallback label "계좌이체", and parse debris ("11.19", "신일 / 신용", masked numbers).
+    private val GENERIC_MERCHANTS = setOf(
+        "계좌이체", "이체", "입금", "출금", "결제", "송금", "입출금", "자동이체", "타행이체", "통장"
+    )
+    // A bare institution name: short prefix + institution suffix ("mg새마을금고", "우리won뱅킹",
+    // "현대카드", "네이버페이"). Longer or multi-word names ("저축보험 새마을금고",
+    // "하나카드납입_새마을금고") are user-chosen descriptions and stay learnable.
+    private val BANK_NAME_REGEX =
+        Regex("^[a-z가-힣]{0,6}(은행|뱅크|뱅킹|금고|카드|증권|페이)$")
+    private val LONG_DIGIT_RUN_REGEX = Regex("\\d{6,}")
+    private val LETTER_REGEX = Regex("[a-zA-Z가-힣]")
+
+    /** Normalized comparison form: NFKC, lowercase, no whitespace. */
+    private fun merchantKey(s: String): String =
+        MerchantMappingDBHandler.normalize(s).replace(" ", "")
+
+    /**
+     * True when [merchant] names a bank/card/account or is parse debris rather than a real
+     * counterparty. Context-free rules only — safe to run over stored rows.
+     */
+    fun isUnlearnableMerchant(merchant: String?): Boolean {
+        if (merchant.isNullOrBlank()) return true
+        val key = merchantKey(merchant)
+        if (key.isBlank() || !LETTER_REGEX.containsMatchIn(key)) return true
+        if (key.contains('*') || key.contains('/')) return true
+        if (LONG_DIGIT_RUN_REGEX.containsMatchIn(key)) return true
+        if (key in GENERIC_MERCHANTS || key.endsWith("통장")) return true
+        val multiWord = MerchantMappingDBHandler.normalize(merchant).contains(' ')
+        return !multiWord && BANK_NAME_REGEX.matches(key)
+    }
+
+    /**
+     * [isUnlearnableMerchant] plus context: the notifying app's own label, or one of the
+     * user's own asset/liability account titles (or their bank tokens).
+     */
+    fun isUnlearnableMerchant(
+        merchant: String?,
+        appLabel: String?,
+        accounts: Collection<Account>
+    ): Boolean {
+        if (isUnlearnableMerchant(merchant)) return true
+        val key = merchantKey(merchant!!)
+        if (!appLabel.isNullOrBlank() && key == merchantKey(appLabel)) return true
+        return accounts.any { acc ->
+            (acc.what == "assets" || acc.what == "liabilities") &&
+                (key == merchantKey(acc.title) ||
+                    accountBankTokens(acc.title).any { key == merchantKey(it) })
+        }
+    }
+
+    private val COUNTERPARTY_DROP_REGEX = Regex(
+        "\\[[^]]*]" +                                   // [입금] / [출금]
+            "|잔액\\s*[\\d,.]+\\s*원?" +                    // balance
+            "|[\\d,]+\\s*원" +                              // amounts
+            "|\\d{1,2}/\\d{1,2}(\\s+\\d{1,2}:\\d{2}(:\\d{2})?)?" + // 12/20 09:54(:18)
+            "|\\S*\\d[\\d*\\-]*\\*[\\d*\\-]*\\S*" +          // masked account numbers
+            "|\\d{2,}-[\\d\\-]+"                            // plain account numbers
+    )
+
+    /**
+     * Best-effort counterparty from a bank body that carries no merchant field, e.g. MG
+     * "[출금] 446,000원 1234-56-78****-9 잔액 7,536,063원 11/24 20:23 홍길동" → "홍길동".
+     * Returns the last remaining token that has letters and isn't itself unlearnable.
+     */
+    internal fun counterpartyFromBody(text: String): String? {
+        val cleaned = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKC)
+            .replace(COUNTERPARTY_DROP_REGEX, " ")
+        return cleaned.split(Regex("\\s+"))
+            .map { it.trim('-', '－', ',', '.', '|') }
+            .filter { it.isNotBlank() && LETTER_REGEX.containsMatchIn(it) }
+            .filterNot { it == "계좌" || it.endsWith("계좌") || isUnlearnableMerchant(it) }
+            .lastOrNull()
+    }
+
     /**
      * True when the extracted [kind] hard-contradicts an explicit direction marker in the
      * notification: an outflow ("[출금]"/결제/승인) extracted as 수입, or an inflow ("[입금]")
@@ -273,15 +454,13 @@ object BankNotificationClassifier {
      */
     @VisibleForTesting
     internal fun directionConflicts(title: String, text: String, kind: String): Boolean {
-        // "세입금"(e.g. "서울시세입금") contains "입금" which falsely triggered the inflow regex
-        // on genuine tax payment card notifications. Mask it out before checking direction.
-        val combined = "$title $text".replace("세입금", "세금")
+        val combined = "$title $text"
         val isCancel = combined.contains("취소")
         val isExplicitCardPayment = !isCancel && (title.contains("결제") || title.contains("승인") || text.contains("신용(일시불"))
         if (isExplicitCardPayment && kind == "income") return true
 
-        val outflow = OUTFLOW_MARKER_REGEX.containsMatchIn(combined)
-        val inflow = INFLOW_MARKER_REGEX.containsMatchIn(combined)
+        val outflow = isOutflow(combined)
+        val inflow = isInflow(combined)
         return when (kind) {
             "income" -> outflow && !inflow
             "expense" -> inflow && !outflow
@@ -300,13 +479,12 @@ object BankNotificationClassifier {
     @VisibleForTesting
     internal fun correctedKind(title: String, text: String, kind: String): String {
         if (!directionConflicts(title, text, kind)) return kind
-        val combined = "$title $text".replace("세입금", "세금")
+        val combined = "$title $text"
         val isCancel = combined.contains("취소")
         val isExplicitCardPayment = !isCancel && (title.contains("결제") || title.contains("승인") || text.contains("신용(일시불"))
         if (isExplicitCardPayment) return "expense"
 
-        val outflow = OUTFLOW_MARKER_REGEX.containsMatchIn(combined)
-        return if (outflow) "expense" else "income"
+        return if (isOutflow(combined)) "expense" else "income"
     }
 
     // --- Inter-account transfer detection (방안 D) --------------------------------------
@@ -348,12 +526,18 @@ object BankNotificationClassifier {
 
     // A 4+ digit / masked fragment matches anywhere; a 3-digit fragment must sit in an
     // account-number context (next to '-' or '*') so it doesn't collide with an amount.
+    // A 3-digit fragment may also lead a masked account number: SC제일은행 bodies show
+    // "567890**12계좌" for the account the user titled "SC은행567".
+    private val MASKED_NUMBER_TAIL_REGEX = Regex("""^\d*\*""")
+
     private fun numberFragmentAppears(text: String, frag: String): Boolean {
         var idx = text.indexOf(frag)
         while (idx >= 0) {
             val left = if (idx > 0) text[idx - 1] else ' '
             val right = if (idx + frag.length < text.length) text[idx + frag.length] else ' '
-            if (frag.length >= 4 || frag.contains('*') ||
+            val leadsMaskedNumber = !left.isDigit() &&
+                MASKED_NUMBER_TAIL_REGEX.containsMatchIn(text.substring(idx + frag.length))
+            if (frag.length >= 4 || frag.contains('*') || leadsMaskedNumber ||
                 left == '-' || left == '*' || right == '-' || right == '*') return true
             idx = text.indexOf(frag, idx + 1)
         }
@@ -461,8 +645,8 @@ object BankNotificationClassifier {
         } ?: return null
 
         val markerSrc = "${item.title} ${item.text}"
-        val outflow = OUTFLOW_MARKER_REGEX.containsMatchIn(markerSrc)
-        val inflow = INFLOW_MARKER_REGEX.containsMatchIn(markerSrc)
+        val outflow = isOutflow(markerSrc)
+        val inflow = isInflow(markerSrc)
         // Outflow: money leaves the source → counterparty on the left (차변), source on the
         // right (대변). Inflow: the reverse. Default to the outflow shape when ambiguous.
         val (left, right) = if (inflow && !outflow) source to counterparty else counterparty to source
@@ -493,49 +677,24 @@ object BankNotificationClassifier {
     // 계좌 번호·토큰으로 두 계좌를 특정할 수 있으면 계좌 쌍도 제안하고, 그렇지 않으면
     // kind="transfer" AMBIGUOUS만 설정해 사용자가 수동 입력으로 완료하도록 유도한다.
 
-    private const val PAIRED_TRANSFER_WINDOW_MS = 10 * 60 * 1000L   // 10분
-    private const val PAIRED_TRANSFER_AMT_TOLERANCE = 0.01           // ±1%
-
-    private fun detectPairedTransfer(
-        ctx: android.content.Context,
+    /**
+     * Runs before the mapping lookup: a learned mapping keyed on a bank name or the user's
+     * own name ("MG새마을금고" → 용돈, "홍길동" → 기타수입) used to short-circuit to READY and
+     * hide that the notification is one leg of a transfer. Always AMBIGUOUS — the review
+     * screen books the pair once via [이체 합치기]; confirming each leg would book it twice.
+     */
+    @VisibleForTesting
+    internal fun detectPairedTransfer(
         item: LocalReviewQueue.ReviewItem,
+        queue: List<LocalReviewQueue.ReviewItem>,
         extracted: ExtractedFields,
         accounts: Collection<Account>,
         stages: MutableList<AiClassificationLog.Stage>
     ): Result? {
+        val partner = findTransferPartner(item, queue, amountOf(item) ?: extracted.amount) ?: return null
         val itemText = "${item.title} ${item.text}"
-        val itemIsCard = !itemText.contains("취소") && (
-            item.title.contains("결제") || item.title.contains("승인") ||
-            item.text.contains("신용") || item.text.contains("체크") || item.text.contains("일시불")
-        ) && !itemText.contains("이체")
-        if (itemIsCard) return null
-
-        val itemOutflow = OUTFLOW_MARKER_REGEX.containsMatchIn(itemText)
-        val itemInflow = INFLOW_MARKER_REGEX.containsMatchIn(itemText)
-
-        val queue = LocalReviewQueue.getAll(ctx)
-        val partner = queue.firstOrNull { other ->
-            if (other.id == item.id) return@firstOrNull false
-            val otherText = "${other.title} ${other.text}"
-            val otherIsCard = !otherText.contains("취소") && (
-                other.title.contains("결제") || other.title.contains("승인") ||
-                other.text.contains("신용") || other.text.contains("체크") || other.text.contains("일시불")
-            ) && !otherText.contains("이체")
-            if (otherIsCard) return@firstOrNull false
-
-            if (kotlin.math.abs(other.time - item.time) > PAIRED_TRANSFER_WINDOW_MS) return@firstOrNull false
-
-            val otherOutflow = OUTFLOW_MARKER_REGEX.containsMatchIn(otherText)
-            val otherInflow = INFLOW_MARKER_REGEX.containsMatchIn(otherText)
-            // 계좌 간 이체 쌍이 성립하려면 한쪽은 출금, 다른 한쪽은 입금이어야 한다.
-            val directionMatches = (itemOutflow && !itemInflow && otherInflow && !otherOutflow) ||
-                (itemInflow && !itemOutflow && otherOutflow && !otherInflow)
-            if (!directionMatches) return@firstOrNull false
-
-            val otherAmt = extractAmountFromText("${other.title}\n${other.text}") ?: return@firstOrNull false
-            kotlin.math.abs(otherAmt - extracted.amount) <=
-                max(otherAmt, extracted.amount) * PAIRED_TRANSFER_AMT_TOLERANCE
-        } ?: return null
+        val itemOutflow = isOutflow(itemText)
+        val itemInflow = isInflow(itemText)
 
         val pool = accounts.filter { it.what == "assets" || it.what == "liabilities" }
         // 계좌 특정 시도: 양쪽 모두 resolve 되면 계좌 쌍까지 제안
@@ -554,9 +713,9 @@ object BankNotificationClassifier {
             // Whooing 규칙: 입금 받는 계좌 = left (차변 자산 증가), 입금 한 계좌 = right (대변 자산 감소)
             val (left, right) = if (itemInflow && !itemOutflow) srcAcc to dstAcc else dstAcc to srcAcc
             Result(
-                state = State.READY,
+                state = State.AMBIGUOUS,
                 kind = "transfer",
-                merchant = extracted.merchant ?: "계좌이체",
+                merchant = TRANSFER_MERCHANT,
                 amount = extracted.amount,
                 leftAccountId = left.id,
                 leftAccountTitle = left.title,
@@ -570,7 +729,7 @@ object BankNotificationClassifier {
             Result(
                 state = State.AMBIGUOUS,
                 kind = "transfer",
-                merchant = extracted.merchant ?: "계좌이체",
+                merchant = TRANSFER_MERCHANT,
                 amount = extracted.amount,
                 source = Source.TRANSFER,
                 confidence = THRESHOLD_AMBIGUOUS
@@ -619,8 +778,8 @@ object BankNotificationClassifier {
             return null
         }
 
-        val outflow = OUTFLOW_MARKER_REGEX.containsMatchIn(haystack)
-        val inflow = INFLOW_MARKER_REGEX.containsMatchIn(haystack)
+        val outflow = isOutflow(haystack)
+        val inflow = isInflow(haystack)
         if (!outflow && !inflow) {
             stages.add(AiClassificationLog.Stage(
                 "account_direct",
@@ -940,6 +1099,19 @@ object BankNotificationClassifier {
         return tokens.isNotEmpty() && tokens.any { low.contains(it) }
     }
 
+    /** Kind implied by an explicit one-way direction marker, or null when there isn't one. */
+    internal fun kindFromDirection(title: String, text: String): String? {
+        val combined = "$title $text"
+        val out = isOutflow(combined)
+        val inn = isInflow(combined)
+        return when {
+            out && !inn -> "expense"
+            inn && !out -> "income"
+            combined.contains("이체") -> "transfer"
+            else -> null
+        }
+    }
+
     /** Accept either Korean (preferred — what the prompt asks for) or English (defensive
      *  — small models occasionally regress to the schema literal). Returns the canonical
      *  English form, or null if the value isn't a recognized kind. */
@@ -964,8 +1136,15 @@ object BankNotificationClassifier {
         val rightAccountTitle: String? = null,
         val source: Source = Source.NONE,
         val confidence: Double = 0.0,
-        val bestMatchEntryId: String? = null
+        val bestMatchEntryId: String? = null,
+        /** Card payment cancellation: accounts are reversed and the row is never learned. */
+        val refund: Boolean = false
     ) {
+        /** Merchant, amount and both accounts are known — enough to book without the form. */
+        val isComplete: Boolean
+            get() = !merchant.isNullOrBlank() && (amount ?: 0.0) > 0.0 &&
+                !leftAccountId.isNullOrBlank() && !rightAccountId.isNullOrBlank()
+
         fun toJson(): String = JSONObject().apply {
             put("state", state.name)
             kind?.let { put("kind", it) }
@@ -978,6 +1157,7 @@ object BankNotificationClassifier {
             put("source", source.name)
             put("confidence", confidence)
             bestMatchEntryId?.let { put("best_match_entry_id", it) }
+            if (refund) put("refund", true)
         }.toString()
 
         companion object {
@@ -998,7 +1178,8 @@ object BankNotificationClassifier {
                             Source.valueOf(o.optString("source", "NONE"))
                         }.getOrDefault(Source.NONE),
                         confidence = o.optDouble("confidence", 0.0),
-                        bestMatchEntryId = o.optStringOrNull("best_match_entry_id")
+                        bestMatchEntryId = o.optStringOrNull("best_match_entry_id"),
+                        refund = o.optBoolean("refund", false)
                     )
                 } catch (_: Exception) {
                     null
@@ -1034,7 +1215,7 @@ object BankNotificationClassifier {
         val started = System.currentTimeMillis()
         val stages = mutableListOf<AiClassificationLog.Stage>()
         val result = try {
-            doClassify(ctx, item, stages, skipMonthly)
+            applyCancellation(item, doClassify(ctx, item, stages, skipMonthly), stages)
         } catch (c: CancellationException) {
             // The review screen cancels the in-flight pass on pause / retry. A cancelled run
             // is NOT a failure — rethrow so it isn't recorded as a State.ERROR log entry. (This
@@ -1102,22 +1283,45 @@ object BankNotificationClassifier {
         // label.
         val fixedKind = correctedKind(item.title, item.text, rawExtracted.kind)
         val dirConflict = fixedKind != rawExtracted.kind
-        val extracted = if (dirConflict) rawExtracted.copy(kind = fixedKind) else rawExtracted
+        val kindFixed = if (dirConflict) rawExtracted.copy(kind = fixedKind) else rawExtracted
         if (dirConflict) {
             stages.add(
                 AiClassificationLog.Stage(
                     "direction_check",
                     "kind=\"${rawExtracted.kind}\" vs 입금/출금 markers in source",
-                    "CONFLICT — corrected kind \"${rawExtracted.kind}\" → \"${extracted.kind}\" to match direction marker"
+                    "CONFLICT — corrected kind \"${rawExtracted.kind}\" → \"${kindFixed.kind}\" to match direction marker"
                 )
             )
         }
 
         val accounts = WimpleImpl.getInstance()?.cachedAccounts.orEmpty()
 
+        // Bank bodies without a merchant field (MG, SC) make the model return the bank name
+        // or the account name as merchant. Swap in the counterparty printed in the body
+        // ("… 11/24 20:23 홍길동") so neither the mapping nor the entry title is the bank.
+        val extracted = if (kindFixed.merchant != null &&
+            isUnlearnableMerchant(kindFixed.merchant, item.appLabel, accounts)
+        ) {
+            val counterparty = counterpartyFromBody(item.text)
+            stages.add(
+                AiClassificationLog.Stage(
+                    "merchant_check",
+                    "merchant=\"${kindFixed.merchant}\" names a bank/account, not a counterparty",
+                    "replaced with \"${counterparty ?: "(none)"}\" from body"
+                )
+            )
+            kindFixed.copy(merchant = counterparty)
+        } else kindFixed
+
+        // Step 1.5: the other leg of a transfer is in the queue. Checked before the mapping
+        // so a learned mapping can't hide a transfer behind a READY expense.
+        detectPairedTransfer(item, LocalReviewQueue.getAll(ctx), extracted, accounts, stages)
+            ?.let { return@withContext it }
+
         // Step 2: mapping lookup.
         val mappingHandler = MerchantMappingDBHandler(ctx)
-        val mapping = extracted.merchant?.takeIf { it.isNotBlank() }
+        val mapping = extracted.merchant
+            ?.takeUnless { isUnlearnableMerchant(it, item.appLabel, accounts) }
             ?.let { mappingHandler.find(it, extracted.kind) }
         // Resolve account liveness once so the dev log and the decision branch agree on the
         // same view of the cache (cachedAccounts is a snapshot already by .orEmpty() above).
@@ -1131,7 +1335,9 @@ object BankNotificationClassifier {
             )
         )
         if (mapping != null && mappingLAcc != null && mappingRAcc != null && !dirConflict) {
-            return@withContext mappingResult(extracted, mappingLAcc, mappingRAcc)
+            return@withContext checkNotifyingAccount(
+                item, mappingResult(extracted, mappingLAcc, mappingRAcc), accounts, stages
+            )
         }
         if (mapping != null) {
             Log.d(LOG_TAG, "mapping accounts no longer in cache; falling back to similarity")
@@ -1149,10 +1355,6 @@ object BankNotificationClassifier {
         // Step 2.5: inter-account transfer detection (방안 D). Suggestion-only; runs only when
         // no confident mapping auto-confirmed above, so it never downgrades a good mapping.
         detectTransfer(item, extracted, accounts, stages)?.let { return@withContext it }
-
-        // Step 2.6 (Task 3a): 큐 내 동일금액·±10분 알림 쌍 → 이체 추정. 계좌번호·토큰으로
-        // 특정 가능하면 계좌 쌍까지 제안; 불가하면 kind=transfer AMBIGUOUS만 설정.
-        detectPairedTransfer(ctx, item, extracted, accounts, stages)?.let { return@withContext it }
 
         // Step 2.7 (Issue 5): 알림 텍스트에서 등록 계좌/카드 이름·번호 직접 매칭.
         // AI 유사도가 잘못된 계좌를 고르기 전에 명시된 계좌를 먼저 특정한다.
@@ -1371,6 +1573,78 @@ object BankNotificationClassifier {
         )
     }
 
+    /**
+     * A mapping stores a whole account pair, including the bank/card side — so a merchant
+     * learned on one account drags that account onto notifications from another (모임통장
+     * 5678 → 카카오뱅크 4321, 우리은행 012 → SC은행567). When the notification names its own
+     * account by number and the mapping put a different account on that side, use the named
+     * account and leave the row for review.
+     */
+    @VisibleForTesting
+    internal fun checkNotifyingAccount(
+        item: LocalReviewQueue.ReviewItem,
+        result: Result,
+        accounts: Collection<Account>,
+        stages: MutableList<AiClassificationLog.Stage>
+    ): Result {
+        val pool = accounts.filter { it.what == "assets" || it.what == "liabilities" }
+        val notifier = resolveAccountByNumber(item.text, pool)
+            ?: resolveAccountByNumber(item.title, pool)
+            ?: return result
+        if (notifier.id == result.leftAccountId || notifier.id == result.rightAccountId) return result
+
+        val text = "${item.title} ${item.text}"
+        val notifierOnLeft = when (result.kind) {
+            "income" -> true
+            "expense" -> false
+            else -> isInflow(text) && !isOutflow(text)
+        }
+        stages.add(
+            AiClassificationLog.Stage(
+                "account_check",
+                "mapping pair ${result.leftAccountTitle} ← ${result.rightAccountTitle}; notification names ${notifier.title}",
+                "replaced ${if (notifierOnLeft) "left" else "right"} side with ${notifier.title} → AMBIGUOUS"
+            )
+        )
+        return if (notifierOnLeft) {
+            result.copy(state = State.AMBIGUOUS, leftAccountId = notifier.id, leftAccountTitle = notifier.title)
+        } else {
+            result.copy(state = State.AMBIGUOUS, rightAccountId = notifier.id, rightAccountTitle = notifier.title)
+        }
+    }
+
+    /**
+     * A card cancellation ("(결제취소) -22,000원") classifies like the original purchase —
+     * same merchant, same mapping. Reverse the accounts so it books as a refund, and never
+     * auto-confirm it: a READY cancellation used to book the amount as a second expense.
+     */
+    @VisibleForTesting
+    internal fun applyCancellation(
+        item: LocalReviewQueue.ReviewItem,
+        result: Result,
+        stages: MutableList<AiClassificationLog.Stage>
+    ): Result {
+        if (!isCardCancellation(item.title, item.text)) return result
+        if (result.state == State.UNPARSED || result.state == State.ERROR) return result.copy(refund = true)
+        val merchant = result.merchant?.let { if (it.contains("취소")) it else "$it 취소" }
+        stages.add(
+            AiClassificationLog.Stage(
+                "cancellation",
+                "card cancellation notification",
+                "accounts reversed (${result.rightAccountTitle} ← ${result.leftAccountTitle}) → AMBIGUOUS, not learned"
+            )
+        )
+        return result.copy(
+            state = State.AMBIGUOUS,
+            merchant = merchant,
+            leftAccountId = result.rightAccountId,
+            leftAccountTitle = result.rightAccountTitle,
+            rightAccountId = result.leftAccountId,
+            rightAccountTitle = result.leftAccountTitle,
+            refund = true
+        )
+    }
+
     private fun extractedOnly(extracted: ExtractedFields, state: State) = Result(
         state = state,
         kind = extracted.kind,
@@ -1393,8 +1667,12 @@ object BankNotificationClassifier {
         // User-confirmed shots ground the model in the bank-app formats this device actually
         // sees. Failure to load (DB miss, schema migration mid-flight) collapses to zero-shot
         // — the original prompt still works, we just lose grounding.
+        // Shots whose merchant is a bank/account name would teach the model to answer the bank
+        // name (the prompt says to drop it), so they're skipped; over-fetch to keep 3 shots.
         val shots = try {
-            ExtractionExampleDBHandler(ctx).pickShots(MAX_EXTRACT_SHOTS)
+            ExtractionExampleDBHandler(ctx).pickShots(MAX_EXTRACT_SHOTS * 3)
+                .filterNot { isUnlearnableMerchant(it.merchant) }
+                .take(MAX_EXTRACT_SHOTS)
         } catch (t: Throwable) {
             Log.w(LOG_TAG, "pickShots failed; falling back to zero-shot", t)
             emptyList()
@@ -1464,7 +1742,19 @@ object BankNotificationClassifier {
 
         // Prefer Korean (what we asked for) but accept English too — the model occasionally
         // regresses to the schema literal even when the rest of the prompt is Korean.
-        val kind = json.optStringOrNull("kind")?.let { parseKindLabel(it) } ?: return null
+        // An unusable kind ("_" for SC제일은행 "[출금] 40,000원 마을－홍길동") used to discard an
+        // otherwise grounded extraction. The direction marker in the source decides instead.
+        val kind = json.optStringOrNull("kind")?.let { parseKindLabel(it) }
+            ?: kindFromDirection(item.title, item.text)?.also {
+                stages.add(
+                    AiClassificationLog.Stage(
+                        "kind_fallback",
+                        "model kind=\"${json.optStringOrNull("kind")}\" unusable",
+                        "kind \"$it\" from direction marker"
+                    )
+                )
+            }
+            ?: return null
         val rawMerchant = json.optStringOrNull("merchant")?.trim()?.takeIf { it.isNotEmpty() }
         val amount = if (json.has("amount")) json.optDouble("amount", -1.0) else -1.0
         if (amount <= 0.0) return null

@@ -356,6 +356,11 @@
 
     <!-- One-tap confirm + bulk confirm (Phase 5B) -->
     <string name="bank_noti_review_confirm">Confirm</string>
+    <string name="bank_noti_review_card_duplicate_hint">Same purchase as a card notification (would be booked twice)</string>
+    <string name="bank_noti_review_drop_duplicate">Drop duplicate</string>
+    <string name="bank_noti_review_confirm_as_is">Confirm as is</string>
+    <string name="bank_noti_review_confirm_as_is_title">Confirm as is?</string>
+    <string name="bank_noti_review_confirm_as_is_msg">%1$s %2$s\n%3$s ← %4$s</string>
     <string name="bank_noti_review_confirm_all">Confirm all READY</string>
     <string name="bank_noti_review_confirm_busy">A previous confirmation is still in flight.</string>
     <string name="bank_noti_review_confirm_failed">Send failed. Check network or login state.</string>

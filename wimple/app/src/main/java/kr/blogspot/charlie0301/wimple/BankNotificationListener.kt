@@ -9,6 +9,7 @@ import android.service.notification.StatusBarNotification
 import android.util.Log
 import android.widget.Toast
 import androidx.preference.PreferenceManager
+import kr.blogspot.charlie0301.wimple.impl.BankNotificationClassifier
 import kr.blogspot.charlie0301.wimple.impl.BankNotifications
 import kr.blogspot.charlie0301.wimple.impl.LocalReviewQueue
 
@@ -66,7 +67,11 @@ class BankNotificationListener : NotificationListenerService() {
         // Drop non-financial notifications (news, rate alerts, promotions) before they enter
         // the review queue and waste 7+ seconds of on-device AI time. Require at least one
         // Korean financial keyword AND a number-with-원 pattern in the combined text.
-        if (localReviewOn && !looksLikeTransaction(title, text)) return
+        // The classifier's prefilter is the authoritative non-transaction list (e.g. "결제 금액
+        // 할인(예정)" benefit notices); applying it here keeps those out of the queue instead of
+        // leaving them as UNPARSED cards the user has to dismiss one by one.
+        if (localReviewOn && (!looksLikeTransaction(title, text) ||
+                BankNotificationClassifier.nonTransactionReason(title, text) != null)) return
 
         // Resolve the source app's user-facing label (e.g. "카카오뱅크") at capture time so the
         // forwarded payload carries it even if the app is later uninstalled. Falls back to the
