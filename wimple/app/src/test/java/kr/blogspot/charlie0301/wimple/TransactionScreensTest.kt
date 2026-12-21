@@ -417,6 +417,76 @@ class TransactionScreensTest {
         assertTrue(body, body!!.contains("\"money\":1500"))
     }
 
+    private fun WimpleActivity.latestShown() =
+        (0 until latestList().adapter.count).map { (latestList().adapter.getItem(it) as Item).item }
+
+    private fun twoCafeItems() {
+        fake.latestItems = """{"code":200,"rest_of_api":"193","results":[
+            {"item_id":"i1","l_account":"expenses","l_account_id":"x41","r_account":"assets","r_account_id":"x1","item":"커피","money":"4500","entry_date":"20261201"},
+            {"item_id":"i2","l_account":"expenses","l_account_id":"x41","r_account":"assets","r_account_id":"x1","item":"커튼","money":"30000","entry_date":"20261130"}]}"""
+    }
+
+    /** A title with a note in brackets is looked up by the words before the bracket. */
+    @Test
+    fun aTitleWithABracketedNote_findsTheItemsOfItsWords() {
+        twoCafeItems()
+        val activity = openForm()
+
+        activity.title().setText("커피(스타벅스)")
+        idleMain()
+        assertEquals(listOf("커피"), activity.latestShown())
+
+        activity.title().setText("커피 (스타벅스)")
+        idleMain()
+        assertEquals(listOf("커피"), activity.latestShown())
+    }
+
+    /** Clearing the title brings every recent item back, also after a filter. */
+    @Test
+    fun clearingTheTitle_bringsEveryRecentItemBack() {
+        twoCafeItems()
+        val activity = openForm()
+        assertEquals(2, activity.latestShown().size)
+
+        activity.title().setText("커피")
+        idleMain()
+        assertEquals(listOf("커피"), activity.latestShown())
+        activity.title().setText("")
+        idleMain()
+        assertEquals(setOf("커피", "커튼"), activity.latestShown().toSet())
+    }
+
+    /** Two quick taps on the date open one calendar and do not end the app. */
+    @Test
+    fun twoQuickTapsOnTheDate_openOneCalendar() {
+        val activity = openForm()
+        val date = activity.findViewById<View>(R.id.insert_date)
+
+        date.performClick()
+        date.performClick()
+        idleMain()
+
+        assertEquals(1, activity.supportFragmentManager.fragments.count { it.tag == "itemDate" } +
+            activity.supportFragmentManager.fragments.sumOf { f -> f.childFragmentManager.fragments.count { it.tag == "itemDate" } })
+    }
+
+    /** The day buttons move a calendar day. */
+    @Test
+    fun theDayButtons_moveOneCalendarDay() {
+        val activity = openForm()
+        val shown = { activity.findViewById<TextView>(R.id.insert_date).text.toString() }
+        val fmt = java.text.SimpleDateFormat("MM-dd", java.util.Locale.US)
+        val day = { offset: Int -> fmt.format(java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_MONTH, offset) }.time) }
+
+        activity.findViewById<View>(R.id.insert_yesterday).performClick()
+        idleMain()
+        assertTrue(shown(), shown().startsWith(day(-1)))
+        activity.findViewById<View>(R.id.insert_tomorrow).performClick()
+        activity.findViewById<View>(R.id.insert_tomorrow).performClick()
+        idleMain()
+        assertTrue(shown(), shown().startsWith(day(1)))
+    }
+
     /** An amount typed on the keyboard, not on the pad, is the amount booked. */
     @Test
     fun anAmountTypedOnTheKeyboard_isBooked() {

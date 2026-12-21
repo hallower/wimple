@@ -325,6 +325,12 @@ public class Item implements IDatabaseRecord {
         return (0 == item.getDateValue().compareTo(this.dateValue));
     }
 
+    // Equal items must hash alike, or a set or map of items keeps two of the same one.
+    @Override
+    public int hashCode() {
+        return java.util.Objects.hash(item, dateValue);
+    }
+
     public static class DateDescCompare implements Comparator<Item> {
 
         @Override

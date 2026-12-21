@@ -529,9 +529,10 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
 
     private fun filterLatestItems(s: CharSequence) {
         var changed = s.toString().trim { it <= ' ' }
-        if (changed.contains("(") && changed.indexOf("(") > 0) {
-            changed = changed.substring(0, changed.indexOf("(") - 1)
-            changed = changed.trim { it <= ' ' }
+        // "커피(스타벅스)" is looked up as "커피": cutting one more character, meant for the
+        // space of "커피 (스타벅스)", made it "커" and listed every item starting with 커.
+        if (changed.indexOf("(") > 0) {
+            changed = changed.substring(0, changed.indexOf("(")).trim { it <= ' ' }
         }
 
         if (changed.isEmpty()) {
@@ -551,7 +552,10 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
 
     private fun setupLatestItems() {
 
-        this.adapterLatestItems = ArrayAdapter(this.requireContext(), R.layout.list_frequent_entries, R.id.list_frequent_entry_name, latestItems)
+        // The adapter keeps a list of its own: on the list it shows, a filter clears and
+        // refills; given latestItems itself, a filter after the view was made again cleared
+        // the items it was meant to filter.
+        this.adapterLatestItems = ArrayAdapter(this.requireContext(), R.layout.list_frequent_entries, R.id.list_frequent_entry_name, ArrayList(latestItems))
         binding.insertFrequentItems.adapter = this.adapterLatestItems
         binding.insertFrequentItems.onItemClickListener = OnItemClickListener { _, _, position, _ -> this.selectLatestItem(position) }
 
@@ -617,20 +621,24 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
             }
         })
         binding.insertDate.setOnClickListener {
-            this.datePicker.show(this.requireFragmentManager(), "itemDate")
+            // A second tap before the first dialog was up added the same fragment twice,
+            // which ends the app. showNow adds it at once, so the second tap sees it.
+            if (!this.datePicker.isAdded) this.datePicker.showNow(this.parentFragmentManager, "itemDate")
         }
         this.setupItemDate(Calendar.getInstance().timeInMillis)
 
+        // A calendar day, not 24 hours: where clocks change, a day can be 23 or 25 hours.
         binding.insertYesterday.setOnClickListener {
-            val newDate = this.datePicker.selectedDate - 24 * 60 * 60 * 1000
-            this.setupItemDate(newDate)
+            this.setupItemDate(shiftDays(this.datePicker.selectedDate, -1))
         }
 
         binding.insertTomorrow.setOnClickListener {
-            val newDate = this.datePicker.selectedDate + 24 * 60 * 60 * 1000
-            this.setupItemDate(newDate)
+            this.setupItemDate(shiftDays(this.datePicker.selectedDate, 1))
         }
     }
+
+    private fun shiftDays(date: Long, days: Int): Long =
+        Calendar.getInstance().apply { timeInMillis = date; add(Calendar.DAY_OF_MONTH, days) }.timeInMillis
 
     private fun setupAccountLists() {
         binding.insertCategoryLeftTitle.background.alpha = 200
