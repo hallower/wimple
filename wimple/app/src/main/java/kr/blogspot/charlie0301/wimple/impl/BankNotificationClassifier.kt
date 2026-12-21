@@ -1121,7 +1121,7 @@ object BankNotificationClassifier {
             val amt = mi.amount ?: 0.0
             val due = mi.date ?: 0L
             if (!(amt > 0.0 && due > 0L)) return@filter false
-            if (dayDiffWrap(notiDay, dayOfMonth(due)) > MONTHLY_DATE_WINDOW_DAYS) return@filter false
+            if (DateFormatUtils.daysToNearestDueDay(item.time, dayOfMonth(due)) > MONTHLY_DATE_WINDOW_DAYS) return@filter false
             if (abs(amt - extracted.amount) > max(amt, extracted.amount) * MONTHLY_AMOUNT_TOLERANCE) return@filter false
             // Bank-app guard: if we can identify the notification's bank, at least one of the
             // monthly item's accounts must mention that bank. Prevents 카카오뱅크 notifications

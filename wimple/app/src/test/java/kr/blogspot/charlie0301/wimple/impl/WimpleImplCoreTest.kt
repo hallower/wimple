@@ -288,6 +288,24 @@ class WimpleImplCoreTest {
         assertEquals(1, requestsAfterInitialise())
     }
 
+    /** An account closed for another, the count unchanged: the cache holds the new one only. */
+    @Test
+    fun accounts_aReplacedAccount_leavesTheCache() {
+        initialise()
+        server.enqueue(json("""{"code":200,"rest_of_api":"140","results":{
+            "assets":[${account("x1", "현금")},${account("x2", "옛통장")}]}}""".trimIndent()))
+        wimple.getAllAccounts("20261221", true)
+        drain { responses.accounts != null }
+
+        responses.accounts = null
+        server.enqueue(json("""{"code":200,"rest_of_api":"139","results":{
+            "assets":[${account("x1", "현금")},${account("x3", "새통장")}]}}""".trimIndent()))
+        wimple.getAllAccounts("20261221", true)
+        drain { responses.accounts != null }
+
+        assertEquals(setOf("x1", "x3"), wimple.cachedAccounts.map { it.id }.toSet())
+    }
+
     @Test
     fun accounts_forcedRefreshIsRefusedBeforeInitialisation() {
         assertFalse(wimple.getAllAccounts("20261221", true))

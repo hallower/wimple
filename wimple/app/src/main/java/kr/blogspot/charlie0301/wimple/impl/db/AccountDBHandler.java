@@ -54,6 +54,22 @@ public class AccountDBHandler {
         dbHandler.deleteAll();
     }
 
+    /**
+     * Puts [data] in place of everything stored, in one step. Clearing only when the count
+     * changed kept a row the server no longer has whenever another took its place.
+     */
+    public boolean replaceAll(Collection<Account> data) {
+        Collection<Account> rows = new ArrayList<>();
+        if (data != null) {
+            for (Account row : data) {
+                if (row != null) {
+                    rows.add(row);
+                }
+            }
+        }
+        return dbHandler.replaceAll(rows);
+    }
+
     public boolean insert(Collection<Account> data) {
 
         if (data == null || data.isEmpty()) {

@@ -102,6 +102,31 @@ public class DateFormatUtils {
         return ((to - from) % 31 + 31) % 31;
     }
 
+    /**
+     * Days from [epochMs] to the nearest day a monthly item falls due, [dueDay] being its
+     * day of the month; in a month too short for it, it falls due on the month's last day.
+     * Counted on the calendar, unlike [dayDiffWrap]'s 31-day ring, which put Feb 28 four
+     * days from a payment due on the 1st, one day later.
+     */
+    public static final int daysToNearestDueDay(long epochMs, int dueDay) {
+        Calendar base = Calendar.getInstance();
+        base.setTimeInMillis(epochMs);
+        base.set(Calendar.HOUR_OF_DAY, 12);
+        base.set(Calendar.MINUTE, 0);
+        base.set(Calendar.SECOND, 0);
+        base.set(Calendar.MILLISECOND, 0);
+        int best = Integer.MAX_VALUE;
+        for (int m = -1; m <= 1; m++) {
+            Calendar c = (Calendar) base.clone();
+            c.set(Calendar.DAY_OF_MONTH, 1);
+            c.add(Calendar.MONTH, m);
+            c.set(Calendar.DAY_OF_MONTH, Math.min(Math.max(dueDay, 1), c.getActualMaximum(Calendar.DAY_OF_MONTH)));
+            long diff = Math.abs(c.getTimeInMillis() - base.getTimeInMillis());
+            best = Math.min(best, (int) Math.round(diff / 86400000.0));
+        }
+        return best;
+    }
+
     public static final String getCurrentDateStringForSMS() {
         Long today = Calendar.getInstance().getTimeInMillis();
         return getSMSDateFormat().format(today);

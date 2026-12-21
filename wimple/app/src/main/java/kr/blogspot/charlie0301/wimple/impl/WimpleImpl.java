@@ -265,6 +265,9 @@ public class WimpleImpl implements IWimpleImpl {
 
         WimpleImpl.context = new WeakReference<>(context);
         rrh.setApplicationContext(context);
+        // The default avatar is read through this cache, which had no resources to read it
+        // from: a user without a picture saw an empty circle.
+        DrawableBitmapCache.setResource(context.getApplicationContext().getResources());
 
         authStore = new WimpleAuthStore(context);
         profileStore = new WimpleProfileStore(context);
@@ -1177,11 +1180,9 @@ public class WimpleImpl implements IWimpleImpl {
                 return;
             }
 
-            if (adbh.getAllAccounts().size() != list.size()) {
-                Log.e(LOG_TAG, "[Account] account is add/removed!!!");
-                adbh.clean();
-            }
-            adbh.insert(list);
+            // A closed or deleted account must not stay in the cache when a new one takes
+            // its place: the count alone does not change then.
+            adbh.replaceAll(list);
 
             {
                 Collection<Account> filtredList = filterOutAccounts();
@@ -1602,11 +1603,7 @@ public class WimpleImpl implements IWimpleImpl {
                     return;
                 }
 
-                if (asdbh.getAllAccountStates().size() != list.size()) {
-                    Log.e(LOG_TAG, "[FState] FinancialState is updated!!!");
-                    asdbh.clean();
-                }
-                asdbh.insert(list);
+                asdbh.replaceAll(list);
 
                 Log.d(LOG_TAG, "[FState] Providing GetFinancialStateTaskThread from Server!!!");
                 sm(CommandID.CMD_GET_FINANCIAL_STATE, 1, 0, list);
@@ -1789,11 +1786,7 @@ public class WimpleImpl implements IWimpleImpl {
                     return;
                 }
 
-                if (iedbh.getAllAccountStates().size() != list.size()) {
-                    Log.e(LOG_TAG, "[InE] IncomeAndExpense is updated!!!");
-                    iedbh.clean();
-                }
-                iedbh.insert(list);
+                iedbh.replaceAll(list);
 
                 Log.d(LOG_TAG, "[InE] Providing GetIncomeAndExpenseTaskThread from Server!!!");
                 sm(CommandID.CMD_GET_INCOME_AND_EXPENSE, 1, 0, list);
@@ -2307,6 +2300,8 @@ public class WimpleImpl implements IWimpleImpl {
             }
 
             if (RemoteContent.getInstance().download(url, sPath, true)) {
+                // The cache keeps pictures by file: without this the old picture stayed.
+                DrawableBitmapCache.forget(sPath);
                 Log.d(LOG_TAG, "Profile Image download is succeed!!!");
             } else {
                 Log.e(LOG_TAG, "Profile Image download is failed!!!");

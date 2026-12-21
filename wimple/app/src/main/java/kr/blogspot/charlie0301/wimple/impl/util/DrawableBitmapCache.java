@@ -89,6 +89,15 @@ public class DrawableBitmapCache {
         }
     }
 
+    /**
+     * Forgets the picture read from [path] without recycling it (a screen may still show
+     * it): the file was written anew and the next read must see the new picture.
+     */
+    public synchronized static void forget(String path) {
+        if (null == path) return;
+        bitmaps.delete(path.hashCode());
+    }
+
     public static void setResource(Resources resources) {
         if (null != DrawableBitmapCache.resources) {
             DrawableBitmapCache.resources.clear();

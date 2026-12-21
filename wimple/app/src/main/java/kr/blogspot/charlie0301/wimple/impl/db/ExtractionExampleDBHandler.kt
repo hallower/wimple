@@ -40,7 +40,10 @@ class ExtractionExampleDBHandler @JvmOverloads constructor(
         val notificationTitle: String = ""
     )
 
-    private val helper = Helper(context.applicationContext)
+    // One open database per file for the whole app. Every `XxxDBHandler(ctx)` used to open
+    // a connection of its own and never close it: dozens of them over a session, and writes
+    // from separate connections that could find the file locked by each other.
+    private val helper = sharedHelper(context.applicationContext)
 
     /**
      * Insert a confirmed extraction example. Dedup key is `(normalize(text), kind)` — same
@@ -266,6 +269,18 @@ class ExtractionExampleDBHandler @JvmOverloads constructor(
 
     companion object {
         private const val DB_NAME = "wimple_extraction.db"
+
+        // One helper, with the full path it was opened at. The app has one data folder; a
+        // test has a fresh one, and its helper then replaces the last test's (kept, the last
+        // test's whole app would stay in memory with it).
+        private var shared: Pair<String, Helper>? = null
+
+        @Synchronized
+        private fun sharedHelper(ctx: Context): Helper {
+            val path = ctx.getDatabasePath(DB_NAME).absolutePath
+            shared?.let { (p, h) -> if (p == path) return h else h.close() }
+            return Helper(ctx).also { shared = path to it }
+        }
         private const val DB_VERSION = 2
 
         /**

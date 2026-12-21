@@ -39,7 +39,10 @@ class MerchantMappingDBHandler(context: Context, dbName: String = storeName(cont
     // dbName: by default the store of the working ledger, see [storeName]. Issue #26 shadow
     // mode keeps its own mapping table in ShadowEvalDBHandler.DB_NAME so rule-engine learning
     // on an AI phone never touches the real mappings.
-    private val helper = Helper(context.applicationContext, dbName)
+    // One open database per file for the whole app. Every `XxxDBHandler(ctx)` used to open
+    // a connection of its own and never close it: dozens of them over a session, and writes
+    // from separate connections that could find the file locked by each other.
+    private val helper = sharedHelper(context.applicationContext, dbName)
 
     /**
      * Insert a new mapping or, if (merchantNorm, kind) already exists, overwrite the account
@@ -247,9 +250,10 @@ class MerchantMappingDBHandler(context: Context, dbName: String = storeName(cont
         helper.writableDatabase.delete(PAIR_TABLE_NAME, null, null)
     }
 
-    /** Closes the file; only needed before it is deleted. */
-    @Synchronized
-    fun close() = helper.close()
+    /** Closes the file for every handler of it; only needed before it is deleted. */
+    fun close() = synchronized(helpers) {
+        helpers.entries.removeAll { (_, s) -> if (s.helper === helper) { s.helper.close(); true } else false }
+    }
 
     private fun cursorToMapping(c: android.database.Cursor) = Mapping(
         merchantNorm = c.getString(c.getColumnIndexOrThrow(COL_MERCHANT_NORM)),
@@ -306,6 +310,18 @@ class MerchantMappingDBHandler(context: Context, dbName: String = storeName(cont
     companion object {
         private const val DB_NAME = "wimple_review.db"
         private const val DB_VERSION = 1
+
+        // One helper per file name, with the full path it was opened at. The app has one
+        // data folder; a test has a fresh one, and its helper then replaces the last test's
+        // (kept, the last test's whole app would stay in memory with it).
+        private class Shared(val path: String, val helper: Helper)
+        private val helpers = HashMap<String, Shared>()
+
+        private fun sharedHelper(ctx: Context, name: String): Helper = synchronized(helpers) {
+            val path = ctx.getDatabasePath(name).absolutePath
+            helpers[name]?.let { if (it.path == path) return it.helper else it.helper.close() }
+            Helper(ctx, name).also { helpers[name] = Shared(path, it) }
+        }
 
         // ---- one store per ledger ----
         //

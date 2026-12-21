@@ -168,6 +168,24 @@ class SplashScreenActivityTest {
         assertEquals(app.getString(R.string.notice_need_auth), ShadowToast.getTextOfLatestToast())
     }
 
+    /**
+     * Reopened from Recents, the task starts again with the intent that asked for the new
+     * login. The user has signed in since: that login stays.
+     */
+    @Test
+    fun authAgain_broughtBackByRecents_keepsTheNewLogin() {
+        agreeTerms(app)
+        seedSession(app, sectionId = "s1")
+
+        launch(
+            Intent(app, SplashScreenActivity::class.java).putExtra("auth_again", "")
+                .addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
+        ).get()
+
+        assertTrue(wimple.isAuthed)
+        assertEquals("tok", authPrefs(app).getString("token", null))
+    }
+
     // -------------------- login page --------------------
 
     @Test

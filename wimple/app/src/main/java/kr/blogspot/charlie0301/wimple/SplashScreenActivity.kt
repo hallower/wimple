@@ -71,7 +71,12 @@ class SplashScreenActivity : AppCompatActivity() {
 
         // double check if app is restarted by force
         val intent = intent
-        if (intent.hasExtra("auth_again")) {
+        // The restart that asked for a new login is the task's first screen, and Recents
+        // opens a task with its first intent again: reopened from Recents after the user had
+        // signed in anew, that intent dropped the new login. The request is only acted on
+        // when it is new, not when Recents or a recreated screen brings it back.
+        val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (intent.hasExtra("auth_again") && !fromHistory && savedInstanceState == null) {
             Log.e(LOG_TAG, "Need to do Auth again, clean auth!!!")
 
             binding.webview.clearHistory()
