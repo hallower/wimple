@@ -136,13 +136,8 @@ object BankNotifications {
     private fun sameNotification(o: JSONObject?, pkg: String, title: String, text: String): Boolean =
         o != null && o.optString("p") == pkg && o.optString("title") == title && o.optString("text") == text
 
-    private fun isRepost(arr: JSONArray, pkg: String, title: String, text: String, time: Long): Boolean {
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i)
-            if (o != null && o.optLong("t") == time && sameNotification(o, pkg, title, text)) return true
-        }
-        return false
-    }
+    private fun isRepost(arr: JSONArray, pkg: String, title: String, text: String, time: Long): Boolean =
+        indexOfItem(arr, pkg, title, text, time) >= 0
 
     /**
      * [arr] without its oldest entries beyond [max]. Forwarding that keeps failing (logged
@@ -181,6 +176,53 @@ object BankNotifications {
     fun pendingCount(ctx: Context): Int = loadArray(prefs(ctx), KEY_PENDING_JSON).length()
 
     fun hasAnyUnsent(ctx: Context): Boolean = count(ctx) > 0 || pendingCount(ctx) > 0
+
+    /**
+     * Everything that has not reached Whooing yet, oldest first: what waits for a retry
+     * after a failed send, then what was never tried.
+     */
+    @Synchronized
+    fun getUnsent(ctx: Context): List<StoredNotification> = getPending(ctx) + getAll(ctx)
+
+    /**
+     * Removes [item] from whichever store holds it and tells whether it was there. By what
+     * the notification is, not by a position: a send moves notifications between the stores
+     * while a list of them is on the screen.
+     */
+    @Synchronized
+    fun remove(ctx: Context, item: StoredNotification): Boolean {
+        val prefs = prefs(ctx)
+        for (key in arrayOf(KEY_STORED_JSON, KEY_PENDING_JSON)) {
+            val arr = loadArray(prefs, key)
+            val at = indexOfItem(arr, item.packageName, item.title, item.text, item.time)
+            if (at < 0) continue
+            arr.remove(at)
+            prefs.edit().putString(key, arr.toString()).apply()
+            return true
+        }
+        return false
+    }
+
+    /**
+     * Clears what waits to be sent and leaves the unsupported list alone (it has its own
+     * "clear all"). Like [clear], a send that is out does not bring anything back.
+     */
+    @Synchronized
+    fun clearUnsent(ctx: Context) {
+        clearEpoch++
+        prefs(ctx).edit()
+            .putString(KEY_STORED_JSON, "[]")
+            .putString(KEY_PENDING_JSON, "[]")
+            .apply()
+    }
+
+    private fun indexOfItem(arr: JSONArray, pkg: String, title: String, text: String, time: Long): Int {
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i)
+            if (o != null && o.optLong("t") == time && sameNotification(o, pkg, title, text)) return i
+        }
+        return -1
+    }
 
     @Synchronized
     fun clear(ctx: Context) {
@@ -426,21 +468,27 @@ object BankNotifications {
             }
         }
 
-        // Rebuild pending with only the items from groups that failed.
-        val newPending = JSONArray()
-        for (i in 0 until pending.length()) {
-            if (i in failedIndices) newPending.put(pending.get(i))
-        }
+        // Take out of pending what this send dealt with, and nothing else. Pending may have
+        // changed while the send was out: a notification sent again from the unsupported list
+        // was added (it must stay), one deleted in the list is gone (it must not come back).
+        val left: Int
         synchronized(this) {
             if (epoch != clearEpoch) {
                 Log.d(LOG_TAG, "[forward] the stores were cleared during the send; nothing is written back")
                 return false
             }
-            prefs.edit().putString(KEY_PENDING_JSON, newPending.toString()).apply()
+            val current = loadArray(prefs, KEY_PENDING_JSON)
+            for (i in 0 until pending.length()) {
+                if (i in failedIndices) continue
+                val o = pending.optJSONObject(i) ?: continue
+                val at = indexOfItem(current, o.optString("p"), o.optString("title"), o.optString("text"), o.optLong("t"))
+                if (at >= 0) current.remove(at)
+            }
+            prefs.edit().putString(KEY_PENDING_JSON, current.toString()).apply()
+            left = current.length()
         }
-        val clearedCount = pending.length() - newPending.length()
         Log.d(LOG_TAG, "[forward] done: groups=${groups.size}, " +
-            "totalRecognized=$totalRecognized, cleared=$clearedCount, preservedForRetry=${newPending.length()}")
+            "totalRecognized=$totalRecognized, sent=${pending.length() - failedIndices.size}, preservedForRetry=$left")
 
         // "Success" = no group failed. Partial success (some recognized, some not recognized
         // by server) still returns true — those items ARE gone from our side; whether the

@@ -157,7 +157,6 @@ class UnsupportedBankNotificationListActivity : AppCompatActivity() {
 
     private fun sendSelected(ids: Set<String>) {
         val ctx = this
-        Toast.makeText(ctx, R.string.bank_noti_sending, Toast.LENGTH_SHORT).show()
         // Per spec: items the user explicitly chose are removed from the rejected list as
         // soon as the send is initiated. If the server rejects them again, they re-enter
         // via the normal 400-handling path in BankNotifications.doSynchronousSend.
@@ -166,13 +165,14 @@ class UnsupportedBankNotificationListActivity : AppCompatActivity() {
             Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
             refresh()
         }
-        if (!started) {
-            // Either nothing matched or auth/in-progress check blocked us — refresh so the UI
-            // reflects whatever state the store is now in.
-            refresh()
-        } else {
-            refresh()
-        }
+        // Not started: another send is out, or the ledger is not loaded yet. The chosen ones
+        // have left this list all the same and wait with the others for the next send.
+        Toast.makeText(
+            ctx,
+            if (started) R.string.bank_noti_sending else R.string.bank_noti_resend_queued,
+            Toast.LENGTH_SHORT
+        ).show()
+        refresh()
     }
 
     private inner class NotificationAdapter : BaseAdapter() {

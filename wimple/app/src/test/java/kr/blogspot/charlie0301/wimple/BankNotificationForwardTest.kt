@@ -176,6 +176,51 @@ class BankNotificationForwardTest {
         assertEquals("nothing of the old account is left for review either", 0, BankNotifications.rejectedCount(app))
     }
 
+    /**
+     * A notification the user sends again from the unsupported list while another send is
+     * out joins the waiting ones. The send that was out used to overwrite them with its own
+     * result, and the notification was gone from both lists.
+     */
+    @Test
+    fun aRejectedNotificationResentDuringAnotherSend_isNotLost() {
+        fake.custom[outside] = """{"code":400,"message":"지원하지 않는 형식입니다."}"""
+        assertTrue(forward())
+        val rejected = BankNotifications.getRejected(app)
+        assertEquals(2, rejected.size)
+
+        BankNotifications.add(app, kakao, "카카오뱅크", "출금 7,000원", "입출금통장(4321) → 서점베타", 1_797_815_000_000L)
+        fake.delays[outside] = 600
+        fake.custom[outside] = """{"code":200,"rest_of_api":"180","results":{"cnt":1}}"""
+        var done: Boolean? = null
+        assertTrue(BankNotifications.forwardToWhooing(app) { done = it })
+        drainUntil { fake.count("POST", outside) == 2 }
+
+        assertFalse("the other send is still out", BankNotifications.resendRejectedByIds(app, rejected.map { it.id }.toSet()))
+        drainUntil { done != null }
+
+        assertEquals(true, done)
+        assertEquals("out of the unsupported list", 0, BankNotifications.rejectedCount(app))
+        assertEquals(listOf("입금 10,000원", "출금 3,000원"), BankNotifications.getPending(app).map { it.title })
+    }
+
+    /** A notification deleted in the list while a send is out and failing does not come back. */
+    @Test
+    fun deletingAWaitingNotificationDuringAFailingSend_staysDeleted() {
+        fake.delays[outside] = 600
+        fake.custom[outside] = """{"code":500,"message":"server"}"""
+        var done: Boolean? = null
+        assertTrue(BankNotifications.forwardToWhooing(app) { done = it })
+        drainUntil { fake.requested("POST", outside) }
+
+        val first = BankNotifications.getUnsent(app).first()
+        assertEquals("입금 10,000원", first.title)
+        assertTrue(BankNotifications.remove(app, first))
+        drainUntil { done != null }
+
+        assertEquals(listOf("출금 3,000원"), BankNotifications.getUnsent(app).map { it.title })
+        assertFalse("already gone", BankNotifications.remove(app, first))
+    }
+
     @Test
     fun accepted_clearsTheNotifications() {
         fake.custom[outside] = """{"code":200,"rest_of_api":"180","results":{"cnt":2}}"""

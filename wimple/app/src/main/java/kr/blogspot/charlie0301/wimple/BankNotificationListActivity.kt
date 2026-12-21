@@ -11,7 +11,6 @@ import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.ListView
 import android.widget.TextView
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 import kr.blogspot.charlie0301.wimple.impl.BankNotifications
@@ -38,10 +37,12 @@ class BankNotificationListActivity : AppCompatActivity() {
         listView.adapter = adapter
 
         listView.setOnItemLongClickListener { _, _, position, _ ->
+            // The notification itself, not its row: a send may reorder the stores before the OK.
+            val item = adapter.itemOrNull(position) ?: return@setOnItemLongClickListener true
             AlertDialog.Builder(this)
                 .setMessage(R.string.bank_noti_list_delete_confirm)
                 .setPositiveButton(android.R.string.ok) { _, _ ->
-                    BankNotifications.removeAt(this, position)
+                    BankNotifications.remove(this, item)
                     refresh()
                 }
                 .setNegativeButton(android.R.string.cancel, null)
@@ -76,24 +77,16 @@ class BankNotificationListActivity : AppCompatActivity() {
     }
 
     private fun sendNow() {
-        if (!BankNotifications.hasAnyUnsent(this)) {
-            Toast.makeText(this, R.string.bank_noti_send_none, Toast.LENGTH_SHORT).show()
-            return
-        }
-        Toast.makeText(this, R.string.bank_noti_sending, Toast.LENGTH_SHORT).show()
-        BankNotifications.forwardToWhooing(this) { success ->
-            val msg = if (success) R.string.bank_noti_toast_sent else R.string.bank_noti_toast_send_failed
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-            refresh()
-        }
+        BankNotificationSendNow.run(this) { refresh() }
+        refresh()
     }
 
     private fun confirmClearAll() {
-        if (BankNotifications.count(this) == 0) return
+        if (!BankNotifications.hasAnyUnsent(this)) return
         AlertDialog.Builder(this)
             .setMessage(R.string.bank_noti_clear_confirm)
             .setPositiveButton(android.R.string.ok) { _, _ ->
-                BankNotifications.clear(this)
+                BankNotifications.clearUnsent(this)
                 refresh()
             }
             .setNegativeButton(android.R.string.cancel, null)
@@ -111,9 +104,11 @@ class BankNotificationListActivity : AppCompatActivity() {
         private var items: List<BankNotifications.StoredNotification> = emptyList()
 
         fun reload() {
-            items = BankNotifications.getAll(this@BankNotificationListActivity)
+            items = BankNotifications.getUnsent(this@BankNotificationListActivity)
             notifyDataSetChanged()
         }
+
+        fun itemOrNull(position: Int) = items.getOrNull(position)
 
         override fun getCount() = items.size
         override fun getItem(position: Int) = items[position]

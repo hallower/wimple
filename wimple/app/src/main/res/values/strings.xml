@@ -205,6 +205,8 @@
     <string name="bank_noti_access_toast_find_app">목록에서 \"%1$s\"를 찾아 스위치를 켜주세요.</string>
     <string name="bank_noti_access_settings_open_failed">시스템 설정을 여는 데 실패했습니다. 수동으로 \'설정 > 알림 > 알림 접근\'에서 활성화해 주세요.</string>
     <string name="bank_noti_sending">전송 중…</string>
+    <string name="bank_noti_send_not_started">지금은 전송을 시작할 수 없습니다. 잠시 후 다시 시도하세요.</string>
+    <string name="bank_noti_resend_queued">다음 전송 때 함께 보냅니다.</string>
     <string name="bank_noti_service_label">Wimple 은행 알림 수집</string>
     <string name="bank_noti_add_app_title">앱 목록에서 추가</string>
     <string name="bank_noti_add_app_summary">설치된 앱 목록에서 감지할 은행·카드 앱을 직접 선택합니다.</string>

@@ -203,6 +203,8 @@
     <string name="bank_noti_access_toast_find_app">Find \"%1$s\" in the list and enable its switch.</string>
     <string name="bank_noti_access_settings_open_failed">Failed to open system settings. Please enable it manually in Settings &gt; Notifications &gt; Notification Access.</string>
     <string name="bank_noti_sending">Sending…</string>
+    <string name="bank_noti_send_not_started">Can\'t send right now. Please try again in a moment.</string>
+    <string name="bank_noti_resend_queued">They will go with the next send.</string>
     <string name="bank_noti_service_label">Wimple Bank Notification Capture</string>
     <string name="bank_noti_add_app_title">Add from Installed Apps</string>
     <string name="bank_noti_add_app_summary">Pick additional bank/card apps directly from the list of installed apps.</string>

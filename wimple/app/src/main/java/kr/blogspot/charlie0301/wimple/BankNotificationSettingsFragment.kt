@@ -56,15 +56,7 @@ class BankNotificationSettingsFragment : PreferenceFragmentCompat() {
         findPreference<Preference>(BankNotificationListener.KEY_BANK_NOTI_SEND_NOW)?.onPreferenceClickListener =
             OnPreferenceClickListener {
                 val ctx = context ?: return@OnPreferenceClickListener false
-                if (!BankNotifications.hasAnyUnsent(ctx)) {
-                    Toast.makeText(ctx, R.string.bank_noti_send_none, Toast.LENGTH_SHORT).show()
-                    return@OnPreferenceClickListener false
-                }
-                Toast.makeText(ctx, R.string.bank_noti_sending, Toast.LENGTH_SHORT).show()
-                BankNotifications.forwardToWhooing(ctx) { success ->
-                    val msg = if (success) R.string.bank_noti_toast_sent else R.string.bank_noti_toast_send_failed
-                    Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
-                }
+                BankNotificationSendNow.run(ctx)
                 false
             }
 
