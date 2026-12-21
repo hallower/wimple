@@ -76,7 +76,10 @@ object ConfirmBookings {
         ) { status, _ -> done(status) }
     }
 
-    fun isInFlight(itemId: String): Boolean = synchronized(inFlight) { inFlight.containsKey(itemId) }
+    /** True for the row that started a request and, for a merged transfer, its partner leg. */
+    fun isInFlight(itemId: String): Boolean = synchronized(inFlight) {
+        inFlight.containsKey(itemId) || inFlight.values.any { it.partnerItem?.id == itemId }
+    }
 
     fun stateOf(item: LocalReviewQueue.ReviewItem): State {
         val at = item.bookingAt ?: return State.NONE
@@ -100,7 +103,7 @@ object ConfirmBookings {
         val app = ctx.applicationContext
         val booking = Booking(item, partnerItem, result, lAcc, rAcc, clock())
         synchronized(inFlight) {
-            if (inFlight.containsKey(item.id)) return false
+            if (isInFlight(item.id) || (partnerItem != null && isInFlight(partnerItem.id))) return false
             inFlight[item.id] = booking
         }
         LocalReviewQueue.setBooking(app, item.id, booking.startedAt)
@@ -120,7 +123,8 @@ object ConfirmBookings {
     }
 
     private fun complete(app: Context, booking: Booking, status: Boolean) {
-        synchronized(inFlight) { inFlight.remove(booking.item.id) }
+        // Queue first, in-flight set last: a refresh in between must not read the row as
+        // "answer lost" (mark still set, nothing in flight).
         if (status) {
             try {
                 learn(app, booking)
@@ -134,6 +138,7 @@ object ConfirmBookings {
             LocalReviewQueue.setBooking(app, booking.item.id, null)
             booking.partnerItem?.let { LocalReviewQueue.setBooking(app, it.id, null) }
         }
+        synchronized(inFlight) { inFlight.remove(booking.item.id) }
         mainHandler.post { listener?.onOutcome(Outcome(booking, status)) }
     }
 

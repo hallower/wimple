@@ -6,6 +6,7 @@ import androidx.annotation.VisibleForTesting
 import com.google.mlkit.genai.prompt.Generation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kr.blogspot.charlie0301.wimple.impl.db.ExtractionExampleDBHandler
 import kr.blogspot.charlie0301.wimple.impl.db.MerchantMappingDBHandler
@@ -355,10 +356,13 @@ object BankNotificationClassifier {
 
     // Pairing direction: a notification that says the movement with a verb ("송금했어요",
     // "받았어요") has a direction too, so two same-amount 송금 alerts are never one transfer.
-    private fun isOutflowOrSent(text: String): Boolean =
-        isOutflow(text) || RuleBasedExtractor.verbKind(text) == "expense"
-    private fun isInflowOrReceived(text: String): Boolean =
-        isInflow(text) || RuleBasedExtractor.verbKind(text) == "income"
+    // A pay-money top-up ("50,000원 충전") is the receiving leg of a bank withdrawal. An
+    // explicit 입금/출금 marker wins over a verb ("[입금] … 송금인 홍길동" is a deposit).
+    internal fun isOutflowOrSent(text: String): Boolean =
+        isOutflow(text) || (!isInflow(text) && !TOPUP_REGEX.containsMatchIn(text) && RuleBasedExtractor.verbKind(text) == "expense")
+    internal fun isInflowOrReceived(text: String): Boolean =
+        isInflow(text) || (!isOutflow(text) && (TOPUP_REGEX.containsMatchIn(text) || RuleBasedExtractor.verbKind(text) == "income"))
+    private val TOPUP_REGEX = Regex("충전")
 
     private fun sameAmount(a: Double, b: Double): Boolean =
         max(a, b) > 0.0 && abs(a - b) <= max(a, b) * PAIR_AMOUNT_TOLERANCE
@@ -652,15 +656,19 @@ object BankNotificationClassifier {
      * 오탐 방지를 위해 계좌 토큰이 텍스트에 포함되는 방향(단방향)만 허용한다.
      */
     private fun resolveAccountByHangulToken(text: String, pool: List<Account>): Account? {
-        val textWords = HANGUL_WORD_REGEX.findAll(text).map { it.value }
-            .filterNot { it in COMMON_NON_BANK_WORDS || it in GENERIC_ACCOUNT_WORDS }
-            .toList()
+        val textWords = hangulWords(text)
         if (textWords.isEmpty()) return null
         return pool.firstOrNull { acc ->
             val tokens = accountBankTokens(acc.title)
             tokens.isNotEmpty() && textWords.any { word -> tokens.any { tok -> word.contains(tok) } }
         }
     }
+
+    /** The 2+ letter Hangul words of [text] that can name a bank (generic words dropped). */
+    private fun hangulWords(text: String): List<String> =
+        HANGUL_WORD_REGEX.findAll(text).map { it.value }
+            .filterNot { it in COMMON_NON_BANK_WORDS || it in GENERIC_ACCOUNT_WORDS }
+            .toList()
 
     /**
      * 알림(제목 및 본문)에서 번호 또는 한글 토큰을 통해 등록된 자산/부채 계좌를 조회한다.
@@ -716,15 +724,21 @@ object BankNotificationClassifier {
         // a sibling account at the same bank ("우리은행 적금" for a 우리은행 withdrawal): only a
         // bank token the source account doesn't share counts here. A sibling can still be
         // named by its number fragment or its full title below.
-        val sourceTokens = accountBankTokens(source.title).toSet()
+        val sourceTokens = accountBankTokens(source.title)
+        // "우리은행" is the source's bank whether the source is "우리은행주012" or "우리은행적금".
+        fun ownBank(token: String) = sourceTokens.any { it.contains(token) || token.contains(it) }
         val counterparty = pool.firstOrNull { acc ->
-            acc.id != source.id && accountBankTokens(acc.title).any { it !in sourceTokens && combined.contains(it) }
+            acc.id != source.id && accountBankTokens(acc.title).any { !ownBank(it) && combined.contains(it) }
         } ?: pool.firstOrNull { acc ->
             acc.id != source.id && accountNumberFragments(acc.title).any { numberFragmentAppears(withoutOldAccountNumbers(item.text), it) }
-        } ?: pool.firstOrNull { acc ->
-            // Task 2: 상대 계좌도 한글 토큰으로 폴백 (same-bank siblings excluded as above)
-            acc.id != source.id && accountBankTokens(acc.title).any { it !in sourceTokens } &&
-                resolveAccountByHangulToken(combined, listOf(acc)) != null
+        } ?: run {
+            // Task 2: 상대 계좌도 한글 토큰으로 폴백 — only on tokens that are not the source's bank
+            val words = hangulWords(combined)
+            pool.firstOrNull { acc ->
+                acc.id != source.id && accountBankTokens(acc.title).any { tok ->
+                    !ownBank(tok) && words.any { it.contains(tok) }
+                }
+            }
         } ?: return null
 
         val markerSrc = "${item.title} ${item.text}"
@@ -776,8 +790,8 @@ object BankNotificationClassifier {
     ): Result? {
         val partner = findTransferPartner(item, queue, amountOf(item) ?: extracted.amount) ?: return null
         val itemText = "${item.title} ${item.text}"
-        val itemOutflow = isOutflow(itemText)
-        val itemInflow = isInflow(itemText)
+        val itemOutflow = isOutflowOrSent(itemText)
+        val itemInflow = isInflowOrReceived(itemText)
 
         val pool = accounts.filter { it.what == "assets" || it.what == "liabilities" }
         // 계좌 특정 시도: 양쪽 모두 resolve 되면 계좌 쌍까지 제안
@@ -1182,8 +1196,9 @@ object BankNotificationClassifier {
     ): String? {
         val haystack = "${item.appLabel} ${item.title} ${item.text}".lowercase()
         val itemName = mi.item.orEmpty()
+        // Two Latin letters ("kt" of "핸드폰(KT)") match inside too many words; Hangul pairs are fine.
         val nameWords = itemName.lowercase().split(MONTHLY_NAME_SPLIT_REGEX)
-            .filter { it.length >= 2 && it !in MONTHLY_GENERIC_WORDS }
+            .filter { it.length >= 2 && it !in MONTHLY_GENERIC_WORDS && !(it.length == 2 && it.all { c -> c in 'a'..'z' }) }
         nameWords.firstOrNull { it in haystack }?.let { return "item name '$it' in text" }
         val merchant = extracted.merchant?.trim()?.lowercase().orEmpty()
         if (merchant.length >= 2 && merchant in itemName.lowercase()) return "merchant '$merchant' in item name"
@@ -1412,7 +1427,7 @@ object BankNotificationClassifier {
             resultJson = result.toJson(),
             durationMs = System.currentTimeMillis() - started
         )
-        withContext(Dispatchers.IO) { AiClassificationLog.record(ctx, entry) }
+        withContext(NonCancellable + Dispatchers.IO) { AiClassificationLog.record(ctx, entry) }
         return result
     }
 

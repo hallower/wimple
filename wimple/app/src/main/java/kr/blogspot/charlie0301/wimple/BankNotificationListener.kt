@@ -31,7 +31,6 @@ class BankNotificationListener : NotificationListenerService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     // The review queue is a JSON blob rewritten on every add; one worker keeps that (and its
     // ordering) off the main thread the system delivers notifications on.
-    private val queueWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
@@ -62,8 +61,10 @@ class BankNotificationListener : NotificationListenerService() {
         // Strip Unicode bidi-isolation marks (U+2068 FSI / U+2069 PDI). Pixel and One UI wrap
         // notification text with these for RTL-safety; they're invisible but defeat parsers
         // that anchor on a bank label at the start of the line.
-        val title = rawTitle.stripBidiMarks()
-        val text = rawText.stripBidiMarks()
+        // NFKC: full-width digits and decomposed Hangul become the forms every parser here
+        // expects, in the stored text as well as in the pre-filter below.
+        val title = java.text.Normalizer.normalize(rawTitle.stripBidiMarks(), java.text.Normalizer.Form.NFKC)
+        val text = java.text.Normalizer.normalize(rawText.stripBidiMarks(), java.text.Normalizer.Form.NFKC)
 
         if (title.isBlank() && text.isBlank()) return
 
@@ -149,6 +150,8 @@ class BankNotificationListener : NotificationListenerService() {
 
     companion object {
         private const val LOG_TAG = "BankNotiListener"
+        // One for the process: the service may be bound and unbound many times.
+        private val queueWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
 
         // SharedPreferences key string is unchanged ("pref_bankNotiEnable") so existing
         // installations don't lose their forward toggle state. The Kotlin name is what's

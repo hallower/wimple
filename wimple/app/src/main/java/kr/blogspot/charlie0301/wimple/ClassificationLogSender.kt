@@ -55,6 +55,13 @@ object ClassificationLogSender {
         // No resolveActivity() gate: under package visibility it answered null for every mail
         // app and the log could never be sent. The chooser resolves on its own; a device with
         // no mail app at all throws, which is the only "no email app" case.
+        // createChooser() never throws: with no mail app it shows an empty chooser. The
+        // manifest <queries> entries make this lookup answer truthfully on Android 11+.
+        val canSend = activity.packageManager.queryIntentActivities(intent, 0).isNotEmpty()
+        if (!canSend) {
+            Toast.makeText(activity, R.string.ai_log_consent_no_email_app, Toast.LENGTH_LONG).show()
+            return
+        }
         try {
             activity.startActivity(
                 Intent.createChooser(intent, activity.getString(R.string.dev_ai_log_export_chooser))

@@ -271,6 +271,14 @@ class MerchantMappingDBHandler(context: Context, dbName: String = DB_NAME) {
                 db.execSQL(CREATE_PAIR_TABLE)
                 if (!hasColumn(db, PAIR_TABLE_NAME, COL_LAST_USED)) {
                     db.execSQL("ALTER TABLE $PAIR_TABLE_NAME ADD COLUMN $COL_LAST_USED INTEGER NOT NULL DEFAULT 0")
+                    // Rows from before the column existed must not drop out of the 180-day
+                    // window at once: date them from their mapping, or from now.
+                    db.execSQL(
+                        "UPDATE $PAIR_TABLE_NAME SET $COL_LAST_USED = COALESCE(" +
+                            "(SELECT MAX(m.$COL_LAST_USED) FROM $TABLE_NAME m WHERE m.$COL_MERCHANT_NORM = $PAIR_TABLE_NAME.$COL_MERCHANT_NORM), ?)" +
+                            " WHERE $COL_LAST_USED = 0",
+                        arrayOf<Any>(System.currentTimeMillis())
+                    )
                 }
             }
         }

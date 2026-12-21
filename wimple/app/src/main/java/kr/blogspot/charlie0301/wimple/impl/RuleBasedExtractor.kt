@@ -80,7 +80,8 @@ internal object RuleBasedExtractor {
 
     // Stage 4: notifications that state the movement as a verb instead of 입금/출금
     // ("홍길동님께 12,000원 송금했어요", "12,000원 받았어요", "페이머니 50,000원 충전").
-    private val RECEIVE_VERB_REGEX = Regex("받았|받기 완료|받으셨")
+    // "홍길동님이 50,000원 보냈어요": the other person sent, so this side received.
+    private val RECEIVE_VERB_REGEX = Regex("받았|받기 완료|받으셨|님이[^\\n]{0,20}보냈")
     private val SEND_VERB_REGEX = Regex("송금|보냈|보내기 완료|충전")
 
     /** Kind from a movement verb: received → income; sent / topped up → expense. */

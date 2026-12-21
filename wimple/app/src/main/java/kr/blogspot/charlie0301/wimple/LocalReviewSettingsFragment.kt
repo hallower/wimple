@@ -213,6 +213,11 @@ class LocalReviewSettingsFragment : PreferenceFragmentCompat() {
             @Suppress("UNCHECKED_CAST")
             val newSelected = (newValue as? Set<String>) ?: return@OnPreferenceChangeListener true
             val oldSelected = prefs.getStringSet(BankNotificationListener.KEY_BANK_NOTI_APPS, emptySet()) ?: emptySet()
+            appsPref.summary = if (newSelected.isEmpty()) {
+                ctx.getString(R.string.bank_noti_apps_summary_none)
+            } else {
+                ctx.getString(R.string.bank_noti_apps_summary_count, newSelected.size)
+            }
             val removed = oldSelected - newSelected
             if (removed.isEmpty()) return@OnPreferenceChangeListener true
 

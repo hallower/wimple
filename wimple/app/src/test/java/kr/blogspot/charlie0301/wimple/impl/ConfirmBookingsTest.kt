@@ -104,6 +104,21 @@ class ConfirmBookingsTest {
     }
 
     @Test
+    fun mergedTransfer_bothLegsAreInFlight_untilTheAnswer() {
+        val a = queued()
+        LocalReviewQueue.add(ctx, "com.smg.spbs", "MG새마을금고", "", "[입금] 3,500원 홍길동", t + 1)
+        val b = LocalReviewQueue.getAll(ctx).last()
+        assertTrue(ConfirmBookings.submit(ctx, a, result, food, card, partnerItem = b))
+        assertTrue(ConfirmBookings.isInFlight(a.id))
+        assertTrue("the partner leg is in flight too", ConfirmBookings.isInFlight(b.id))
+        assertEquals(ConfirmBookings.State.IN_FLIGHT, ConfirmBookings.stateOf(row(b.id)!!))
+        assertFalse("the partner can't start its own request", ConfirmBookings.submit(ctx, b, result, food, card))
+        answer(true)
+        assertNull(row(a.id)); assertNull(row(b.id))
+        assertFalse(ConfirmBookings.isInFlight(b.id))
+    }
+
+    @Test
     fun failure_clearsMark_keepsRow() {
         val item = queued()
         assertTrue(ConfirmBookings.submit(ctx, item, result, food, card))

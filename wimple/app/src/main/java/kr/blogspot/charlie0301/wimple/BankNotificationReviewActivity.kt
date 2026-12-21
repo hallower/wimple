@@ -613,14 +613,15 @@ class BankNotificationReviewActivity : AppCompatActivity() {
     private fun handleMergeTransfer(item: LocalReviewQueue.ReviewItem, partner: LocalReviewQueue.ReviewItem) {
         val itemText = "${item.title} ${item.text}"
         val partnerText = "${partner.title} ${partner.text}"
-        val itemInflow = BankNotificationClassifier.isInflow(itemText)
-        val partnerInflow = BankNotificationClassifier.isInflow(partnerText)
+        // Same direction reading as the classifier's pairing (markers and movement verbs).
+        val itemInflow = BankNotificationClassifier.isInflowOrReceived(itemText)
+        val partnerInflow = BankNotificationClassifier.isInflowOrReceived(partnerText)
         val (inflowItem, outflowItem) = if (itemInflow && !partnerInflow) {
             item to partner
         } else if (partnerInflow && !itemInflow) {
             partner to item
         } else {
-            if (BankNotificationClassifier.isOutflow(itemText)) partner to item else item to partner
+            if (BankNotificationClassifier.isOutflowOrSent(itemText)) partner to item else item to partner
         }
 
         val accounts = WimpleImpl.getInstance()?.cachedAccounts.orEmpty()
@@ -950,8 +951,13 @@ class BankNotificationReviewActivity : AppCompatActivity() {
                 R.id.btn_dismiss, R.id.btn_retry, R.id.btn_monthly_link, R.id.btn_manual_entry,
                 R.id.btn_confirm_as_is, R.id.btn_confirm
             )
+            // Rows are recycled: a view that last showed an in-flight row has these hidden.
+            val alwaysShown = listOf(R.id.btn_dismiss, R.id.btn_monthly_link, R.id.btn_manual_entry)
             when (ConfirmBookings.stateOf(item)) {
-                ConfirmBookings.State.NONE -> hint.visibility = View.GONE
+                ConfirmBookings.State.NONE -> {
+                    hint.visibility = View.GONE
+                    alwaysShown.forEach { view.findViewById<View>(it).visibility = View.VISIBLE }
+                }
                 ConfirmBookings.State.IN_FLIGHT -> {
                     badge.text = getString(R.string.bank_noti_review_state_booking)
                     setBadgePill(badge, STATE_COLOR_NEUTRAL)
@@ -966,6 +972,7 @@ class BankNotificationReviewActivity : AppCompatActivity() {
                     setBadgePill(badge, STATE_COLOR_AMBIGUOUS)
                     hint.text = getString(R.string.bank_noti_review_booking_unknown_hint)
                     hint.visibility = View.VISIBLE
+                    alwaysShown.forEach { view.findViewById<View>(it).visibility = View.VISIBLE }
                 }
             }
         }

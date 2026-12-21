@@ -120,8 +120,9 @@ class BankNotificationConfirmController(
             startNext()
             return
         }
-        if (ConfirmBookings.isInFlight(item.id) || item.bookingAt != null) {
-            // Already sent (possibly from a previous visit); never book a row twice.
+        if (ConfirmBookings.isInFlight(item.id)) {
+            // Already sent; never book a row twice. A row whose answer was lost (mark set, not
+            // in flight) is shown as such and may be sent again once the user has checked.
             toast(activity.getString(R.string.bank_noti_review_confirm_busy))
             startNext()
             return

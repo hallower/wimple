@@ -286,13 +286,15 @@ class MerchantMappingDBHandlerTest {
             db.execSQL("INSERT INTO merchant_pair_history VALUES ('old', 'x1', 'x9')")
         }
         val h = MerchantMappingDBHandler(ctx, name)
-        val now = 400L * 24 * 3600 * 1000
+        val migratedAt = System.currentTimeMillis()
+        val now = migratedAt + 1000L
         h.upsert("old", "expense", "expenses", "x2", "assets", "x9", now = now)
         val rows = h.pairHistory().sortedBy { it.lAccountId }
         assertEquals(2, rows.size)
-        assertEquals("pre-existing row gets last_used 0", 0L, rows[0].lastUsed)
+        assertTrue("pre-existing row is dated from the migration, not 0", rows[0].lastUsed >= migratedAt)
         assertEquals(now, rows[1].lastUsed)
-        assertEquals("the pre-existing row is outside the 180-day window", 1, h.distinctPairCount("old", now = now))
+        assertEquals("both pairs still count after the upgrade", 2, h.distinctPairCount("old", now = now))
+        assertEquals("and age out together", 0, h.distinctPairCount("old", now = now + MerchantMappingDBHandler.PAIR_WINDOW_MS + 1))
     }
 
     @Test

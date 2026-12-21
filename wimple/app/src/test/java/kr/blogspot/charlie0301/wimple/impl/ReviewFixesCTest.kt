@@ -5,6 +5,7 @@ import kr.blogspot.charlie0301.wimple.impl.BankNotificationClassifier.Source
 import kr.blogspot.charlie0301.wimple.impl.BankNotificationClassifier.State
 import kr.blogspot.charlie0301.wimple.model.Account
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -36,6 +37,23 @@ class ReviewFixesCTest {
         val a = item("a", 1_000_000L, "viva.republica.toss", "토스", "", "홍길동님께 50,000원 송금했어요")
         val b = item("b", 1_060_000L, "com.kbankwith.smartbank", "케이뱅크", "", "50,000원 받았어요")
         assertEquals("b", BankNotificationClassifier.findTransferPartner(a, listOf(a, b))?.id)
+    }
+
+    @Test
+    fun pairing_bankWithdrawalAndPayTopUp_pair_andTheTopUpIsTheInflowLeg() {
+        val bank = item("a", 1_000_000L, "com.smg.spbs", "MG새마을금고", "", "[출금] 50,000원 1234-56-78****-9 잔액 1,000원 12/21 09:00 토스")
+        val pay = item("b", 1_030_000L, "viva.republica.toss", "토스", "", "토스머니 50,000원 충전 완료")
+        assertEquals("b", BankNotificationClassifier.findTransferPartner(bank, listOf(bank, pay))?.id)
+        assertTrue(BankNotificationClassifier.isInflowOrReceived("${pay.title} ${pay.text}"))
+        assertTrue(BankNotificationClassifier.isOutflowOrSent("${bank.title} ${bank.text}"))
+    }
+
+    @Test
+    fun pairing_depositNamingTheSender_isStillADeposit() {
+        val t = "[입금] 50,000원 송금인 홍길동"
+        assertTrue(BankNotificationClassifier.isInflowOrReceived(t))
+        assertFalse(BankNotificationClassifier.isOutflowOrSent(t))
+        assertTrue(BankNotificationClassifier.isInflowOrReceived("홍길동님이 50,000원 보냈어요"))
     }
 
     // ---------- C2: the receiver's pre-filter normalizes the text ----------
@@ -100,6 +118,18 @@ class ReviewFixesCTest {
         assertNotNull(r)
         assertEquals("x3", r!!.leftAccountId)
         assertEquals("x1", r.rightAccountId)
+    }
+
+    @Test
+    fun transfer_sameBankSibling_isNotPickedWhenTheSourceIsTheSavingsAccount() {
+        val savings = account("assets", "x2", "우리은행적금")
+        val main = account("assets", "x1", "우리은행주012")
+        val extracted = BankNotificationClassifier.ExtractedFields("expense", null, 50_000.0)
+        // The notifying account carries no number the text names, so the bank name alone
+        // must not make the other 우리은행 account the counterparty.
+        val item = item("c", 0L, "com.wooribank.smart.npib", "우리WON뱅킹", "",
+            "[출금] 50,000원 우리은행적금 잔액 1,000,000원 12/21 09:00 우리은행 홍길동")
+        assertNull(BankNotificationClassifier.detectTransfer(item, extracted, listOf(savings, main), mutableListOf()))
     }
 
     // ---------- C6: tail rules stop at the next separator, amounts are never merchants ----------
