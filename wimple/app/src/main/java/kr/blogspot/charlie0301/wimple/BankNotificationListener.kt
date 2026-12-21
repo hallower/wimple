@@ -153,6 +153,16 @@ class BankNotificationListener : NotificationListenerService() {
         }
     }
 
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        connected = true
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        connected = false
+    }
+
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         // no-op
     }
@@ -241,8 +251,40 @@ class BankNotificationListener : NotificationListenerService() {
                 ctx.contentResolver,
                 "enabled_notification_listeners"
             ) ?: return false
-            val me = ctx.packageName
-            return flat.split(":").any { it.contains(me) }
+            return grants(flat, ctx.packageName)
         }
+
+        /**
+         * Whether the system's list of notification listeners names this app. Matched by
+         * package: an app whose name only starts with ours used to count as us.
+         */
+        @androidx.annotation.VisibleForTesting
+        internal fun grants(flat: String, packageName: String): Boolean =
+            flat.split(":").any { android.content.ComponentName.unflattenFromString(it)?.packageName == packageName }
+
+        /** Whether the system has this listener connected in this process. */
+        @Volatile
+        var connected = false
+            private set
+
+        /**
+         * Access is granted but the listener is not connected: the system can drop it (an
+         * update, a crash, memory) and only binds it again much later, if at all. Bank
+         * notifications that came meanwhile were never seen.
+         */
+        fun rebindIfDropped(ctx: Context): Boolean {
+            if (connected || !isNotificationAccessGranted(ctx)) return false
+            return try {
+                requestRebind(android.content.ComponentName(ctx, BankNotificationListener::class.java))
+                Log.i(LOG_TAG, "listener not connected; asked the system to bind it again")
+                true
+            } catch (e: RuntimeException) {
+                Log.w(LOG_TAG, "rebind refused: ${e.javaClass.simpleName}")
+                false
+            }
+        }
+
+        @androidx.annotation.VisibleForTesting
+        internal fun setConnectedForTest(value: Boolean) { connected = value }
     }
 }

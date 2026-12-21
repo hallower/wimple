@@ -45,6 +45,9 @@ object ClassificationBackupManager {
     // The ledger the mappings were learned in: account ids are numbered per ledger.
     private const val KEY_SECTION_ID = "whooingSectionId"
 
+    /** The mappings of every ledger but the one in use, each with its ledger id. */
+    private const val KEY_OTHER_LEDGERS = "otherLedgers"
+
     private const val KEY_LAST_BACKUP_CHECK = "pref_classificationBackupLastCheck"
     private const val BACKUP_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L
 
@@ -82,7 +85,84 @@ object ClassificationBackupManager {
     /** True when either learning store holds a row. Reads the databases: call off the UI thread. */
     fun hasLearnedData(ctx: Context): Boolean =
         MerchantMappingDBHandler(ctx).findAll().isNotEmpty() ||
-            ExtractionExampleDBHandler(ctx).findAll().isNotEmpty()
+            ExtractionExampleDBHandler(ctx).findAll().isNotEmpty() ||
+            otherLedgerStores(ctx).values.any { MerchantMappingDBHandler(ctx, it).findAll().isNotEmpty() }
+
+    /** The stores of the ledgers other than the one in use that hold a file, by ledger id. */
+    private fun otherLedgerStores(ctx: Context): Map<String, String> {
+        val working = MerchantMappingDBHandler.workingSection(ctx)
+        val workingFile = MerchantMappingDBHandler.storeName(ctx)
+        return MerchantMappingDBHandler.stores(ctx).filter { (section, file) ->
+            section != working && file != workingFile && ctx.getDatabasePath(file).exists()
+        }
+    }
+
+    private fun mappingsJson(mappings: List<MerchantMappingDBHandler.Mapping>) = JSONArray().apply {
+        mappings.forEach { m ->
+            put(JSONObject().apply {
+                put("merchantNorm", m.merchantNorm)
+                put("kind", m.kind)
+                put("lAccountType", m.lAccountType)
+                put("lAccountId", m.lAccountId)
+                put("rAccountType", m.rAccountType)
+                put("rAccountId", m.rAccountId)
+                put("lastUsed", m.lastUsed)
+                put("hitCount", m.hitCount)
+            })
+        }
+    }
+
+    private fun pairsJson(store: MerchantMappingDBHandler) = JSONArray().apply {
+        store.pairHistory().forEach { p ->
+            put(JSONObject().apply {
+                put("merchantNorm", p.merchantNorm)
+                put("lAccountId", p.lAccountId)
+                put("rAccountId", p.rAccountId)
+                put("lastUsed", p.lastUsed)
+            })
+        }
+    }
+
+    /** Writes [root]'s mappings and pairs into [store]: (written, already newer there). */
+    private fun restoreMappings(store: MerchantMappingDBHandler, root: JSONObject): Pair<Int, Int> {
+        var restored = 0
+        var skipped = 0
+        root.optJSONArray("merchantMappings")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                runCatching {
+                    val o = arr.getJSONObject(i)
+                    store.restore(
+                        MerchantMappingDBHandler.Mapping(
+                            merchantNorm = o.getString("merchantNorm"),
+                            kind = o.getString("kind"),
+                            lAccountType = o.getString("lAccountType"),
+                            lAccountId = o.getString("lAccountId"),
+                            rAccountType = o.getString("rAccountType"),
+                            rAccountId = o.getString("rAccountId"),
+                            lastUsed = o.optLong("lastUsed", 0L),
+                            hitCount = o.optInt("hitCount", 1)
+                        )
+                    )
+                }.onSuccess { written -> if (written) restored++ else skipped++ }
+            }
+        }
+        root.optJSONArray("merchantPairs")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                runCatching {
+                    val o = arr.getJSONObject(i)
+                    store.restorePair(
+                        MerchantMappingDBHandler.PairRow(
+                            merchantNorm = o.getString("merchantNorm"),
+                            lAccountId = o.getString("lAccountId"),
+                            rAccountId = o.getString("rAccountId"),
+                            lastUsed = o.optLong("lastUsed", 0L)
+                        )
+                    )
+                }
+            }
+        }
+        return restored to skipped
+    }
 
     /**
      * Opportunistic periodic backup: call from a low-frequency app-open hook. No-ops unless
@@ -140,29 +220,19 @@ object ClassificationBackupManager {
             currentUserId()?.let { put(KEY_USER_ID, it) }
             MerchantMappingDBHandler.workingSection(ctx).takeIf { it.isNotBlank() }
                 ?.let { put(KEY_SECTION_ID, it) }
-            put("merchantMappings", JSONArray().apply {
-                mappings.forEach { m ->
-                    put(JSONObject().apply {
-                        put("merchantNorm", m.merchantNorm)
-                        put("kind", m.kind)
-                        put("lAccountType", m.lAccountType)
-                        put("lAccountId", m.lAccountId)
-                        put("rAccountType", m.rAccountType)
-                        put("rAccountId", m.rAccountId)
-                        put("lastUsed", m.lastUsed)
-                        put("hitCount", m.hitCount)
-                    })
-                }
-            })
+            put("merchantMappings", mappingsJson(mappings))
             // Issue #26 stage 4: the pair history behind the rule engine's spread check, so
             // a restored device filters the same keys as the one the backup came from.
-            put("merchantPairs", JSONArray().apply {
-                MerchantMappingDBHandler(ctx).pairHistory().forEach { p ->
+            put("merchantPairs", pairsJson(MerchantMappingDBHandler(ctx)))
+            // The other ledgers' mappings: only the one in use was saved, and a reinstall
+            // lost what had been learned in every other ledger.
+            put(KEY_OTHER_LEDGERS, JSONArray().apply {
+                otherLedgerStores(ctx).forEach { (section, file) ->
+                    val store = MerchantMappingDBHandler(ctx, file)
                     put(JSONObject().apply {
-                        put("merchantNorm", p.merchantNorm)
-                        put("lAccountId", p.lAccountId)
-                        put("rAccountId", p.rAccountId)
-                        put("lastUsed", p.lastUsed)
+                        put(KEY_SECTION_ID, section)
+                        put("merchantMappings", mappingsJson(store.findAll()))
+                        put("merchantPairs", pairsJson(store))
                     })
                 }
             })
@@ -314,8 +384,12 @@ object ClassificationBackupManager {
     /** Rows a backup holds (mappings plus examples); 0 for a file with nothing to restore. */
     fun rowCount(json: String): Int = runCatching {
         val root = JSONObject(json)
+        val others = root.optJSONArray(KEY_OTHER_LEDGERS)
         (root.optJSONArray("merchantMappings")?.length() ?: 0) +
-            (root.optJSONArray("extractionExamples")?.length() ?: 0)
+            (root.optJSONArray("extractionExamples")?.length() ?: 0) +
+            (0 until (others?.length() ?: 0)).sumOf {
+                others!!.optJSONObject(it)?.optJSONArray("merchantMappings")?.length() ?: 0
+            }
     }.getOrDefault(0)
 
     /**
@@ -356,41 +430,17 @@ object ClassificationBackupManager {
                 else MerchantMappingDBHandler(ctx, MerchantMappingDBHandler.storeName(ctx, section))
             val exampleHandler = ExtractionExampleDBHandler(ctx)
 
-            var mappingsRestored = 0
-            var mappingsSkipped = 0
-            root.optJSONArray("merchantMappings")?.let { arr ->
-                for (i in 0 until arr.length()) {
-                    runCatching {
-                        val o = arr.getJSONObject(i)
-                        mappingHandler.restore(
-                            MerchantMappingDBHandler.Mapping(
-                                merchantNorm = o.getString("merchantNorm"),
-                                kind = o.getString("kind"),
-                                lAccountType = o.getString("lAccountType"),
-                                lAccountId = o.getString("lAccountId"),
-                                rAccountType = o.getString("rAccountType"),
-                                rAccountId = o.getString("rAccountId"),
-                                lastUsed = o.optLong("lastUsed", 0L),
-                                hitCount = o.optInt("hitCount", 1)
-                            )
-                        )
-                    }.onSuccess { written -> if (written) mappingsRestored++ else mappingsSkipped++ }
-                }
-            }
-
-            root.optJSONArray("merchantPairs")?.let { arr ->
-                for (i in 0 until arr.length()) {
-                    runCatching {
-                        val o = arr.getJSONObject(i)
-                        mappingHandler.restorePair(
-                            MerchantMappingDBHandler.PairRow(
-                                merchantNorm = o.getString("merchantNorm"),
-                                lAccountId = o.getString("lAccountId"),
-                                rAccountId = o.getString("rAccountId"),
-                                lastUsed = o.optLong("lastUsed", 0L)
-                            )
-                        )
-                    }
+            var (mappingsRestored, mappingsSkipped) = restoreMappings(mappingHandler, root)
+            root.optJSONArray(KEY_OTHER_LEDGERS)?.let { ledgers ->
+                for (i in 0 until ledgers.length()) {
+                    val ledger = ledgers.optJSONObject(i) ?: continue
+                    val other = ledger.optString(KEY_SECTION_ID, "").takeIf { it.isNotBlank() } ?: continue
+                    // Never into the ledger the top-level rows already went to.
+                    if (other == section) continue
+                    val (written, newer) = restoreMappings(
+                        MerchantMappingDBHandler(ctx, MerchantMappingDBHandler.storeName(ctx, other)), ledger)
+                    mappingsRestored += written
+                    mappingsSkipped += newer
                 }
             }
 

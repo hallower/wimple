@@ -48,6 +48,11 @@ class BankNotificationSettingsFragment : PreferenceFragmentCompat() {
                     showNotificationAccessGuideDialog()
                     return@OnPreferenceChangeListener false
                 }
+                if (localReviewOn(ctx)) {
+                    // Ticked once the user accepts the warning.
+                    confirmDualUseThenEnable(ctx, enableBox)
+                    return@OnPreferenceChangeListener false
+                }
                 maybeRunPostAccessOnboarding(ctx)
             }
             true
@@ -202,6 +207,27 @@ class BankNotificationSettingsFragment : PreferenceFragmentCompat() {
         }
     }
 
+    private fun localReviewOn(ctx: Context): Boolean =
+        PreferenceManager.getDefaultSharedPreferences(ctx)
+            .getBoolean(BankNotificationListener.KEY_BANK_NOTI_LOCAL_REVIEW, false)
+
+    /**
+     * Automatic classification already books these notifications on the phone: sent to
+     * Whooing too, the same payment is recorded twice. Turning classification on warned of
+     * that; turning forwarding on, the other way round, did not.
+     */
+    private fun confirmDualUseThenEnable(ctx: Context, enableBox: CheckBoxPreference) {
+        AlertDialog.Builder(ctx)
+            .setTitle(R.string.bank_noti_local_review_dual_warning_title)
+            .setMessage(R.string.bank_noti_local_review_dual_warning_message)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                enableBox.isChecked = true
+                maybeRunPostAccessOnboarding(ctx)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
     private fun maybeRunPostAccessOnboarding(ctx: Context) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(ctx)
         if (prefs.getBoolean(BankNotificationListener.KEY_BANK_NOTI_ACCESS_INFO_SHOWN, false)) return
@@ -253,9 +279,13 @@ class BankNotificationSettingsFragment : PreferenceFragmentCompat() {
         val requested = prefs.getBoolean(BankNotificationListener.KEY_BANK_NOTI_ACCESS_REQUESTED, false)
         if (requested) {
             prefs.edit().putBoolean(BankNotificationListener.KEY_BANK_NOTI_ACCESS_REQUESTED, false).apply()
-            if (granted) {
-                enableBox?.isChecked = true
-                maybeRunPostAccessOnboarding(ctx)
+            if (granted && enableBox != null) {
+                if (localReviewOn(ctx)) {
+                    confirmDualUseThenEnable(ctx, enableBox)
+                } else {
+                    enableBox.isChecked = true
+                    maybeRunPostAccessOnboarding(ctx)
+                }
             }
         }
 

@@ -396,6 +396,7 @@
     <string name="dev_ai_log_clear">전체 삭제</string>
     <string name="dev_ai_log_clear_confirm">로그를 모두 삭제하시겠습니까?</string>
     <string name="dev_ai_log_export">압축해서 메일 보내기</string>
+    <string name="dev_ai_log_export_confirm">로그에는 은행 알림 원문(가맹점, 금액, 계좌 일부)이 들어 있습니다. 메일로 보내면 이 내용이 기기 밖으로 전송됩니다. 계속하시겠습니까?</string>
     <string name="dev_ai_log_export_empty">내보낼 로그가 없습니다.</string>
     <string name="dev_ai_log_export_failed">로그 압축 중 오류가 발생했습니다.</string>
     <string name="dev_ai_log_export_no_handler">메일 앱을 찾을 수 없습니다.</string>

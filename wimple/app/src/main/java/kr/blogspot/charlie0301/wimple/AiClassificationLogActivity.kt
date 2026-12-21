@@ -78,7 +78,14 @@ class AiClassificationLogActivity : AppCompatActivity() {
                 finish(); true
             }
             R.id.menu_export -> {
-                exportLog(); true
+                // The log holds the notifications themselves, and the settings promise that
+                // nothing leaves the phone: sending it is the user's choice, made knowingly.
+                AlertDialog.Builder(this)
+                    .setMessage(R.string.dev_ai_log_export_confirm)
+                    .setPositiveButton(android.R.string.ok) { _, _ -> exportLog() }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+                true
             }
             R.id.menu_clear_all -> {
                 AlertDialog.Builder(this)
@@ -140,7 +147,14 @@ class AiClassificationLogActivity : AppCompatActivity() {
             return
         }
 
-        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", zipFile)
+        // A path outside the shared folders throws here, and the screen used to close with it.
+        val uri = try {
+            FileProvider.getUriForFile(this, "$packageName.fileprovider", zipFile)
+        } catch (e: IllegalArgumentException) {
+            Log.w(LOG_TAG, "exportLog: not shareable", e)
+            Toast.makeText(this, R.string.dev_ai_log_export_failed, Toast.LENGTH_SHORT).show()
+            return
+        }
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "application/zip"
             putExtra(Intent.EXTRA_EMAIL, arrayOf(REPORT_RECIPIENT))

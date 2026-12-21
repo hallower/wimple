@@ -378,6 +378,7 @@
     <string name="dev_ai_log_clear">Clear all</string>
     <string name="dev_ai_log_clear_confirm">Clear the entire log?</string>
     <string name="dev_ai_log_export">Compress and email</string>
+    <string name="dev_ai_log_export_confirm">The log holds the bank notifications as they arrived (merchant, amount, part of the account). Sending it by email takes them off this phone. Continue?</string>
     <string name="dev_ai_log_export_empty">No log entries to export.</string>
     <string name="dev_ai_log_export_failed">Failed to compress the log.</string>
     <string name="dev_ai_log_export_no_handler">No email app available.</string>

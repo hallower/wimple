@@ -268,6 +268,41 @@ class ClassificationBackupManagerTest {
         }
     }
 
+    /**
+     * Learned in two ledgers: the backup used to hold only the one in use, and a reinstall
+     * lost the other ledger's mappings.
+     */
+    @Test
+    fun backup_keepsEveryLedger_andRestoreReturnsEachToItsOwn() = runBlocking {
+        val wimple = WimpleImpl.getInstance()
+        val before = wimple.defaultSectionID
+        try {
+            wimple.setDefaultSectionID("s1")
+            MerchantMappingDBHandler(context).upsert("GS25 강남점", "expense", "expenses", "x101", "assets", "x201", now = 1000L)
+            wimple.setDefaultSectionID("s2")
+            MerchantMappingDBHandler(context).upsert("스타벅스", "expense", "expenses", "x102", "assets", "x202", now = 2000L)
+            assertTrue(ClassificationBackupManager.hasLearnedData(context))
+
+            // The backup is written while s1 is open.
+            wimple.setDefaultSectionID("s1")
+            val json = ClassificationBackupManager.buildBackupJson(context)
+            assertEquals(2, ClassificationBackupManager.rowCount(json))
+            MerchantMappingDBHandler.clearAll(context)
+
+            val r = ClassificationBackupManager.restore(context, json)!!
+            assertEquals(2, r.mappingsRestored)
+            assertEquals("x101", MerchantMappingDBHandler(context).find("GS25 강남점", "expense")?.lAccountId)
+            assertNull(MerchantMappingDBHandler(context).find("스타벅스", "expense"))
+            wimple.setDefaultSectionID("s2")
+            assertEquals("x102", MerchantMappingDBHandler(context).find("스타벅스", "expense")?.lAccountId)
+            assertEquals(1, MerchantMappingDBHandler(context).pairHistory().size)
+            assertNull(MerchantMappingDBHandler(context).find("GS25 강남점", "expense"))
+        } finally {
+            MerchantMappingDBHandler.clearAll(context)
+            wimple.setDefaultSectionID(before)
+        }
+    }
+
     @Test
     fun restore_malformedJson_returnsNull() = runBlocking {
         val result = ClassificationBackupManager.restore(context, "not json")
