@@ -1,0 +1,532 @@
+{
+ "_comment": "Issue #26 golden replay — hand-written, anonymized fixtures. Model answers are scripted.",
+ "accounts": [
+  {
+   "what": "assets",
+   "id": "x4",
+   "title": "새마을금고1234"
+  },
+  {
+   "what": "assets",
+   "id": "x353",
+   "title": "SC은행567"
+  },
+  {
+   "what": "assets",
+   "id": "x5",
+   "title": "하나은행주890"
+  },
+  {
+   "what": "assets",
+   "id": "x356",
+   "title": "카카오뱅크주4321"
+  },
+  {
+   "what": "liabilities",
+   "id": "x34",
+   "title": "하나카드_하나1*2*"
+  },
+  {
+   "what": "expenses",
+   "id": "x41",
+   "title": "식비"
+  },
+  {
+   "what": "expenses",
+   "id": "x48",
+   "title": "잡화"
+  },
+  {
+   "what": "expenses",
+   "id": "x57",
+   "title": "자동차비"
+  },
+  {
+   "what": "expenses",
+   "id": "x59",
+   "title": "주거비"
+  },
+  {
+   "what": "income",
+   "id": "x76",
+   "title": "기타수입"
+  },
+  {
+   "what": "income",
+   "id": "x80",
+   "title": "급여"
+  }
+ ],
+ "mappings": [
+  {
+   "merchant": "편의점알파",
+   "kind": "expense",
+   "l_type": "expenses",
+   "l_id": "x41",
+   "r_type": "liabilities",
+   "r_id": "x34",
+   "hits": 3,
+   "last_used": 1797382800000
+  },
+  {
+   "merchant": "관리비",
+   "kind": "expense",
+   "l_type": "expenses",
+   "l_id": "x59",
+   "r_type": "assets",
+   "r_id": "x4",
+   "hits": 2,
+   "last_used": 1796086800000
+  },
+  {
+   "merchant": "급여회사",
+   "kind": "income",
+   "l_type": "assets",
+   "l_id": "x4",
+   "r_type": "income",
+   "r_id": "x80",
+   "hits": 4,
+   "last_used": 1795222800000
+  },
+  {
+   "merchant": "MG새마을금고",
+   "kind": "expense",
+   "l_type": "expenses",
+   "l_id": "x48",
+   "r_type": "assets",
+   "r_id": "x4",
+   "hits": 8,
+   "last_used": 1797728400000
+  }
+ ],
+ "examples": [
+  {
+   "title": "(결제) 9,500원",
+   "text": "구내식당오메가 / 신용(일시불,1*2*) / 12.10 12:35 / 누적이용금액 900,000원",
+   "kind": "expense",
+   "merchant": "구내식당오메가",
+   "amount": 9500,
+   "hits": 3,
+   "last_used": 1796950800000
+  },
+  {
+   "title": "MG새마을금고",
+   "text": "[입금] 3,000,000원 1234-56-78****-9 잔액 3,100,000원 11/25 09:00 급여회사",
+   "kind": "income",
+   "merchant": "급여회사",
+   "amount": 3000000,
+   "hits": 2,
+   "last_used": 1795568400000
+  },
+  {
+   "title": "출금 100,000원",
+   "text": "입출금통장(4321) → 새마을금고\r\n잔액 50,000원",
+   "kind": "transfer",
+   "merchant": "새마을금고",
+   "amount": 100000,
+   "hits": 1,
+   "last_used": 1794358800000
+  }
+ ],
+ "entries": [
+  {
+   "entry_id": "9001",
+   "entry_date": "20261215.0001",
+   "l_account": "expenses",
+   "l_account_id": "x41",
+   "r_account": "liabilities",
+   "r_account_id": "x34",
+   "item": "커피숍베타",
+   "money": "4500",
+   "memo": "",
+   "app_id": "",
+   "total": ""
+  },
+  {
+   "entry_id": "9002",
+   "entry_date": "20261201.0001",
+   "l_account": "expenses",
+   "l_account_id": "x48",
+   "r_account": "liabilities",
+   "r_account_id": "x34",
+   "item": "다이소",
+   "money": "7200",
+   "memo": "",
+   "app_id": "",
+   "total": ""
+  },
+  {
+   "entry_id": "9003",
+   "entry_date": "20261020.0001",
+   "l_account": "expenses",
+   "l_account_id": "x57",
+   "r_account": "liabilities",
+   "r_account_id": "x34",
+   "item": "주유소감마",
+   "money": "60000",
+   "memo": "",
+   "app_id": "",
+   "total": ""
+  },
+  {
+   "entry_id": "9004",
+   "entry_date": "20261218.0001",
+   "l_account": "expenses",
+   "l_account_id": "x41",
+   "r_account": "liabilities",
+   "r_account_id": "x34",
+   "item": "식당엡실론",
+   "money": "12000",
+   "memo": "",
+   "app_id": "",
+   "total": ""
+  },
+  {
+   "entry_id": "9005",
+   "entry_date": "20261110.0001",
+   "l_account": "assets",
+   "l_account_id": "x353",
+   "r_account": "assets",
+   "r_account_id": "x4",
+   "item": "계좌이체",
+   "money": "40000",
+   "memo": "",
+   "app_id": "",
+   "total": ""
+  }
+ ],
+ "monthly": [
+  {
+   "item_id": "m1",
+   "l_account": "expenses",
+   "l_account_id": "x59",
+   "r_account": "assets",
+   "r_account_id": "x4",
+   "item": "아파트관리비",
+   "money": "150000",
+   "due_date": "20261222"
+  }
+ ],
+ "cases": [
+  {
+   "name": "prefilter_benefit_notice",
+   "item": {
+    "pkg": "com.hanaskcard.paycla",
+    "label": "하나카드",
+    "title": "[카드] 결제 금액 할인(예정)",
+    "text": "- '전가맹점' 혜택으로 40원이 할인되어 결제될 예정이에요.",
+    "time": 1797814800000
+   },
+   "queue": [],
+   "responses": {}
+  },
+  {
+   "name": "card_mapping_hit_ready",
+   "item": {
+    "pkg": "com.hanaskcard.paycla",
+    "label": "하나카드",
+    "title": "(결제) 3,500원",
+    "text": "편의점알파 / 신용(일시불,1*2*) / 12.21 07:36 / 누적이용금액 1,234,567원",
+    "time": 1797814860000
+   },
+   "queue": [],
+   "responses": {
+    "extract": "{\"kind\": \"지출\", \"merchant\": \"편의점알파\", \"amount\": 3500}"
+   }
+  },
+  {
+   "name": "card_similarity_high",
+   "item": {
+    "pkg": "com.hanaskcard.paycla",
+    "label": "하나카드",
+    "title": "(결제) 4,500원",
+    "text": "커피숍베타 / 신용(일시불,1*2*) / 12.21 08:10 / 누적이용금액 1,234,567원",
+    "time": 1797814920000
+   },
+   "queue": [],
+   "responses": {
+    "extract": "{\"kind\": \"지출\", \"merchant\": \"커피숍베타\", \"amount\": 4500}",
+    "similarity": "{\"best_match_entry_id\": \"9001\", \"confidence\": \"high\"}"
+   }
+  },
+  {
+   "name": "card_similarity_medium_unparsed",
+   "item": {
+    "pkg": "com.hanaskcard.paycla",
+    "label": "하나카드",
+    "title": "(결제) 7,000원",
+    "text": "낯선가게 / 신용(일시불,1*2*) / 12.21 08:20 / 누적이용금액 1,234,567원",
+    "time": 1797814980000
+   },
+   "queue": [],
+   "responses": {
+    "extract": "{\"kind\": \"지출\", \"merchant\": \"낯선가게\", \"amount\": 7000}",
+    "similarity": "{\"best_match_entry_id\": \"9002\", \"confidence\": \"medium\"}"
+   }
+  },
+  {
+   "name": "card_similarity_unknown_id",
+   "item": {
+    "pkg": "com.hanaskcard.paycla",
+    "label": "하나카드",
+    "title": "(결제) 8,000원",
+    "text": "또다른가게 / 신용(일시불,1*2*) / 12.21 08:25 / 누적이용금액 1,234,567원",
+    "time": 1797815040000
+   },
+   "queue": [],
+   "responses": {
+    "extract": "{\"kind\": \"지출\", \"merchant\": \"또다른가게\", \"amount\": 8000}",
+    "similarity": "{\"best_match_entry_id\": \"77777\", \"confidence\": \"high\"}"
+   }
+  },
+  {
+   "name": "extract_not_json",
+   "item": {
+    "pkg": "com.hanaskcard.paycla",
+    "label": "하나카드",
+    "title": "(결제) 5,000원",
+    "text": "가게제타 / 신용(일시불,1*2*) / 12.21 08:30 / 누적이용금액 1,234,567원",
+    "time": 1797815100000
+   },
+   "queue": [],
+   "responses": {
+    "extract": "죄송합니다. 이해하지 못했습니다."
+   }
+  },
+  {
+   "name": "extract_no_response",
+   "item": {
+    "pkg": "com.hanaskcard.paycla",
+    "label": "하나카드",
+    "title": "(결제) 5,100원",
+    "text": "가게에타 / 신용(일시불,1*2*) / 12.21 08:31 / 누적이용금액 1,234,567원",
+    "time": 1797815160000
+   },
+   "queue": [],
+   "responses": {}
+  },
+  {
+   "name": "sc_kind_fallback_underscore",
+   "item": {
+    "pkg": "com.scbank.ma30",
+    "label": "SC제일은행",
+    "title": "SC제일은행",
+    "text": "[출금] 40,000원 마을　홍길동　　 567201**16계좌\n잔액 7,675원 12/21 08:40",
+    "time": 1797815220000
+   },
+   "queue": [],
+   "responses": {
+    "extract": "{\"kind\": \"_\", \"merchant\": \"홍길동\", \"amount\": 40000}"
+   }
+  },
+  {
+   "name": "paired_transfer_mg_side",
+   "item": {
+    "pkg": "com.smg.spbs",
+    "label": "MG새마을금고",
+    "title": "MG새마을금고",
+    "text": "[출금] 10,000원 1234-56-78****-9 잔액 8,278,610원 12/21 10:00 홍길동",
+    "time": 1797816000000
+   },
+   "queue": [
+    {
+     "pkg": "com.scbank.ma30",
+     "label": "SC제일은행",
+     "title": "SC제일은행",
+     "text": "[입금] 10,000원 마을　홍길동　　 567201**16계좌\n잔액 47,675원 12/21 10:00",
+     "time": 1797816000003
+    }
+   ],
+   "responses": {
+    "extract": "{\"kind\": \"지출\", \"merchant\": \"MG새마을금고\", \"amount\": 10000}"
+   }
+  },
+  {
+   "name": "paired_transfer_sc_side",
+   "item": {
+    "pkg": "com.scbank.ma30",
+    "label": "SC제일은행",
+    "title": "SC제일은행",
+    "text": "[입금] 10,000원 마을　홍길동　　 567201**16계좌\n잔액 47,675원 12/21 10:00",
+    "time": 1797816000003
+   },
+   "queue": [
+    {
+     "pkg": "com.smg.spbs",
+     "label": "MG새마을금고",
+     "title": "MG새마을금고",
+     "text": "[출금] 10,000원 1234-56-78****-9 잔액 8,278,610원 12/21 10:00 홍길동",
+     "time": 1797816000000
+    }
+   ],
+   "responses": {
+    "extract": "{\"kind\": \"수입\", \"merchant\": \"마을\", \"amount\": 10000}"
+   }
+  },
+  {
+   "name": "paired_transfer_hana_old_account_number",
+   "item": {
+    "pkg": "com.hanabank.oqf",
+    "label": "하나은행",
+    "title": "",
+    "text": "입금 20,000원 홍길동         잔액 52,242원\n12/21 10:30 890-******-02468(구)567***98765",
+    "time": 1797817801500
+   },
+   "queue": [
+    {
+     "pkg": "com.smg.spbs",
+     "label": "MG새마을금고",
+     "title": "MG새마을금고",
+     "text": "[출금] 20,000원 1234-56-78****-9 잔액 8,258,610원 12/21 10:30 홍길동",
+     "time": 1797817800000
+    }
+   ],
+   "responses": {
+    "extract": "{\"kind\": \"수입\", \"merchant\": \"홍길동\", \"amount\": 20000}"
+   }
+  },
+  {
+   "name": "bank_name_merchant_replaced_then_mapping",
+   "item": {
+    "pkg": "com.smg.spbs",
+    "label": "MG새마을금고",
+    "title": "MG새마을금고",
+    "text": "[출금] 300,000원 1234-56-78****-9 잔액 9,588,610원 12/21 08:46 관리비",
+    "time": 1797819000000
+   },
+   "queue": [],
+   "responses": {
+    "extract": "{\"kind\": \"지출\", \"merchant\": \"MG새마을금고\", \"amount\": 300000}"
+   }
+  },
+  {
+   "name": "monthly_item_match",
+   "item": {
+    "pkg": "com.smg.spbs",
+    "label": "MG새마을금고",
+    "title": "MG새마을금고",
+    "text": "[출금] 150,000원 1234-56-78****-9 잔액 9,438,610원 12/21 09:00 아파트관리",
+    "time": 1797819600000
+   },
+   "queue": [],
+   "responses": {
+    "extract": "{\"kind\": \"지출\", \"merchant\": \"아파트관리\", \"amount\": 150000}"
+   }
+  },
+  {
+   "name": "kakao_own_account_arrow",
+   "item": {
+    "pkg": "com.kakaobank.channel",
+    "label": "카카오뱅크",
+    "title": "출금 200,000원",
+    "text": "입출금통장(4321) → 새마을금고\r\n잔액 24원",
+    "time": 1797820200000
+   },
+   "queue": [],
+   "responses": {
+    "extract": "{\"kind\": \"이체\", \"merchant\": \"새마을금고\", \"amount\": 200000}"
+   }
+  },
+  {
+   "name": "card_cancellation",
+   "item": {
+    "pkg": "com.hanaskcard.paycla",
+    "label": "하나카드",
+    "title": "(취소) 9,000원",
+    "text": "편의점알파 / 신용(일시불,1*2*) 취소 / 12.21 11:00 / 누적이용금액 4,558,890원",
+    "time": 1797820800000
+   },
+   "queue": [],
+   "responses": {
+    "extract": "{\"kind\": \"지출\", \"merchant\": \"편의점알파\", \"amount\": 9000}"
+   }
+  },
+  {
+   "name": "direction_conflict_corrected",
+   "item": {
+    "pkg": "com.hanaskcard.paycla",
+    "label": "하나카드",
+    "title": "(결제) 12,000원",
+    "text": "식당엡실론 / 신용(일시불,1*2*) / 12.21 12:00 / 누적이용금액 1,234,567원",
+    "time": 1797821400000
+   },
+   "queue": [],
+   "responses": {
+    "extract": "{\"kind\": \"수입\", \"merchant\": \"식당엡실론\", \"amount\": 12000}",
+    "similarity": "{\"best_match_entry_id\": \"9004\", \"confidence\": \"high\"}"
+   }
+  },
+  {
+   "name": "income_mapping_hit",
+   "item": {
+    "pkg": "com.smg.spbs",
+    "label": "MG새마을금고",
+    "title": "MG새마을금고",
+    "text": "[입금] 3,000,000원 1234-56-78****-9 잔액 2,438,610원 12/21 13:00 급여회사",
+    "time": 1797822000000
+   },
+   "queue": [],
+   "responses": {
+    "extract": "{\"kind\": \"수입\", \"merchant\": \"급여회사\", \"amount\": 3000000}"
+   }
+  },
+  {
+   "name": "bank_debit_card_mapping_account_check",
+   "item": {
+    "pkg": "com.hanabank.oqf",
+    "label": "하나은행",
+    "title": "",
+    "text": "출금 5,000원 편의점알파         잔액 57,242원\n12/21 13:10 890-******-02468",
+    "time": 1797822600000
+   },
+   "queue": [],
+   "responses": {
+    "extract": "{\"kind\": \"지출\", \"merchant\": \"편의점알파\", \"amount\": 5000}"
+   }
+  },
+  {
+   "name": "easy_pay_notification",
+   "item": {
+    "pkg": "com.nhn.android.search",
+    "label": "‎네이버페이",
+    "title": "‎네이버페이",
+    "text": "‎카페델타에서 6,000원 결제되었습니다. (결제 수단: 카드 간편결제)",
+    "time": 1797823200000
+   },
+   "queue": [],
+   "responses": {
+    "extract": "{\"kind\": \"지출\", \"merchant\": \"카페델타\", \"amount\": 6000}",
+    "similarity": "{\"best_match_entry_id\": \"9001\", \"confidence\": \"high\"}"
+   }
+  },
+  {
+   "name": "hallucinated_merchant",
+   "item": {
+    "pkg": "com.hanaskcard.paycla",
+    "label": "하나카드",
+    "title": "(결제) 5,500원",
+    "text": "빵집세타 / 신용(일시불,1*2*) / 12.21 14:00 / 누적이용금액 1,234,567원",
+    "time": 1797823800000
+   },
+   "queue": [],
+   "responses": {
+    "extract": "{\"kind\": \"지출\", \"merchant\": \"스타벅스\", \"amount\": 5500}",
+    "similarity": "{\"best_match_entry_id\": \"9001\", \"confidence\": \"high\"}"
+   }
+  },
+  {
+   "name": "hallucinated_amount",
+   "item": {
+    "pkg": "com.hanaskcard.paycla",
+    "label": "하나카드",
+    "title": "(결제) 2,200원",
+    "text": "편의점알파 / 신용(일시불,1*2*) / 12.21 14:10 / 누적이용금액 1,234,567원",
+    "time": 1797824400000
+   },
+   "queue": [],
+   "responses": {
+    "extract": "{\"kind\": \"지출\", \"merchant\": \"편의점알파\", \"amount\": 1234567}"
+   }
+  }
+ ]
+}

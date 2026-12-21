@@ -1,1 +1,3 @@
 /build
+# Issue #26 golden replay built from a real device: personal financial data
+/src/test/golden-local/

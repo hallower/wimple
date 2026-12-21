@@ -1,0 +1,335 @@
+{
+  "prefilter_benefit_notice": {
+    "result": {
+      "state": "UNPARSED",
+      "source": "NONE",
+      "confidence": 0
+    },
+    "prompts": []
+  },
+  "card_mapping_hit_ready": {
+    "result": {
+      "state": "READY",
+      "kind": "expense",
+      "merchant": "편의점알파",
+      "amount": 3500,
+      "left_account_id": "x41",
+      "left_account_title": "식비",
+      "right_account_id": "x34",
+      "right_account_title": "하나카드_하나1*2*",
+      "source": "MAPPING",
+      "confidence": 1
+    },
+    "prompts": [
+      "extract:20a9d86f00a5709e"
+    ]
+  },
+  "card_similarity_high": {
+    "result": {
+      "state": "READY",
+      "kind": "expense",
+      "merchant": "커피숍베타",
+      "amount": 4500,
+      "left_account_id": "x41",
+      "left_account_title": "식비",
+      "right_account_id": "x34",
+      "right_account_title": "하나카드_하나1*2*",
+      "source": "ACCOUNT_DIRECT",
+      "confidence": 0.8
+    },
+    "prompts": [
+      "extract:25a4e604a97f92ee",
+      "similarity:30cc9b8cd5f69910"
+    ]
+  },
+  "card_similarity_medium_unparsed": {
+    "result": {
+      "state": "AMBIGUOUS",
+      "kind": "expense",
+      "merchant": "낯선가게",
+      "amount": 7000,
+      "left_account_id": "x48",
+      "left_account_title": "잡화",
+      "right_account_id": "x34",
+      "right_account_title": "하나카드_하나1*2*",
+      "source": "ACCOUNT_DIRECT",
+      "confidence": 0.8
+    },
+    "prompts": [
+      "extract:4e2275d466850f9e",
+      "similarity:06b63047f07b95e8"
+    ]
+  },
+  "card_similarity_unknown_id": {
+    "result": {
+      "state": "AMBIGUOUS",
+      "kind": "expense",
+      "merchant": "또다른가게",
+      "amount": 8000,
+      "right_account_id": "x34",
+      "right_account_title": "하나카드_하나1*2*",
+      "source": "ACCOUNT_DIRECT",
+      "confidence": 0.8
+    },
+    "prompts": [
+      "extract:b5069a436d9427b4",
+      "similarity:a025a2fce8cc7ca5",
+      "similarity:2c837c9510329c02"
+    ]
+  },
+  "extract_not_json": {
+    "result": {
+      "state": "UNPARSED",
+      "source": "NONE",
+      "confidence": 0
+    },
+    "prompts": [
+      "extract:743cecab8c54bcc6"
+    ]
+  },
+  "extract_no_response": {
+    "result": {
+      "state": "UNPARSED",
+      "source": "NONE",
+      "confidence": 0
+    },
+    "prompts": [
+      "extract:779e33e9433dee5f"
+    ]
+  },
+  "sc_kind_fallback_underscore": {
+    "result": {
+      "state": "AMBIGUOUS",
+      "kind": "expense",
+      "merchant": "홍길동",
+      "amount": 40000,
+      "right_account_id": "x353",
+      "right_account_title": "SC은행567",
+      "source": "ACCOUNT_DIRECT",
+      "confidence": 0.8
+    },
+    "prompts": [
+      "extract:238c1b4eb9e2ca41",
+      "similarity:f86d0de8d5d0a720",
+      "similarity:41f9ed0091408cdc"
+    ]
+  },
+  "paired_transfer_mg_side": {
+    "result": {
+      "state": "AMBIGUOUS",
+      "kind": "transfer",
+      "merchant": "계좌이체",
+      "amount": 10000,
+      "left_account_id": "x353",
+      "left_account_title": "SC은행567",
+      "right_account_id": "x4",
+      "right_account_title": "새마을금고1234",
+      "source": "TRANSFER",
+      "confidence": 1
+    },
+    "prompts": [
+      "extract:a325187c5013b65e"
+    ]
+  },
+  "paired_transfer_sc_side": {
+    "result": {
+      "state": "AMBIGUOUS",
+      "kind": "transfer",
+      "merchant": "계좌이체",
+      "amount": 10000,
+      "left_account_id": "x353",
+      "left_account_title": "SC은행567",
+      "right_account_id": "x4",
+      "right_account_title": "새마을금고1234",
+      "source": "TRANSFER",
+      "confidence": 1
+    },
+    "prompts": [
+      "extract:7170acaa81f08c7e"
+    ]
+  },
+  "paired_transfer_hana_old_account_number": {
+    "result": {
+      "state": "AMBIGUOUS",
+      "kind": "transfer",
+      "merchant": "계좌이체",
+      "amount": 20000,
+      "left_account_id": "x5",
+      "left_account_title": "하나은행주890",
+      "right_account_id": "x4",
+      "right_account_title": "새마을금고1234",
+      "source": "TRANSFER",
+      "confidence": 1
+    },
+    "prompts": [
+      "extract:97e4ee330c24816e"
+    ]
+  },
+  "bank_name_merchant_replaced_then_mapping": {
+    "result": {
+      "state": "READY",
+      "kind": "expense",
+      "merchant": "관리비",
+      "amount": 300000,
+      "left_account_id": "x59",
+      "left_account_title": "주거비",
+      "right_account_id": "x4",
+      "right_account_title": "새마을금고1234",
+      "source": "MAPPING",
+      "confidence": 1
+    },
+    "prompts": [
+      "extract:2961665b5e3a8905"
+    ]
+  },
+  "monthly_item_match": {
+    "result": {
+      "state": "READY",
+      "kind": "expense",
+      "merchant": "아파트관리비",
+      "amount": 150000,
+      "left_account_id": "x59",
+      "left_account_title": "주거비",
+      "right_account_id": "x4",
+      "right_account_title": "새마을금고1234",
+      "source": "MONTHLY",
+      "confidence": 1
+    },
+    "prompts": [
+      "extract:7e74a6083565ad15"
+    ]
+  },
+  "kakao_own_account_arrow": {
+    "result": {
+      "state": "AMBIGUOUS",
+      "kind": "transfer",
+      "merchant": "입출금통장(4321)",
+      "amount": 200000,
+      "left_account_id": "x4",
+      "left_account_title": "새마을금고1234",
+      "right_account_id": "x356",
+      "right_account_title": "카카오뱅크주4321",
+      "source": "TRANSFER",
+      "confidence": 0.7
+    },
+    "prompts": [
+      "extract:5fc67aed8bade700"
+    ]
+  },
+  "card_cancellation": {
+    "result": {
+      "state": "AMBIGUOUS",
+      "kind": "expense",
+      "merchant": "편의점알파 취소",
+      "amount": 9000,
+      "left_account_id": "x34",
+      "left_account_title": "하나카드_하나1*2*",
+      "right_account_id": "x41",
+      "right_account_title": "식비",
+      "source": "MAPPING",
+      "confidence": 1,
+      "refund": true
+    },
+    "prompts": [
+      "extract:061a2834beb77646"
+    ]
+  },
+  "direction_conflict_corrected": {
+    "result": {
+      "state": "AMBIGUOUS",
+      "kind": "expense",
+      "merchant": "식당엡실론",
+      "amount": 12000,
+      "left_account_id": "x41",
+      "left_account_title": "식비",
+      "right_account_id": "x34",
+      "right_account_title": "하나카드_하나1*2*",
+      "source": "ACCOUNT_DIRECT",
+      "confidence": 0.8
+    },
+    "prompts": [
+      "extract:668ec5bbd48f6e34",
+      "similarity:c698545550799d36"
+    ]
+  },
+  "income_mapping_hit": {
+    "result": {
+      "state": "READY",
+      "kind": "income",
+      "merchant": "급여회사",
+      "amount": 3000000,
+      "left_account_id": "x4",
+      "left_account_title": "새마을금고1234",
+      "right_account_id": "x80",
+      "right_account_title": "급여",
+      "source": "MAPPING",
+      "confidence": 1
+    },
+    "prompts": [
+      "extract:531d7b7d116bb408"
+    ]
+  },
+  "bank_debit_card_mapping_account_check": {
+    "result": {
+      "state": "AMBIGUOUS",
+      "kind": "expense",
+      "merchant": "편의점알파",
+      "amount": 5000,
+      "left_account_id": "x41",
+      "left_account_title": "식비",
+      "right_account_id": "x5",
+      "right_account_title": "하나은행주890",
+      "source": "MAPPING",
+      "confidence": 1
+    },
+    "prompts": [
+      "extract:08e80b6083444aa1"
+    ]
+  },
+  "easy_pay_notification": {
+    "result": {
+      "state": "READY",
+      "kind": "expense",
+      "merchant": "카페델타",
+      "amount": 6000,
+      "left_account_id": "x41",
+      "left_account_title": "식비",
+      "right_account_id": "x34",
+      "right_account_title": "하나카드_하나1*2*",
+      "source": "AI_SIMILARITY",
+      "confidence": 0.9,
+      "best_match_entry_id": "9001"
+    },
+    "prompts": [
+      "extract:eec977b2109ea0df",
+      "similarity:1f4ad64b0f946547"
+    ]
+  },
+  "hallucinated_merchant": {
+    "result": {
+      "state": "READY",
+      "kind": "expense",
+      "amount": 5500,
+      "left_account_id": "x41",
+      "left_account_title": "식비",
+      "right_account_id": "x34",
+      "right_account_title": "하나카드_하나1*2*",
+      "source": "ACCOUNT_DIRECT",
+      "confidence": 0.8
+    },
+    "prompts": [
+      "extract:8db5808bfca32ddd",
+      "similarity:c24a4776f9c12405"
+    ]
+  },
+  "hallucinated_amount": {
+    "result": {
+      "state": "UNPARSED",
+      "source": "NONE",
+      "confidence": 0
+    },
+    "prompts": [
+      "extract:21900a1caac3bd2b"
+    ]
+  }
+}

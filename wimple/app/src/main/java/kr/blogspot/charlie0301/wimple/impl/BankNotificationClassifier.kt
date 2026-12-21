@@ -1027,7 +1027,7 @@ object BankNotificationClassifier {
         stages: MutableList<AiClassificationLog.Stage>
     ): Result? {
         val monthlies: Collection<Item> =
-            WimpleImpl.getInstance()?.monthlyItemDBHandler?.allItems.orEmpty()
+            environment.monthlyItems()
         if (monthlies.isEmpty()) return null
 
         // Skip MONTHLY for self-transfer notifications: "A → B" format indicates money moving
@@ -1322,7 +1322,7 @@ object BankNotificationClassifier {
             )
         }
 
-        val accounts = WimpleImpl.getInstance()?.cachedAccounts.orEmpty()
+        val accounts = environment.accounts()
 
         // Bank bodies without a merchant field (MG, SC) make the model return the bank name
         // or the account name as merchant. Swap in the counterparty printed in the body
@@ -1527,7 +1527,7 @@ object BankNotificationClassifier {
         accounts: Collection<Account>,
         stages: MutableList<AiClassificationLog.Stage>
     ): SimilarityMatch? {
-        val entries = WimpleImpl.getInstance()?.cachedEntries.orEmpty()
+        val entries = environment.entries()
         val candidates = pickCandidates(entries, extracted, MAX_CANDIDATES)
         stages.add(
             AiClassificationLog.Stage(
@@ -1914,7 +1914,34 @@ object BankNotificationClassifier {
 
     // -------------------- AI plumbing --------------------
 
-    private suspend fun generate(prompt: String): String? = try {
+    /**
+     * The classifier's outside world: the account/entry/monthly-item caches owned by
+     * [WimpleImpl]. Production reads the singleton; the golden-replay test swaps in fixtures.
+     */
+    internal interface Environment {
+        fun accounts(): Collection<Account>
+        fun entries(): Collection<Entry>
+        fun monthlyItems(): Collection<Item>
+    }
+
+    internal object WimpleEnvironment : Environment {
+        override fun accounts(): Collection<Account> = WimpleImpl.getInstance()?.cachedAccounts.orEmpty()
+        override fun entries(): Collection<Entry> = WimpleImpl.getInstance()?.cachedEntries.orEmpty()
+        override fun monthlyItems(): Collection<Item> =
+            WimpleImpl.getInstance()?.monthlyItemDBHandler?.allItems.orEmpty()
+    }
+
+    // Test seams (issue #26 golden replay). Production values never change at runtime.
+    @VisibleForTesting
+    internal var environment: Environment = WimpleEnvironment
+    @VisibleForTesting
+    internal var modelGateway: suspend (String) -> String? = { prompt -> generateWithGeminiNano(prompt) }
+    @VisibleForTesting
+    internal var clock: () -> Long = { System.currentTimeMillis() }
+
+    private suspend fun generate(prompt: String): String? = modelGateway(prompt)
+
+    private suspend fun generateWithGeminiNano(prompt: String): String? = try {
         val model = Generation.getClient()
         val response = model.generateContent(prompt)
         response.candidates.firstOrNull()?.text
@@ -1967,7 +1994,7 @@ object BankNotificationClassifier {
         val target = extracted.amount
         val isIncome = extracted.kind == "income"
         val isExpense = extracted.kind == "expense"
-        val now = System.currentTimeMillis()
+        val now = clock()
 
         return entries.asSequence()
             .map { e ->
