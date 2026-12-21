@@ -25,6 +25,14 @@ object LocalReviewQueue {
     private const val KEY_DROPPED_COUNT = "dropped_count"
 
     /**
+     * What was queued lately, by app, post time and wording: a repost of a notification
+     * already booked or dismissed (no longer in the queue) is not queued again, where it
+     * could be booked a second time. Kept to [MAX_SEEN].
+     */
+    private const val KEY_SEEN_JSON = "seen_json"
+    private const val MAX_SEEN = 600
+
+    /**
      * The most rows kept waiting. The whole queue is one stored JSON text, read and rewritten
      * on every change, so a queue nobody looks at must stop growing somewhere. Past this the
      * oldest rows make room for new ones; [takeDroppedCount] lets the screen say so.
@@ -65,9 +73,22 @@ object LocalReviewQueue {
 
         // Dedupe identical-to-last — same rationale as BankNotifications: Android can repost the
         // same notification on panel expand/collapse / OEM quirks, and we don't want the user
-        // to see two identical review cards.
-        if (arr.length() > 0 && sameNotification(arr.optJSONObject(arr.length() - 1), pkg, title, text)) {
+        // to see two identical review cards. Only shortly after it: later, the same wording
+        // is a second, identical transaction, which used to be dropped.
+        val last = if (arr.length() > 0) arr.optJSONObject(arr.length() - 1) else null
+        if (last != null && sameNotification(last, pkg, title, text) &&
+            Math.abs(time - last.optLong("t")) < BankNotifications.REPOST_WINDOW_MS) {
             Log.d(LOG_TAG, "[add] duplicate of last queued entry (pkg=$pkg), skipping")
+            return AddResult(arr.length(), added = false)
+        }
+        val seenKey = "$pkg|$time|${(title + "\u0000" + text).hashCode()}"
+        val seen = try {
+            JSONArray(prefs.getString(KEY_SEEN_JSON, "[]") ?: "[]")
+        } catch (e: org.json.JSONException) {
+            JSONArray()
+        }
+        if ((0 until seen.length()).any { seen.optString(it) == seenKey }) {
+            Log.d(LOG_TAG, "[add] repost of a notification already handled (pkg=$pkg), skipping")
             return AddResult(arr.length(), added = false)
         }
         // A repost keeps the original post time, so the same notification with the same time
@@ -89,14 +110,24 @@ object LocalReviewQueue {
         arr.put(obj)
         val kept = dropOldestBeyondLimit(arr)
         val dropped = arr.length() - kept.length()
-        val edit = prefs.edit().putString(KEY_QUEUE_JSON, kept.toString())
+        seen.put(seenKey)
+        val seenKept = JSONArray()
+        for (i in maxOf(0, seen.length() - MAX_SEEN) until seen.length()) seenKept.put(seen.optString(i))
+        val edit = prefs.edit()
+            .putString(KEY_QUEUE_JSON, kept.toString())
+            .putString(KEY_SEEN_JSON, seenKept.toString())
         if (dropped > 0) {
             edit.putInt(KEY_DROPPED_COUNT, prefs.getInt(KEY_DROPPED_COUNT, 0) + dropped)
             Log.w(LOG_TAG, "[add] queue full, dropped the oldest $dropped")
         }
         edit.apply()
 
-        Log.d(LOG_TAG, "[add] queued pkg=$pkg label='$appLabel' title='$title' (count=${kept.length()})")
+        // The title carries amounts and names: debug builds only, like BankNotifications' logs.
+        if (kr.blogspot.charlie0301.wimple.BuildConfig.DEBUG) {
+            Log.d(LOG_TAG, "[add] queued pkg=$pkg label='$appLabel' title='$title' (count=${kept.length()})")
+        } else {
+            Log.d(LOG_TAG, "[add] queued pkg=$pkg (count=${kept.length()})")
+        }
         return AddResult(kept.length(), added = true)
     }
 
@@ -275,7 +306,7 @@ object LocalReviewQueue {
 
     @Synchronized
     fun clear(ctx: Context) {
-        prefs(ctx).edit().putString(KEY_QUEUE_JSON, "[]").remove(KEY_DROPPED_COUNT).apply()
+        prefs(ctx).edit().putString(KEY_QUEUE_JSON, "[]").remove(KEY_DROPPED_COUNT).remove(KEY_SEEN_JSON).apply()
     }
 
     // -------------------- Internals --------------------

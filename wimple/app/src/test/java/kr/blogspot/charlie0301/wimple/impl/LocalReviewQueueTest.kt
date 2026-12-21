@@ -121,6 +121,28 @@ class LocalReviewQueueTest {
         assertEquals(1, LocalReviewQueue.count(context))
     }
 
+    /** Two identical purchases minutes apart: the second used to be dropped as a repost. */
+    @Test
+    fun add_theSameWordingMinutesLater_isASecondTransaction() {
+        LocalReviewQueue.add(context, "com.bank.app", "테스트은행", "출금", "3,000원 편의점알파", 1_000L)
+        val second = LocalReviewQueue.add(context, "com.bank.app", "테스트은행", "출금", "3,000원 편의점알파", 301_000L)
+
+        assertTrue(second.added)
+        assertEquals(2, LocalReviewQueue.count(context))
+    }
+
+    /** Booked (gone from the queue), then posted again by the system: it could be booked twice. */
+    @Test
+    fun add_aRepostOfARowAlreadyHandled_isNotQueuedAgain() {
+        LocalReviewQueue.add(context, "com.bank.app", "테스트은행", "출금", "3,000원 편의점알파", 1_000L)
+        LocalReviewQueue.removeById(context, LocalReviewQueue.getAll(context).single().id)
+
+        val again = LocalReviewQueue.add(context, "com.bank.app", "테스트은행", "출금", "3,000원 편의점알파", 1_000L)
+
+        assertFalse(again.added)
+        assertEquals(0, LocalReviewQueue.count(context))
+    }
+
     @Test
     fun add_assignsStableUniqueIdsPerItem() {
         LocalReviewQueue.add(context, "com.bank.one", "은행1", "입금", "1,000원", 1000L)

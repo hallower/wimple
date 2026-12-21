@@ -1,6 +1,7 @@
 package kr.blogspot.charlie0301.wimple
 
 import android.app.Application
+import androidx.preference.PreferenceManager
 import kr.blogspot.charlie0301.wimple.AppFlowTestSupport.agreeTerms
 import kr.blogspot.charlie0301.wimple.AppFlowTestSupport.drainUntil
 import kr.blogspot.charlie0301.wimple.AppFlowTestSupport.freshInstall
@@ -273,5 +274,118 @@ class BankNotificationForwardTest {
 
         assertEquals(2, BankNotifications.pendingCount(app))
         assertEquals(0, BankNotifications.rejectedCount(app))
+    }
+
+    // -------------------- reviewed: repeats, owners, readiness --------------------
+
+    /**
+     * Two identical purchases in a row: the second used to be taken for a repost of the first,
+     * however much later it came, and was never forwarded.
+     */
+    @Test
+    fun theSameWordingRightAgain_isARepost_butMinutesLater_aSecondTransaction() {
+        val last = 1_797_814_860_000L
+        val repost = BankNotifications.add(app, kakao, "카카오뱅크", "출금 3,000원", "입출금통장(4321) → 편의점알파", last + 2_000)
+        val second = BankNotifications.add(app, kakao, "카카오뱅크", "출금 3,000원", "입출금통장(4321) → 편의점알파", last + 300_000)
+
+        assertFalse(repost.added)
+        assertTrue(second.added)
+        assertEquals(3, BankNotifications.count(app))
+    }
+
+    /** Sent and gone from the phone, then posted again by the system: it went to Whooing twice. */
+    @Test
+    fun aRepostOfANotificationAlreadySent_isNotSentAgain() {
+        fake.custom[outside] = """{"code":200,"rest_of_api":"180","results":{"cnt":2}}"""
+        assertTrue(forward())
+
+        val again = BankNotifications.add(app, kakao, "카카오뱅크", "입금 10,000원", "홍길동 → 입출금통장(4321)", 1_797_814_800_000L)
+
+        assertFalse(again.added)
+        assertEquals(0, waiting())
+    }
+
+    /** Whooing took them but read none: they used to vanish without a word. */
+    @Test
+    fun acceptedButNoneRead_movesThemToTheUnsupportedList() {
+        fake.custom[outside] = """{"code":200,"rest_of_api":"180","results":{"cnt":0}}"""
+
+        forward()
+
+        assertEquals(0, waiting())
+        assertEquals(2, BankNotifications.rejectedCount(app))
+    }
+
+    /**
+     * The session ended on the server (405) and someone else signed in: the notifications
+     * captured for the first user were sent to the second one's ledger.
+     */
+    @Test
+    fun notificationsOfAnotherUser_areNotSentForTheNextOne() {
+        seedSession(app, sectionId = "s1", userId = "u2")
+        wimple.resetForTest()
+
+        assertFalse(BankNotifications.forwardToWhooing(app))
+
+        assertEquals(0, waiting())
+        assertFalse(fake.requested("POST", outside))
+    }
+
+    /** Only the notification listener runs (the app not opened since the phone started). */
+    @Test
+    fun withOnlyTheListenerRunning_theStoredSessionIsEnoughToSend() {
+        wimple.resetForTest()
+        assertFalse(wimple.isInitializedFinished == true)
+        fake.custom[outside] = """{"code":200,"rest_of_api":"180","results":{"cnt":2}}"""
+
+        assertTrue(forward())
+
+        assertEquals(0, waiting())
+        assertTrue(fake.body("POST", outside)!!.contains("section_id=s1"))
+    }
+
+    private fun forwardSetting(on: Boolean, threshold: Int = 5) {
+        PreferenceManager.getDefaultSharedPreferences(app).edit()
+            .putBoolean(BankNotificationListener.KEY_BANK_NOTI_FORWARD, on)
+            .putString(BankNotificationListener.KEY_BANK_NOTI_THRESHOLD, threshold.toString())
+            .apply()
+    }
+
+    @Test
+    fun opening_theApp_withForwardingTurnedOff_sendsNothing() {
+        fake.failing += outside
+        forward()
+        fake.failing.clear()
+        val asked = fake.count("POST", outside)
+        forwardSetting(on = false)
+
+        BankNotifications.retryIfPending(app)
+        AppFlowTestSupport.settle(300)
+
+        assertEquals(asked, fake.count("POST", outside))
+        assertEquals(2, waiting())
+    }
+
+    /** A full batch that could not go when it filled up (signed out) went only with the next notification. */
+    @Test
+    fun opening_theApp_sendsAFullBatchThatWaited() {
+        forwardSetting(on = true, threshold = 2)
+        fake.custom[outside] = """{"code":200,"rest_of_api":"180","results":{"cnt":2}}"""
+
+        BankNotifications.retryIfPending(app)
+        drainUntil { waiting() == 0 }
+
+        assertTrue(fake.requested("POST", outside))
+    }
+
+    @Test
+    fun opening_theApp_leavesABatchThatIsNotFullYet() {
+        forwardSetting(on = true, threshold = 5)
+
+        BankNotifications.retryIfPending(app)
+        AppFlowTestSupport.settle(300)
+
+        assertFalse(fake.requested("POST", outside))
+        assertEquals(2, waiting())
     }
 }

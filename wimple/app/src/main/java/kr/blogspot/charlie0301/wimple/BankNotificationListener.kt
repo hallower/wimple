@@ -48,6 +48,9 @@ class BankNotificationListener : NotificationListenerService() {
         if (sbn.packageName !in selectedPackages) return
 
         if (sbn.notification?.flags?.and(Notification.FLAG_ONGOING_EVENT) != 0) return
+        // A group's summary repeats what its members say ("3 new", or the latest one): the
+        // members are captured themselves, and the summary made a second copy.
+        if (sbn.notification?.flags?.and(Notification.FLAG_GROUP_SUMMARY) != 0) return
 
         val extras = sbn.notification?.extras ?: return
         val rawTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
@@ -79,6 +82,10 @@ class BankNotificationListener : NotificationListenerService() {
         val queueIt = localReviewOn && looksLikeTransaction(title, text) &&
             BankNotificationClassifier.nonTransactionReason(title, text) == null
         if (!queueIt && !forwardOn) return
+        // A sign-in or verification code is no transaction, and has no place on Whooing's
+        // server: it used to be forwarded with everything else.
+        val forwardIt = forwardOn && !isCodeNotice(title, text)
+        if (!queueIt && !forwardIt) return
 
         // Resolve the source app's user-facing label (e.g. "카카오뱅크") at capture time so the
         // forwarded payload carries it even if the app is later uninstalled. Falls back to the
@@ -104,7 +111,7 @@ class BankNotificationListener : NotificationListenerService() {
             }
         }
 
-        if (!forwardOn) return
+        if (!forwardIt) return
 
         val (count, added) = BankNotifications.add(
             applicationContext,
@@ -130,8 +137,7 @@ class BankNotificationListener : NotificationListenerService() {
             }
         }
 
-        val threshold = prefs.getString(KEY_BANK_NOTI_THRESHOLD, "5")?.toIntOrNull()?.coerceAtLeast(2) ?: 5
-        if (count >= threshold) {
+        if (count >= BankNotifications.threshold(applicationContext)) {
             val showToast = prefs.getBoolean(KEY_BANK_NOTI_TOAST, true)
             val started = BankNotifications.forwardToWhooing(applicationContext) { success ->
                 Log.d(LOG_TAG, "forward to whooing done: success=$success")
@@ -207,6 +213,17 @@ class BankNotificationListener : NotificationListenerService() {
             "잔액부족", "잔액이 부족", "결제예정금액", "결제 예정 금액", "청구예정",
             "이용대금명세서", "쿠폰 받아요", "선착순 쿠폰", "쿠폰 오픈"
         )
+
+        private val CODE_NOTICE_REGEX = Regex("""인증\s*번호|인증\s*코드|보안\s*코드|OTP|일회용\s*비밀번호|본인\s*확인|로그인\s*알림|비밀번호\s*변경""")
+
+        /** A sign-in, verification-code or security notice: one with no amount in it. */
+        fun isCodeNotice(title: String, text: String): Boolean {
+            val combined = java.text.Normalizer.normalize("$title $text", java.text.Normalizer.Form.NFKC)
+            if (!CODE_NOTICE_REGEX.containsMatchIn(combined)) return false
+            return !(AMOUNT_PATTERN_REGEX.containsMatchIn(combined) ||
+                KRW_PREFIXED_AMOUNT_REGEX.containsMatchIn(combined) ||
+                FOREIGN_AMOUNT_REGEX.containsMatchIn(combined))
+        }
 
         fun looksLikeTransaction(title: String, text: String): Boolean {
             // Full-width digits ("１２，０００원") and decomposed Hangul fail the ASCII-only

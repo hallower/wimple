@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import kr.blogspot.charlie0301.wimple.BankNotificationListener
 import kr.blogspot.charlie0301.wimple.BuildConfig
 import org.json.JSONArray
 import org.json.JSONObject
@@ -38,6 +39,23 @@ object BankNotifications {
 
     /** The most notifications kept waiting to be sent; see [dropOldestBeyond]. */
     const val MAX_UNSENT_ITEMS = 300
+
+    /**
+     * The same wording as the last one, this soon, is the same notification posted again.
+     * Later it is a new transaction that reads the same (two identical purchases): it used to
+     * be dropped however much later it came.
+     */
+    const val REPOST_WINDOW_MS = 30_000L
+
+    /**
+     * What was stored lately, by app, post time and wording: a repost of a notification
+     * already sent is not sent again. Kept to [MAX_SEEN].
+     */
+    private const val KEY_SEEN_JSON = "seen_json"
+    private const val MAX_SEEN = 300
+
+    /** The user the waiting notifications were captured for; see [dropIfAnotherUsers]. */
+    private const val KEY_OWNER = "owner"
 
     // Default-SharedPreferences key for user-added (custom) monitored apps, stored as an
     // ordered JSON array string so we can sort by insertion order in the settings UI.
@@ -91,6 +109,8 @@ object BankNotifications {
     fun add(ctx: Context, pkg: String, appLabel: String, title: String, text: String,
             time: Long = System.currentTimeMillis()): AddResult {
         val prefs = prefs(ctx)
+        val owner = currentUser(ctx)
+        if (owner.isNotEmpty()) dropIfAnotherUsers(prefs, owner)
         val arr = loadArray(prefs, KEY_STORED_JSON)
 
         // Suppress immediate duplicates. Android can re-post identical notifications when the
@@ -98,8 +118,17 @@ object BankNotifications {
         // without this guard the same transaction would be stored (and forwarded) twice.
         // We persist the comparison rather than holding it in memory like the reference does,
         // so dedup survives listener rebinds.
-        if (arr.length() > 0 && sameNotification(arr.optJSONObject(arr.length() - 1), pkg, title, text)) {
+        val last = if (arr.length() > 0) arr.optJSONObject(arr.length() - 1) else null
+        if (last != null && sameNotification(last, pkg, title, text) &&
+            Math.abs(time - last.optLong("t")) < REPOST_WINDOW_MS) {
             Log.d(LOG_TAG, "[add] duplicate of last stored entry (pkg=$pkg), skipping")
+            return AddResult(arr.length(), added = false)
+        }
+        // Already sent: what is waiting no longer holds it.
+        val seenKey = seenKey(pkg, title, text, time)
+        val seen = loadArray(prefs, KEY_SEEN_JSON)
+        if ((0 until seen.length()).any { seen.optString(it) == seenKey }) {
+            Log.d(LOG_TAG, "[add] repost of a notification already handled (pkg=$pkg), skipping")
             return AddResult(arr.length(), added = false)
         }
         // A repost keeps the original post time: the same notification with the same time
@@ -126,11 +155,48 @@ object BankNotifications {
         if (kept.length() < arr.length()) {
             Log.w(LOG_TAG, "[add] too many unsent notifications, dropped the oldest ${arr.length() - kept.length()}")
         }
-        prefs.edit().putString(KEY_STORED_JSON, kept.toString()).apply()
+        seen.put(seenKey)
+        val edit = prefs.edit()
+            .putString(KEY_STORED_JSON, kept.toString())
+            .putString(KEY_SEEN_JSON, dropOldestBeyond(seen, MAX_SEEN).toString())
+        if (owner.isNotEmpty()) edit.putString(KEY_OWNER, owner)
+        edit.apply()
 
         Log.d(LOG_TAG, "[add] saved pkg=$pkg; stored=${kept.length()}, pending=${pendingArr.length()}")
         logContent { "[add] label='$appLabel' title='$title' text='$text' time=$time (${Date(time)})" }
         return AddResult(kept.length(), added = true)
+    }
+
+    private fun seenKey(pkg: String, title: String, text: String, time: Long): String =
+        "$pkg|$time|${(title + "\u0000" + text).hashCode()}"
+
+    /**
+     * The signed-in user, the session read from storage when only the notification listener
+     * runs (the app itself not opened since the phone started): "" when nobody is signed in.
+     */
+    private fun currentUser(ctx: Context): String {
+        val wimple = WimpleImpl.getInstance()
+        wimple.setApplicationContext(ctx.applicationContext)
+        return if (wimple.isAuthed == true) wimple.userID.orEmpty() else ""
+    }
+
+    /**
+     * Notifications captured for another user are not theirs to send: after the session
+     * ended on the server (405) someone else may sign in, and only logout cleared them.
+     */
+    @Synchronized
+    private fun dropIfAnotherUsers(prefs: SharedPreferences, user: String) {
+        val owner = prefs.getString(KEY_OWNER, "").orEmpty()
+        if (owner.isEmpty() || owner == user) return
+        Log.w(LOG_TAG, "[owner] notifications captured for another user are dropped")
+        clearEpoch++
+        prefs.edit()
+            .putString(KEY_STORED_JSON, "[]")
+            .putString(KEY_PENDING_JSON, "[]")
+            .putString(KEY_REJECTED_JSON, "[]")
+            .putString(KEY_SEEN_JSON, "[]")
+            .putString(KEY_OWNER, user)
+            .apply()
     }
 
     private fun sameNotification(o: JSONObject?, pkg: String, title: String, text: String): Boolean =
@@ -231,6 +297,8 @@ object BankNotifications {
             .putString(KEY_STORED_JSON, "[]")
             .putString(KEY_PENDING_JSON, "[]")
             .putString(KEY_REJECTED_JSON, "[]")
+            .putString(KEY_SEEN_JSON, "[]")
+            .remove(KEY_OWNER)
             .apply()
     }
 
@@ -266,10 +334,14 @@ object BankNotifications {
     @Synchronized
     fun forwardToWhooing(ctx: Context, onDone: ((Boolean) -> Unit)? = null): Boolean {
         val wimple = WimpleImpl.getInstance()
-        if (wimple.isAuthed != true || wimple.isInitializedFinished != true) {
-            Log.w(LOG_TAG, "[forward] skipped - not authed/initialized")
+        // The stored session is enough: with only the notification listener running, the
+        // app's start-up never ran, and nothing was sent until the user opened the app.
+        val user = currentUser(ctx)
+        if (user.isEmpty() || wimple.defaultSectionID.isNullOrEmpty()) {
+            Log.w(LOG_TAG, "[forward] skipped - not signed in or no ledger")
             return false
         }
+        dropIfAnotherUsers(prefs(ctx), user)
 
         // IMPORTANT: acquire the send lock BEFORE touching pending/stored. If another send
         // is already in progress, we must not merge stored→pending, because the in-flight
@@ -320,10 +392,22 @@ object BankNotifications {
      * happens to merge them in (which is fine — we were making an HTTP call anyway).
      */
     fun retryIfPending(ctx: Context) {
-        if (pendingCount(ctx) == 0) return
-        Log.d(LOG_TAG, "[retryIfPending] pending=${pendingCount(ctx)} — retrying failed batch")
+        val settings = androidx.preference.PreferenceManager.getDefaultSharedPreferences(ctx)
+        // Forwarding turned off: what waits stays, and is not sent behind the user's back.
+        if (!settings.getBoolean(BankNotificationListener.KEY_BANK_NOTI_FORWARD, false)) return
+        // A batch that filled up while it could not be sent (signed out, no ledger yet)
+        // goes too: no new notification may come to send it.
+        val due = pendingCount(ctx) > 0 || count(ctx) >= threshold(ctx)
+        if (!due) return
+        Log.d(LOG_TAG, "[retryIfPending] pending=${pendingCount(ctx)} stored=${count(ctx)} — sending")
         forwardToWhooing(ctx)
     }
+
+    /** How many stored notifications make a batch, as the forwarding settings say. */
+    fun threshold(ctx: Context): Int =
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(ctx)
+            .getString(BankNotificationListener.KEY_BANK_NOTI_THRESHOLD, "5")
+            ?.toIntOrNull()?.coerceAtLeast(2) ?: 5
 
     @Synchronized
     private fun mergeStoredIntoPending(prefs: SharedPreferences): Int {
@@ -428,6 +512,11 @@ object BankNotifications {
                             "this bank's notification format is NOT being parsed. Report a sample " +
                             "to Whooing support with the payload below so they can add a parser:")
                         logContent { "[send] ${g.pkg} unparsed payload:\n$payload" }
+                        // Accepted but nothing read: the user sees them in the unsupported
+                        // list, where they used to vanish without a word.
+                        synchronized(this) {
+                            if (epoch == clearEpoch) appendRejected(prefs, g.items)
+                        }
                     } else {
                         Log.d(LOG_TAG, "[send] ${g.pkg} ok, results.cnt=$cnt (of ${g.items.length()} sent)")
                     }
