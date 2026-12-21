@@ -34,6 +34,7 @@ class RestAPIInvokerTest {
         var seqVal: Int = 777
     ) : IWimpleImpl {
         override fun getServicehost(): String = host
+        override fun getCacheGeneration(): Int = 0
         override fun getAppid(): String = appIdVal
         override fun getVo42iw5me4vxz(): String = appSecretVal
         override fun getToken(): String = tokenVal

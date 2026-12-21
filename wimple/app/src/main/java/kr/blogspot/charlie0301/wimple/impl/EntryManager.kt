@@ -44,23 +44,39 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
      * user scrolls to), so without this the classifier's candidate pool would be sparse.
      *
      * Pages backwards with limit=40 and stops after [SYNC_MAX_PAGES] calls so it never eats
-     * a meaningful share of the daily API quota (level 2 = 200/day). On a complete fetch,
-     * cached rows in the window that the server no longer has (deleted on another device)
-     * are dropped; on a partial fetch only inserts happen and the sync is retried next time.
+     * a meaningful share of the daily API quota (level 2 = 200/day). A ledger too big for
+     * one run is fetched in instalments: the next run, [RETRY_INTERVAL_MS] later at the
+     * earliest, goes on from where this one stopped. The time of the last run is kept on
+     * disk; kept in memory only, every launch of the app repeated the whole run.
+     *
+     * When one run fetched the whole window, cached rows in it that the server no longer
+     * has (deleted on another device) are dropped.
      */
     fun syncEntryCacheIfNeeded(sectionID: String, prefs: SharedPreferences, force: Boolean = false): Boolean {
         val now = System.currentTimeMillis()
         if (!force && now - prefs.getLong(KEY_SYNC_AT, 0L) < SYNC_INTERVAL_MS) return false
-        // A failed/partial run is retried, but not on every screen resume.
-        if (!force && now - lastAttemptAt < RETRY_INTERVAL_MS) return false
+        // A failed or unfinished run is continued, but not on every screen resume or launch.
+        if (!force && now - prefs.getLong(KEY_SYNC_ATTEMPT_AT, 0L) in 0 until RETRY_INTERVAL_MS) return false
         if (!syncRunning.compareAndSet(false, true)) return false
-        lastAttemptAt = now
+        prefs.edit().putLong(KEY_SYNC_ATTEMPT_AT, now).apply()
+        // The caches may be emptied while this runs (logout, another ledger): from then on
+        // nothing of this run may be written.
+        val generation = wimpl.cacheGeneration
 
         object : Thread("EntryCacheSync") {
             override fun run() {
                 try {
-                    if (syncEntryCache(sectionID)) {
-                        prefs.edit().putLong(KEY_SYNC_AT, System.currentTimeMillis()).apply()
+                    val outcome = syncEntryCache(sectionID, prefs.getString(KEY_SYNC_RESUME_END, null), generation)
+                    if (wimpl.cacheGeneration != generation) return
+                    when (outcome) {
+                        is SyncOutcome.Done -> prefs.edit()
+                            .putLong(KEY_SYNC_AT, System.currentTimeMillis())
+                            .remove(KEY_SYNC_RESUME_END)
+                            .apply()
+                        is SyncOutcome.Unfinished -> prefs.edit()
+                            .putString(KEY_SYNC_RESUME_END, outcome.resumeEnd)
+                            .apply()
+                        SyncOutcome.Nothing -> Unit
                     }
                 } catch (e: Exception) {
                     Log.e(LOG_TAG, "[EntryCacheSync] failed", e)
@@ -72,9 +88,17 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
         return true
     }
 
-    /** @return true when the whole window was fetched. */
-    private fun syncEntryCache(sectionID: String): Boolean {
-        val db = wimpl.entryDBHandler ?: return false
+    private sealed class SyncOutcome {
+        /** The window is fetched down to its start. */
+        object Done : SyncOutcome()
+        /** Stopped before the start of the window; the next run goes on at [resumeEnd]. */
+        class Unfinished(val resumeEnd: String) : SyncOutcome()
+        /** Nothing was fetched. */
+        object Nothing : SyncOutcome()
+    }
+
+    private fun syncEntryCache(sectionID: String, resumeEnd: String?, generation: Int): SyncOutcome {
+        val db = wimpl.entryDBHandler ?: return SyncOutcome.Nothing
         val windowStart = Calendar.getInstance().apply {
             add(Calendar.MONTH, -CACHE_MONTHS)
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
@@ -85,7 +109,10 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }.timeInMillis
         val startDate = DateFormatUtils.getServerDateString(windowStart.timeInMillis)
-        var endDate = DateFormatUtils.getCurrentDateString()
+        val today = DateFormatUtils.getCurrentDateString()
+        // An earlier run stopped at this day; go on from there while it is still in the window.
+        val resumed = resumeEnd != null && resumeEnd.length == today.length && resumeEnd >= startDate && resumeEnd < today
+        var endDate = if (resumed) resumeEnd!! else today
 
         val fetchedIds = HashSet<String>()
         var fetched = 0
@@ -94,6 +121,7 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
         for (page in 0 until SYNC_MAX_PAGES) {
             val path = "?section_id=$sectionID&start_date=$startDate&end_date=$endDate&limit=$PAGE_SIZE"
             val json = wimpl.invokeRESTAPI(HTTPMethod.GET, Path.ENTRIES_ALL + path, "") ?: break
+            if (wimpl.cacheGeneration != generation) return SyncOutcome.Nothing
             if (!json.optString("code").startsWith("2")) {
                 Log.e(LOG_TAG, "[EntryCacheSync] Error response - " + json.optString("message"))
                 json.optString("code").toIntOrNull()?.let { wimpl.handleRESTErrorResponse(it) }
@@ -114,8 +142,9 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
 
             // Rows come newest-first; continue from the oldest day on this page. Rows of
             // that day are fetched again (REPLACE makes it harmless). If the whole page is
-            // one day, step back a day — some rows of that day may be skipped, so the run
-            // no longer counts as complete.
+            // one day, step back a day: some rows of that day may be skipped, so nothing
+            // may be taken for deleted afterwards. The run still finishes; waiting for a
+            // complete fetch of such a day would mean never finishing.
             val oldest = rows.optJSONObject(rows.length() - 1)?.optString("entry_date").orEmpty()
             val oldestDay = oldest.substringBefore(".")
             if (oldestDay.isEmpty() || oldestDay < startDate) { complete = true; break }
@@ -125,8 +154,10 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
             if (page == SYNC_MAX_PAGES - 1) Log.w(LOG_TAG, "[EntryCacheSync] page cap reached at $endDate")
         }
 
-        complete = complete && !skippedRows
-        if (complete && fetchedIds.isNotEmpty()) {
+        if (wimpl.cacheGeneration != generation) return SyncOutcome.Nothing
+        // Only a run that saw the whole window, with no row skipped, knows what is gone.
+        val sawEverything = complete && !resumed && !skippedRows
+        if (sawEverything && fetchedIds.isNotEmpty()) {
             // Before today only: a row booked while this ran may not be in fetchedIds yet.
             val stale = db.allEntrys.filter {
                 val d = it.date ?: 0L
@@ -135,8 +166,12 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
             stale.forEach { db.remove(it.id) }
             Log.d(LOG_TAG, "[EntryCacheSync] removed ${stale.size} stale rows")
         }
-        Log.d(LOG_TAG, "[EntryCacheSync] fetched=$fetched complete=$complete")
-        return complete
+        Log.d(LOG_TAG, "[EntryCacheSync] fetched=$fetched complete=$complete resumed=$resumed")
+        return when {
+            complete -> SyncOutcome.Done
+            fetched > 0 -> SyncOutcome.Unfinished(endDate)
+            else -> SyncOutcome.Nothing
+        }
     }
 
     private fun parseRows(rows: JSONArray, out: MutableList<Entry>) {
@@ -211,6 +246,9 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
 
     private inner class GetAllEntriesTaskThread(val sectionID: String, val latestDate: String, val oldestDate: String, val count: Int) : Thread() {
 
+        // Asked of the ledger that was current then; see WimpleImpl.getCacheGeneration.
+        private val generation = wimpl.cacheGeneration
+
         override fun run() {
 
             try {
@@ -263,7 +301,7 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
                 }
 
                 Log.d(LOG_TAG, "[AllEntries] Providing All Entries from Server")
-                wimpl.entryDBHandler.insert(list)
+                if (wimpl.cacheGeneration == generation) wimpl.entryDBHandler.insert(list)
                 wimpl.sm(CommandID.CMD_GET_ENTRIES, 1, 0, list)
 
             } catch (e: JSONException) {
@@ -445,8 +483,9 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
         private const val SYNC_MAX_PAGES = 15
         private const val PAGE_SIZE = 40
         private const val RETRY_INTERVAL_MS = 6L * 60 * 60 * 1000
+        private const val KEY_SYNC_ATTEMPT_AT = "pref_entryCacheSyncAttemptAt"
+        private const val KEY_SYNC_RESUME_END = "pref_entryCacheSyncResumeEnd"
         private val syncRunning = java.util.concurrent.atomic.AtomicBoolean(false)
-        @Volatile private var lastAttemptAt = 0L
 
         private fun buildEntryPostParams(
             sectionID: String,

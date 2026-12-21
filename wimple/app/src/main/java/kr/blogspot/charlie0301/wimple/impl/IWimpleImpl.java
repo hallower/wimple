@@ -51,4 +51,7 @@ interface IWimpleImpl {
     JSONObject invokeRESTAPI(HTTPMethod method, String path, String params);
 
     void handleRESTErrorResponse(int code);
+
+    /** Counts the times the caches were emptied; see WimpleImpl.getCacheGeneration. */
+    int getCacheGeneration();
 }

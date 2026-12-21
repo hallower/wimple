@@ -763,7 +763,19 @@ public class WimpleImpl implements IWimpleImpl {
         return true;
     }
 
+    private final java.util.concurrent.atomic.AtomicInteger cacheWipes = new java.util.concurrent.atomic.AtomicInteger();
+
+    /**
+     * Counts up every time the caches are emptied (logout, another ledger). A request that
+     * was started before must not write its answer into the caches afterwards: it belongs
+     * to the ledger that was current then.
+     */
+    public int getCacheGeneration() {
+        return cacheWipes.get();
+    }
+
     public void clearAllDBRecords() {
+        cacheWipes.incrementAndGet();
         if (uidbh != null) uidbh.clean();
         if (adbh != null) adbh.clean();
         if (lidbh != null) lidbh.clean();

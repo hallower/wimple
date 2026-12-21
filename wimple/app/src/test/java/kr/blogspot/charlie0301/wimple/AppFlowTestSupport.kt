@@ -45,6 +45,10 @@ class FakeWhooingServer : Closeable {
     /** Path prefix (without the leading slash) to the milliseconds its answers are held back. */
     val delays = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
+    /** Answers by method and path with query, for answers that depend on the request; null passes. */
+    @Volatile
+    var responder: ((method: String, pathWithQuery: String) -> String?)? = null
+
     var tempToken = """{"token":"tmp1"}"""
     var accessToken = """{"token":"newtok","token_secret":"newsec","user_id":"u9"}"""
     var user = """{"code":200,"rest_of_api":"199","results":
@@ -79,6 +83,7 @@ class FakeWhooingServer : Closeable {
                 val held = delays.entries.firstOrNull { p.startsWith(it.key) }?.value ?: delayMs
                 if (failing.any { p.startsWith(it) }) return json("""{"code":500,"message":"server"}""", held)
                 custom.entries.firstOrNull { p.startsWith(it.key) }?.let { return json(it.value, held) }
+                responder?.invoke(method, path.removePrefix("/"))?.let { return json(it, held) }
                 val body = when {
                     method == "POST" && p == "api/entries/latest.json_array" -> postEntry
                     method == "PUT" && p.startsWith("api/entries/") -> putEntry

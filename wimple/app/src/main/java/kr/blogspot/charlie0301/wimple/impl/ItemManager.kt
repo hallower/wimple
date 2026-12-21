@@ -72,6 +72,8 @@ internal class ItemManager(private val wimpl: IWimpleImpl) {
 
     private inner class GetLatestItemsTaskThread internal constructor(internal val sectionID: String?, internal val forceUpdate: Boolean) : Thread() {
 
+        private val generation = wimpl.cacheGeneration
+
         override fun run() {
 
             if (!forceUpdate &&
@@ -117,7 +119,8 @@ internal class ItemManager(private val wimpl: IWimpleImpl) {
 
                     list.add(Item(row))
                 }
-                wimpl.latestItemDBHandler.insert(list)
+                // The server's list is the whole list: names it no longer has leave the cache.
+                if (wimpl.cacheGeneration == generation) wimpl.latestItemDBHandler.replaceAll(list)
                 Log.d(LOG_TAG, "[Latest Item] Providing GetLatestItems from Server!!!")
                 wimpl.sm(CommandID.CMD_GET_LATEST_ITEMS, 1, 0, list)
             } catch (e: JSONException) {
@@ -137,6 +140,8 @@ internal class ItemManager(private val wimpl: IWimpleImpl) {
     }
 
     private inner class GetMonthlyItemsTaskThread internal constructor(internal val sectionID: String, internal val forceUpdate: Boolean) : Thread() {
+
+        private val generation = wimpl.cacheGeneration
 
         override fun run() {
 
@@ -183,8 +188,7 @@ internal class ItemManager(private val wimpl: IWimpleImpl) {
                         list.add(Item(row))
                     }
                 }
-                wimpl.monthlyItemDBHandler.clean()
-                wimpl.monthlyItemDBHandler.insert(list)
+                if (wimpl.cacheGeneration == generation) wimpl.monthlyItemDBHandler.replaceAll(list)
                 Log.d(LOG_TAG, "[Monthly Item] Providing Monthly Items")
                 wimpl.sm(CommandID.CMD_GET_MONTHLY_ITEMS, 1, 0, list)
             } catch (e: Exception) {

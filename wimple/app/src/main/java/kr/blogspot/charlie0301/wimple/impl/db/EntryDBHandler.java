@@ -69,15 +69,15 @@ public class EntryDBHandler {
             return false;
         }
 
-        // TODO : use TCL
+        Collection<Entry> rows = new ArrayList<>();
         for (Entry act : data) {
-
             if (act != null) {
-                dbHandler.addItem(act);
+                rows.add(act);
             }
         }
-        //dbHandler.showAll();
-        return true;
+        // One transaction for all of them, not a commit per row: a sync writes hundreds
+        // while the list screen reads the same table.
+        return rows.isEmpty() || dbHandler.addItems(rows);
     }
 
 	/*

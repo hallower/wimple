@@ -56,21 +56,33 @@ public class ItemDBHandler {
         dbHandler.delete("id", id);
     }
 
+    /** Puts [data] in place of everything stored, in one step; an empty list empties the table. */
+    public boolean replaceAll(Collection<Item> data) {
+        Collection<Item> rows = new ArrayList<>();
+        if (data != null) {
+            for (Item item : data) {
+                if (item != null) {
+                    rows.add(item);
+                }
+            }
+        }
+        return dbHandler.replaceAll(rows);
+    }
+
     public boolean insert(Collection<Item> data) {
 
         if (data == null || data.isEmpty()) {
             return false;
         }
 
-        // TODO : use TCL
+        Collection<Item> rows = new ArrayList<>();
         for (Item act : data) {
-
             if (act != null) {
-                dbHandler.addItem(act);
+                rows.add(act);
             }
         }
-        //dbHandler.showAll();
-        return true;
+        // One transaction for all of them, not a commit per row.
+        return rows.isEmpty() || dbHandler.addItems(rows);
     }
 
     public Item getItem(String id) {

@@ -162,10 +162,12 @@ class SummaryScreensTest {
         drainUntil { first.get().incomeList().adapter.count == 1 }
         close(first)
         fake.custom[pl] = plAnswer(income = 0, food = 100_000, transport = 50_000)
+        val askedBefore = fake.count("GET", pl)
 
         val activity = launch(R.id.menu_income).get()
-        drainUntil { fake.count("GET", pl) >= 2 }
-        drainUntil { activity.incomeList().adapter.count == 0 }
+        // The cached answer is shown first; then the server is asked and its answer drawn.
+        drainUntil { fake.count("GET", pl) > askedBefore }
+        AppFlowTestSupport.settle(800)
 
         assertEquals(0, activity.incomeList().adapter.count)
         assertEquals("no pie of last month's income either", 0, activity.findViewById<ViewGroup>(R.id.chart).childCount)
