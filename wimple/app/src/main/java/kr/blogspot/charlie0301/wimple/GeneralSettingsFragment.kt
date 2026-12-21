@@ -3,7 +3,6 @@ package kr.blogspot.charlie0301.wimple
 import android.os.Bundle
 import android.os.Message
 import android.widget.Toast
-import androidx.biometric.BiometricPrompt
 import androidx.preference.CheckBoxPreference
 import androidx.preference.ListPreference
 import androidx.preference.MultiSelectListPreference
@@ -14,7 +13,6 @@ import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceManager
 import kr.blogspot.charlie0301.wimple.impl.WimpleImpl
 import kr.blogspot.charlie0301.wimple.model.Section
-import java.util.concurrent.Executors
 
 /**
  * "일반" sub-screen of the host settings two-pane layout. Owns logout, section switcher,
@@ -74,29 +72,25 @@ class GeneralSettingsFragment : PreferenceFragmentCompat(), IWimpleFragment {
 
         findPreference<CheckBoxPreference>("pref_enableBiometricSignIn")?.onPreferenceChangeListener =
             OnPreferenceChangeListener { preference, newValue ->
-                val promptInfo = BiometricPrompt.PromptInfo.Builder()
-                    .setTitle(resources.getString(R.string.biometric_title))
-                    .setSubtitle(resources.getString(R.string.biometric_option_description))
-                    .setNegativeButtonText(resources.getString(R.string.user_cancel))
-                    .build()
+                val host = activity ?: return@OnPreferenceChangeListener false
                 val toBe = newValue as Boolean
-                val biometricPrompt = BiometricPrompt(this, Executors.newSingleThreadExecutor(),
-                    object : BiometricPrompt.AuthenticationCallback() {
-                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                            super.onAuthenticationError(errorCode, errString)
-                            activity?.runOnUiThread {
-                                Toast.makeText(activity?.applicationContext, errString, Toast.LENGTH_SHORT).show()
+                val appContext = host.applicationContext
+                // The change is applied by hand once the owner has proven who they are.
+                AppLock.authenticate(host, getString(R.string.biometric_option_description)) { outcome ->
+                    when (outcome) {
+                        is AppLock.Outcome.Passed -> (preference as CheckBoxPreference).isChecked = toBe
+                        // A phone with no lock at all cannot guard anything: the lock may
+                        // always be turned off there, and never turned on.
+                        is AppLock.Outcome.NoDeviceLock ->
+                            if (toBe) {
+                                Toast.makeText(appContext, R.string.app_lock_needs_device_lock, Toast.LENGTH_LONG).show()
+                            } else {
+                                (preference as CheckBoxPreference).isChecked = false
                             }
-                        }
-
-                        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                            super.onAuthenticationSucceeded(result)
-                            activity?.runOnUiThread {
-                                (preference as CheckBoxPreference).isChecked = toBe
-                            }
-                        }
-                    })
-                biometricPrompt.authenticate(promptInfo)
+                        is AppLock.Outcome.Failed ->
+                            Toast.makeText(appContext, outcome.reason, Toast.LENGTH_SHORT).show()
+                    }
+                }
                 false
             }
     }

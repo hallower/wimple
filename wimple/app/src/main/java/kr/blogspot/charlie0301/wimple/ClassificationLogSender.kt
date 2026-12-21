@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kr.blogspot.charlie0301.wimple.impl.AiClassificationLog
 import kr.blogspot.charlie0301.wimple.impl.AiLogConsentManager
+import java.lang.ref.WeakReference
 
 /**
  * The classification-log consent dialog (issue #26: one dialog for AI and confirmed-entry
@@ -21,8 +22,12 @@ import kr.blogspot.charlie0301.wimple.impl.AiLogConsentManager
  */
 object ClassificationLogSender {
 
-    /** A decision is being made for [maybePrompt]; a second resume meanwhile does not start another. */
-    private var deciding = false
+    /**
+     * The screen a decision is being made for in [maybePrompt]; a second resume of that same
+     * screen meanwhile does not start another. Kept per screen, and weakly: a decision left
+     * hanging by a screen that is gone must not silence the prompt on the next one.
+     */
+    private var decidingFor: WeakReference<Activity>? = null
 
     /**
      * Automatic prompt from the review screen: send / skip once / never ask. The decision
@@ -35,8 +40,8 @@ object ClassificationLogSender {
             if (AiLogConsentManager.shouldPrompt(activity)) showPrompt(activity, preview(activity))
             return
         }
-        if (deciding) return
-        deciding = true
+        if (decidingFor?.get() === activity) return
+        decidingFor = WeakReference(activity)
         owner.lifecycleScope.launch {
             try {
                 val preview = withContext(Dispatchers.IO) {
@@ -45,7 +50,7 @@ object ClassificationLogSender {
                 if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
                 showPrompt(activity, preview)
             } finally {
-                deciding = false
+                if (decidingFor?.get() === activity) decidingFor = null
             }
         }
     }

@@ -21,8 +21,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.biometric.BiometricPrompt
-import androidx.core.content.ContextCompat
 import kr.blogspot.charlie0301.wimple.databinding.ActivitySplashScreenBinding
 import kr.blogspot.charlie0301.wimple.impl.IWimpleResponseListener
 import kr.blogspot.charlie0301.wimple.impl.IWimpleStatusListener
@@ -147,31 +145,27 @@ class SplashScreenActivity : AppCompatActivity() {
             val isNeedBiometricAuthentication = sharedPref.getBoolean(SettingsFragment.KEY_BIOMETRIC_OPTION, false)
             if (isNeedBiometricAuthentication) {
                 isBiometricAuthDone = false
-
-                val promptInfo = BiometricPrompt.PromptInfo.Builder()
-                    .setTitle(applicationContext.resources.getString(R.string.biometric_title))
-                    .setSubtitle(applicationContext.resources.getString(R.string.biometric_sign_in_description))
-                    .setNegativeButtonText(applicationContext.resources.getString(R.string.user_cancel))
-                    .build()
-                // Callbacks on the main thread, like the login result (finishedAuthentication):
-                // the two "done" flags are then never read and written concurrently. With a
-                // background executor both sides could miss each other and leave the app
-                // stuck on the splash screen.
-                val biometricPrompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
-                    object : BiometricPrompt.AuthenticationCallback() {
-                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                            super.onAuthenticationError(errorCode, errString)
-                            exitApplication("${applicationContext.resources.getString(R.string.need_biometric_authentication)} ( $errString )")
-                        }
-
-                        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                            super.onAuthenticationSucceeded(result)
+                // The outcome arrives on the main thread, like the login result
+                // (finishedAuthentication): the two "done" flags are then never read and
+                // written concurrently. With a background executor both sides could miss
+                // each other and leave the app stuck on the splash screen.
+                AppLock.authenticate(this, getString(R.string.biometric_sign_in_description)) { outcome ->
+                    when (outcome) {
+                        is AppLock.Outcome.Passed -> {
                             isBiometricAuthDone = true
                             moveToMainWhenReady()
                         }
-                    })
-
-                biometricPrompt.authenticate(promptInfo)
+                        // Nothing left on the phone to ask for. Only its owner can bring it
+                        // to that state, so they get in rather than being locked out.
+                        is AppLock.Outcome.NoDeviceLock -> {
+                            sm(CommandID.TOAST_LONG, getString(R.string.app_lock_skipped_no_device_lock))
+                            isBiometricAuthDone = true
+                            moveToMainWhenReady()
+                        }
+                        is AppLock.Outcome.Failed ->
+                            exitApplication("${getString(R.string.need_biometric_authentication)} ( ${outcome.reason} )")
+                    }
+                }
             }
 
             val savedSectionID = settings.getString("section_id", null)

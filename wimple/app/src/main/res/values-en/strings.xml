@@ -158,12 +158,14 @@
     <string name="insert_acount_update_retry">Some accounts missing, update accounts inforamtion again</string>
     <string name="settings_floating_button">Select Button Actions</string>
     <string name="settings_summary_floating_button">Select pages will be displayed while pressing the Action Button</string>
-    <string name="settings_summary_entry_enable_biometric_sign_in">Enable Biometric Sign-in to use Wimple transaction submitting app. Be careful you could not use this app if you can not unlock by your biometrics</string>
+    <string name="settings_summary_entry_enable_biometric_sign_in">Asks for your biometrics or the device lock (PIN, pattern or password) when the app opens. You cannot use the app without passing it.</string>
     <string name="settings_entry_enable_biometric_sign_in">Enable Biometric Sign-in</string>
     <string name="need_biometric_authentication">To use this app, biometric authentication is required. Fail reason : </string>
     <string name="biometric_title">Biometric login for Wimple</string>
     <string name="biometric_sign_in_description">Log in using your biometric credential.</string>
     <string name="biometric_option_description">Change option using your biometric credential.</string>
+    <string name="app_lock_skipped_no_device_lock">This device has no screen lock or biometrics, so the app lock was skipped.</string>
+    <string name="app_lock_needs_device_lock">Set up a screen lock or biometrics on this device first.</string>
     <string name="user_cancel">Cancel</string>
 
     <string name="terms_dialog_title">Terms &amp; Privacy Policy</string>
