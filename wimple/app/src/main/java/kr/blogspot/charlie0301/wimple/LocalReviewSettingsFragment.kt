@@ -23,6 +23,7 @@ import androidx.preference.PreferenceManager
 import kotlinx.coroutines.launch
 import kr.blogspot.charlie0301.wimple.impl.BankNotifications
 import kr.blogspot.charlie0301.wimple.impl.ClassificationBackupManager
+import kr.blogspot.charlie0301.wimple.impl.LocalReviewGates
 import kr.blogspot.charlie0301.wimple.impl.util.GenAiAvailability
 
 /**
@@ -266,15 +267,11 @@ class LocalReviewSettingsFragment : PreferenceFragmentCompat() {
         // The flag is consumed whether or not access was granted: a refusal must not leave
         // it behind to start the enable flow unasked on a later visit, once the user grants
         // access for some other reason.
-        val requested = prefs.getBoolean(BankNotificationListener.KEY_BANK_NOTI_ACCESS_REQUESTED, false)
-        if (requested) {
-            prefs.edit().putBoolean(BankNotificationListener.KEY_BANK_NOTI_ACCESS_REQUESTED, false).apply()
-            if (BankNotificationListener.isNotificationAccessGranted(ctx)) {
-                val toggle = findPreference<CheckBoxPreference>(
-                    BankNotificationListener.KEY_BANK_NOTI_LOCAL_REVIEW)
-                if (toggle != null && !toggle.isChecked) {
-                    advanceFromAccess(ctx, prefs, toggle)
-                }
+        if (LocalReviewGates.consumeAccessRequest(prefs, BankNotificationListener.isNotificationAccessGranted(ctx))) {
+            val toggle = findPreference<CheckBoxPreference>(
+                BankNotificationListener.KEY_BANK_NOTI_LOCAL_REVIEW)
+            if (toggle != null && !toggle.isChecked) {
+                advanceFromAccess(ctx, prefs, toggle)
             }
         }
         // After the initial bank-app picker launched from the AI-enable flow, navigate to the

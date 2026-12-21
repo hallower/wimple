@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 import kr.blogspot.charlie0301.wimple.impl.BankNotificationClassifier
 import kr.blogspot.charlie0301.wimple.impl.ConfirmBookings
 import kr.blogspot.charlie0301.wimple.impl.LearningDataCleanup
+import kr.blogspot.charlie0301.wimple.impl.LocalReviewGates
 import kr.blogspot.charlie0301.wimple.impl.LocalReviewQueue
 import kr.blogspot.charlie0301.wimple.impl.ShadowMode
 import kr.blogspot.charlie0301.wimple.impl.WimpleImpl
@@ -55,8 +56,10 @@ class BankNotificationReviewActivity : AppCompatActivity() {
     private lateinit var toolbar: Toolbar
     private lateinit var dualUseBanner: TextView
     private lateinit var classificationNotice: TextView
-    /** One availability refresh per screen instance before the first classification pass. */
-    private var availabilityChecked = false
+    /** Holds every classification pass while on-device AI availability is still unknown. */
+    private val availabilityGate = LocalReviewGates.AvailabilityGate { onComplete ->
+        GenAiAvailability.refresh(this) { onComplete() }
+    }
 
     /**
      * Tracks the currently-running classify job so a second resume (or finish()) cancels in-
@@ -796,10 +799,7 @@ class BankNotificationReviewActivity : AppCompatActivity() {
      * plain "nothing to review" text.
      */
     private fun applyEmptyState() {
-        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
-        val featureOn = prefs.getBoolean(BankNotificationListener.KEY_BANK_NOTI_LOCAL_REVIEW, false)
-        val apps = prefs.getStringSet(BankNotificationListener.KEY_BANK_NOTI_APPS, emptySet()) ?: emptySet()
-        if (featureOn && apps.isEmpty()) {
+        if (LocalReviewGates.emptyBecauseNoApps(PreferenceManager.getDefaultSharedPreferences(this))) {
             emptyView.setText(R.string.bank_noti_review_empty_no_apps)
             emptyView.setOnClickListener {
                 startActivity(
@@ -834,19 +834,13 @@ class BankNotificationReviewActivity : AppCompatActivity() {
         // flight must not run the AI engine on a phone that turns out to have none. The
         // check always ends in a known status (errors map to UNAVAILABLE), so this cannot
         // loop; while one is running, the callback restarts the pass for the latest rows.
-        if (GenAiAvailability.check(this) == GenAiAvailability.Status.UNKNOWN) {
-            if (!availabilityChecked) {
-                availabilityChecked = true
-                GenAiAvailability.refresh(this) {
-                    availabilityChecked = false
-                    if (!isFinishing && !isDestroyed &&
-                        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                        startClassificationPass()
-                    }
-                }
+        val admitted = availabilityGate.admit(GenAiAvailability.check(this)) {
+            if (!isFinishing && !isDestroyed &&
+                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                startClassificationPass()
             }
-            return
         }
+        if (!admitted) return
         val total = pending.size
         // "AI 분류에 시간이 걸릴 수 있음" only applies to the AI engine.
         classificationNotice.visibility = if (LocalReviewDevice.usesAi(this)) View.VISIBLE else View.GONE
