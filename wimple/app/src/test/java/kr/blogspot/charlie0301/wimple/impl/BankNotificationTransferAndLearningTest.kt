@@ -123,6 +123,36 @@ class BankNotificationTransferAndLearningTest {
         assertEquals(sc.id, result.rightAccountId)  // sending account
     }
 
+    @Test
+    fun twoBackToBackTransfers_hanaDepositWithOldAccountNumber_resolvesToHana() {
+        // 2026-12-21: MG → SC 10,000 and MG → 하나 10,000 one minute apart. 하나은행 prints the
+        // old number "(구)567***98765", whose "567" matched "SC은행567" (listed before 하나).
+        val hana = account("assets", "x5", "하나은행주890")
+        val accs = listOf(mg, sc, hana, kakao)
+        val mgOut1 = item("MG새마을금고", "MG새마을금고",
+            "[출금] 10,000원 1234-56-78****-9 잔액 8,278,610원 12/21 10:00 홍길동", t0)
+        val scIn = item("SC제일은행", "SC제일은행",
+            "[입금] 10,000원 마을　홍길동　　 567890**12계좌\n잔액 47,675원 12/21 10:00", t0 + 3)
+        val mgOut2 = item("MG새마을금고", "MG새마을금고",
+            "[출금] 10,000원 1234-56-78****-9 잔액 8,268,610원 12/21 10:01 홍길동", t0 + 77_514)
+        val hanaIn = item("하나은행", "",
+            "입금 10,000원 홍길동         잔액 42,242원\n12/21 10:01 890-******-02468(구)567***98765", t0 + 79_084)
+        val queue = listOf(mgOut1, scIn, mgOut2, hanaIn)
+
+        assertEquals(hana.id, BankNotificationClassifier.resolveAccount(hanaIn, accs)?.id)
+        assertEquals(sc.id, BankNotificationClassifier.resolveAccount(scIn, accs)?.id)
+
+        fun paired(it: LocalReviewQueue.ReviewItem, kind: String) =
+            BankNotificationClassifier.detectPairedTransfer(
+                it, queue, BankNotificationClassifier.ExtractedFields(kind, null, 10000.0),
+                accs, mutableListOf()
+            )!!
+        paired(hanaIn, "income").let { assertEquals(hana.id, it.leftAccountId); assertEquals(mg.id, it.rightAccountId) }
+        paired(mgOut2, "expense").let { assertEquals(hana.id, it.leftAccountId); assertEquals(mg.id, it.rightAccountId) }
+        paired(scIn, "income").let { assertEquals(sc.id, it.leftAccountId); assertEquals(mg.id, it.rightAccountId) }
+        paired(mgOut1, "expense").let { assertEquals(sc.id, it.leftAccountId); assertEquals(mg.id, it.rightAccountId) }
+    }
+
     // -------------------- easy-pay duplicates --------------------
 
     @Test

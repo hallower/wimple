@@ -565,8 +565,36 @@ object BankNotificationClassifier {
         return out
     }
 
-    private fun resolveAccountByNumber(text: String, pool: List<Account>): Account? =
-        pool.firstOrNull { acc -> accountNumberFragments(acc.title).any { numberFragmentAppears(text, it) } }
+    // 하나은행 prints the pre-migration number after the current one: "890-******-02468(구)567***98765".
+    // The old number belongs to no live account and its "567" collided with "SC은행567".
+    private val OLD_ACCOUNT_NUMBER_REGEX = Regex("""\(구\)\s*[\d*\-]+""")
+
+    internal fun withoutOldAccountNumbers(text: String): String =
+        text.replace(OLD_ACCOUNT_NUMBER_REGEX, " ")
+
+    private fun firstNumberMatchIndex(text: String, acc: Account): Int =
+        accountNumberFragments(acc.title)
+            .filter { numberFragmentAppears(text, it) }
+            .minOfOrNull { text.indexOf(it) } ?: -1
+
+    /**
+     * Several accounts can match by number fragment (a 3-digit "567" next to a mask, a
+     * "890-"). Prefer the account of the bank that sent the notification, then the number
+     * printed first — instead of whichever comes first in the account list.
+     */
+    private fun resolveAccountByNumber(rawText: String, pool: List<Account>, appLabel: String? = null): Account? {
+        val text = withoutOldAccountNumbers(rawText)
+        val hits = pool.mapNotNull { acc ->
+            firstNumberMatchIndex(text, acc).takeIf { it >= 0 }?.let { acc to it }
+        }
+        if (hits.size <= 1) return hits.firstOrNull()?.first
+        val label = appLabel.orEmpty()
+        return hits.sortedWith(
+            compareByDescending<Pair<Account, Int>> { (acc, _) ->
+                label.isNotEmpty() && accountBankTokens(acc.title).any { label.contains(it) || it.contains(label) }
+            }.thenBy { it.second }
+        ).first().first
+    }
 
     /**
      * Task 2: 알림 텍스트에서 한글 단어(2자+)를 추출해 계좌 제목의 뱅크 토큰과 교차 매칭.
@@ -595,8 +623,8 @@ object BankNotificationClassifier {
         val pool = accounts.filter { it.what == "assets" || it.what == "liabilities" }
         if (pool.isEmpty()) return null
         val textWithoutBalance = "${item.title} ${item.text}".replace(BALANCE_MASK_REGEX, " ")
-        return resolveAccountByNumber(item.text, pool)
-            ?: resolveAccountByNumber(item.title, pool)
+        return resolveAccountByNumber(item.text, pool, item.appLabel)
+            ?: resolveAccountByNumber(item.title, pool, item.appLabel)
             ?: resolveAccountByHangulToken(textWithoutBalance, pool)
     }
 
@@ -638,7 +666,7 @@ object BankNotificationClassifier {
         val counterparty = pool.firstOrNull { acc ->
             acc.id != source.id && accountBankTokens(acc.title).any { combined.contains(it) }
         } ?: pool.firstOrNull { acc ->
-            acc.id != source.id && accountNumberFragments(acc.title).any { numberFragmentAppears(item.text, it) }
+            acc.id != source.id && accountNumberFragments(acc.title).any { numberFragmentAppears(withoutOldAccountNumbers(item.text), it) }
         } ?: pool.firstOrNull { acc ->
             // Task 2: 상대 계좌도 한글 토큰으로 폴백
             acc.id != source.id && resolveAccountByHangulToken(combined, listOf(acc)) != null
@@ -754,7 +782,7 @@ object BankNotificationClassifier {
         val pool = accounts.filter { it.what == "assets" || it.what == "liabilities" }
         if (pool.isEmpty()) return null
 
-        val haystack = "${item.title} ${item.text}"
+        val haystack = withoutOldAccountNumbers("${item.title} ${item.text}")
 
         fun scoreAccount(acc: Account): Double {
             if (haystack.contains(acc.title)) return 1.0
@@ -795,7 +823,7 @@ object BankNotificationClassifier {
         if (hits.size >= 2) {
             // 두 계좌 모두 매칭 — detectTransfer와 동일 방향 로직 적용.
             // 번호로 매칭된 계좌 = 알림을 보낸 은행 자체 계좌(source), 나머지 = 상대방.
-            val src = resolveAccountByNumber(haystack, hitAccounts) ?: hits.first().acc
+            val src = resolveAccountByNumber(haystack, hitAccounts, item.appLabel) ?: hits.first().acc
             val cp = hitAccounts.firstOrNull { it.id != src.id }
             if (inflow && !outflow) { left = src; right = cp } else { left = cp; right = src }
         } else {
@@ -1588,8 +1616,8 @@ object BankNotificationClassifier {
         stages: MutableList<AiClassificationLog.Stage>
     ): Result {
         val pool = accounts.filter { it.what == "assets" || it.what == "liabilities" }
-        val notifier = resolveAccountByNumber(item.text, pool)
-            ?: resolveAccountByNumber(item.title, pool)
+        val notifier = resolveAccountByNumber(item.text, pool, item.appLabel)
+            ?: resolveAccountByNumber(item.title, pool, item.appLabel)
             ?: return result
         if (notifier.id == result.leftAccountId || notifier.id == result.rightAccountId) return result
 
