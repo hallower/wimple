@@ -217,11 +217,20 @@
     <string name="bank_noti_info_dialog_message">Wimple operates as follows:\n\n• Only notifications from apps you selected in \"Apps to Monitor\" are read. Notifications from any other app are ignored.\n\n• Captured notifications are cached in this app\'s private storage only. Due to Android\'s app-sandbox policy, no other app or file manager can access this cache.\n\n• Stored notifications are forwarded to the Whooing service only — never to any other external server.\n\n• Forwarded notifications are deleted from the cache. You can inspect or clear the current cache via \"View Stored Notifications\".</string>
 
     <!-- One-shot suggestion shown at fresh install / post-logout / post-update on AI-capable devices -->
-    <string name="local_review_suggestion_title">Try AI-classified entry</string>
-    <string name="local_review_suggestion_message">Bank notifications are automatically classified by on-device AI (Gemini Nano) to assist with entry.\n\n• Runs entirely on-device — no external transmission\n• Some entries are cached locally only\n• Wiped on logout / app uninstall\n• Classification may take longer depending on device performance\n• Accuracy improves as more transactions accumulate\n\nWould you like to set it up now?</string>
+    <string name="local_review_suggestion_title">Try automatic notification entry (beta)</string>
+    <string name="local_review_suggestion_message">Collects bank and card notifications to help you enter transactions.\n\n• Learns from the entries you confirm, so notifications from the same merchant or counterparty are classified automatically\n• On devices with on-device AI (Gemini Nano), new notifications are classified too\n　→ %1$s\n• Beta — notifications that can\'t be classified go to manual entry\n• Runs on the device only; nothing is sent out. Everything is wiped on logout or uninstall\n• Gets more accurate as you use it\n\nWould you like to set it up now?</string>
     <string name="local_review_suggestion_enable">Get started</string>
     <string name="local_review_suggestion_skip">Later</string>
-    <string name="local_review_suggestion_enabled">AI-classified entry enabled.</string>
+    <string name="local_review_suggestion_enabled">Automatic notification entry (beta) enabled.</string>
+    <string name="local_review_device_ai">This device: uses AI</string>
+    <string name="local_review_device_rule">This device: no AI — classifies from your confirmed entries</string>
+    <string name="local_review_device_checking">This device: checking AI support</string>
+    <string name="local_review_send_log_title">Send classification log</string>
+    <string name="local_review_send_log_summary">If classification isn\'t working well, email the recent classification log to the developer.</string>
+    <string name="local_review_send_log_send">Send</string>
+    <string name="local_review_send_log_empty">No classification log to send.</string>
+    <string name="classification_engine_ai">AI</string>
+    <string name="classification_engine_rule">Confirmed entries</string>
 
 
     <string name="terms_agree">Agree</string>
@@ -229,14 +238,10 @@
     <string name="terms_exit_message">You must agree to the terms to use this app.</string>
 
     <string name="backup_restore_prompt_title">Previous backup found</string>
-    <string name="backup_restore_prompt_message">Found a backup of previously learned classification data. Restore it now?</string>
+    <string name="backup_restore_prompt_message">Found a backup of previously learned classification data. Restore it now?\n\nA backup made on a device with a different classification method (with or without AI) may apply only in part.</string>
     <string name="backup_restore_prompt_restore">Restore</string>
     <string name="backup_restore_prompt_skip">Skip</string>
     <string name="backup_restoring_status">Restoring backup…</string>
-    <string name="backup_delete_prompt_title">Unusable backup found</string>
-    <string name="backup_delete_prompt_message">This device doesn\'t support on-device AI classification, so the previous backup file can\'t be used. Delete it?</string>
-    <string name="backup_delete_prompt_delete">Delete</string>
-    <string name="backup_delete_prompt_keep">Keep</string>
 
     <string name="bank_noti_unsupported_title_pref">View Unrecognized Notifications</string>
     <string name="bank_noti_unsupported_summary">Review, resend, or delete notifications Whooing could not parse.</string>
@@ -271,19 +276,18 @@
     <string name="widget_dow_sat">Sat</string>
 
     <!-- Local review queue (Phase 1) -->
-    <string name="local_review_category_title">AI-Classified Entry</string>
-    <string name="bank_noti_local_review_title">Enable AI-classified entry</string>
-    <string name="bank_noti_local_review_summary">Hold notifications on-device and turn them into entries after you review them in Wimple. Classification uses on-device AI (Gemini Nano).</string>
-    <string name="bank_noti_local_review_unsupported_summary">Not supported on this device (Gemini Nano unavailable).</string>
+    <string name="local_review_category_title">Automatic Notification Entry (beta)</string>
+    <string name="bank_noti_local_review_title">Enable automatic notification entry (beta)</string>
+    <string name="bank_noti_local_review_summary">Hold notifications on the device and turn them into entries after you review them. Learns from what you confirm to classify automatically.</string>
     <string name="bank_noti_local_review_checking_summary">Checking device support…</string>
-    <string name="bank_noti_local_review_downloadable_summary">Available. Turning this on will trigger a one-time model download.</string>
-    <string name="bank_noti_local_review_downloading_summary">Model is downloading. It will become usable automatically once finished.</string>
+    <string name="bank_noti_local_review_downloadable_summary">Turning this on starts a one-time AI model download.</string>
+    <string name="bank_noti_local_review_downloading_summary">The AI model is downloading. It will be used automatically once finished.</string>
     <string name="bank_noti_local_review_dual_warning_title">Used together with Whooing forward</string>
-    <string name="bank_noti_local_review_dual_warning_message">Using Whooing forward and AI-classified entry at the same time can result in the same transaction being recorded twice.\n\nProceed anyway?</string>
+    <string name="bank_noti_local_review_dual_warning_message">Using Whooing forward and automatic notification entry at the same time can record the same transaction twice.\n\nProceed anyway?</string>
 
     <!-- One-shot data-handling notice shown the first time the user enables AI classification -->
-    <string name="bank_noti_local_review_info_title">On-device AI classification</string>
-    <string name="bank_noti_local_review_info_message">AI-classified entry works as follows:\n\n• Notifications are classified using on-device AI on your phone.\n\n• Some entries are cached locally to improve classification accuracy.\n\n• Your data is never sent to any external service. Everything is wiped on logout or app uninstall.</string>
+    <string name="bank_noti_local_review_info_title">Automatic notification entry (beta)</string>
+    <string name="bank_noti_local_review_info_message">Automatic notification entry works as follows:\n\n• Learns from the entries you confirm, so notifications from the same merchant or counterparty are classified automatically.\n\n• On devices with on-device AI (Gemini Nano), new notifications are classified too.\n　→ %1$s\n\n• Beta — notifications that can\'t be classified go to manual entry.\n\n• Your data is never sent out. Everything is wiped on logout or app uninstall.</string>
 
     <!-- Local review queue activity (Phase 2) -->
     <string name="bank_noti_review_title">Notification review</string>
@@ -329,16 +333,16 @@
     <string name="bank_noti_review_device_perf_notice">AI classification may take longer depending on device performance.</string>
 
     <!-- Dev-only AI classification log (Phase 5A+). -->
-    <string name="dev_ai_log_title">AI classification log (dev)</string>
-    <string name="dev_ai_log_summary">Recent bank-notification classifications with prompts and responses.</string>
+    <string name="dev_ai_log_title">Classification log (dev)</string>
+    <string name="dev_ai_log_summary">Recent bank-notification classifications and how they were made.</string>
     <string name="dev_classifier_engine_title">Classifier engine (dev)</string>
     <string name="dev_shadow_title">History-based shadow test (dev)</string>
     <string name="dev_shadow_summary_off">Records a history-based classification next to the AI one. The screen and learning are not affected.</string>
     <string name="dev_shadow_summary_empty">Nothing recorded</string>
     <string name="dev_shadow_summary_format">Recorded: %1$d, booked: %2$d · amount %3$s · auto %4$s · wrong %5$s · wrong when ready %6$s</string>
     <string name="dev_ai_log_unlock_remaining">%1$d more taps to unlock developer menu</string>
-    <string name="dev_ai_log_unlock_done">Developer log menu unlocked.</string>
-    <string name="dev_ai_log_activity_title">AI classification log</string>
+    <string name="dev_ai_log_unlock_done">Classification log menu unlocked.</string>
+    <string name="dev_ai_log_activity_title">Classification log</string>
     <string name="dev_ai_log_empty">No classification runs recorded yet.</string>
     <string name="dev_ai_log_clear">Clear all</string>
     <string name="dev_ai_log_clear_confirm">Clear the entire log?</string>
@@ -347,8 +351,8 @@
     <string name="dev_ai_log_export_failed">Failed to compress the log.</string>
     <string name="dev_ai_log_export_no_handler">No email app available.</string>
     <string name="dev_ai_log_export_chooser">Choose email app</string>
-    <string name="dev_ai_log_email_subject">Wimple AI classification log</string>
-    <string name="dev_ai_log_email_body">Wimple AI classification log attached.\n\nGenerated: %1$s\nEntries: %2$d</string>
+    <string name="dev_ai_log_email_subject">Wimple classification log</string>
+    <string name="dev_ai_log_email_body">Wimple classification log attached.\n\nGenerated: %1$s\nEntries: %2$d\nBy method: %3$s</string>
     <string name="dev_ai_log_detail_title">Classification detail</string>
     <string name="dev_ai_log_stage_shots">Shots</string>
     <string name="dev_ai_log_stage_extract">Extract</string>

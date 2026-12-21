@@ -31,7 +31,6 @@ import kr.blogspot.charlie0301.wimple.impl.IWimpleResponseListener
 import kr.blogspot.charlie0301.wimple.impl.IWimpleStatusListener
 import kr.blogspot.charlie0301.wimple.impl.WimpleImpl
 import kr.blogspot.charlie0301.wimple.impl.util.DateFormatUtils
-import kr.blogspot.charlie0301.wimple.impl.util.GenAiAvailability
 import kr.blogspot.charlie0301.wimple.model.*
 import java.util.*
 import java.util.concurrent.Executors
@@ -144,9 +143,9 @@ class SplashScreenActivity : AppCompatActivity() {
     /**
      * Task 6: first-install-only check (guarded by [KEY_BACKUP_FIRST_RUN_CHECKED], set
      * regardless of outcome so this never runs twice) for a classification-data backup left
-     * behind by a previous install (see [ClassificationBackupManager]). AI-usable devices are
-     * offered a restore; devices that can't use on-device AI are offered to delete the
-     * now-useless orphan file. Either path always falls through to [proceedWithAuth].
+     * behind by a previous install (see [ClassificationBackupManager]). Every device is offered
+     * a restore (issue #26: devices without AI classify from the same learned mappings). Always
+     * falls through to [proceedWithAuth].
      */
     private fun checkBackupRestoreThenProceed() {
         if (settings.getBoolean(KEY_BACKUP_FIRST_RUN_CHECKED, false)) {
@@ -164,13 +163,9 @@ class SplashScreenActivity : AppCompatActivity() {
             proceedWithAuth()
             return
         }
-        GenAiAvailability.refresh(applicationContext) { status ->
-            if (GenAiAvailability.isUsable(status)) {
-                showBackupRestorePrompt(backupUri)
-            } else {
-                showOrphanBackupDeletePrompt()
-            }
-        }
+        // Issue #26: the backup is usable on every device (the rule engine reads the same
+        // mappings), so every device is offered the restore.
+        showBackupRestorePrompt(backupUri)
     }
 
     private fun showBackupRestorePrompt(uri: Uri) {
@@ -187,21 +182,6 @@ class SplashScreenActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton(R.string.backup_restore_prompt_skip) { _, _ -> proceedWithAuth() }
-            .show()
-    }
-
-    private fun showOrphanBackupDeletePrompt() {
-        AlertDialog.Builder(this)
-            .setTitle(R.string.backup_delete_prompt_title)
-            .setMessage(R.string.backup_delete_prompt_message)
-            .setCancelable(false)
-            .setPositiveButton(R.string.backup_delete_prompt_delete) { _, _ ->
-                lifecycleScope.launch {
-                    ClassificationBackupManager.deleteBackup(applicationContext)
-                    proceedWithAuth()
-                }
-            }
-            .setNegativeButton(R.string.backup_delete_prompt_keep) { _, _ -> proceedWithAuth() }
             .show()
     }
 

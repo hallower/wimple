@@ -12,16 +12,15 @@ import androidx.preference.PreferenceManager
 import kr.blogspot.charlie0301.wimple.impl.util.GenAiAvailability
 
 /**
- * One-shot suggestion that pitches the on-device AI classification feature to users on supported
- * devices. Replaces the old BiometricOnboarding popup as the app's "first launch / fresh state"
+ * One-shot suggestion that pitches automatic notification entry (on-device AI where supported,
+ * confirmed-entry classification elsewhere — issue #26). Replaces the old BiometricOnboarding popup as the app's "first launch / fresh state"
  * disclosure surface.
  *
  * Trigger conditions (all must hold):
  *   1. Suggestion not yet shown for the current app version. Version-gated rather than a boolean
  *      flag so app updates re-pitch the feature when its UX or model coverage changes.
  *   2. User hasn't already enabled local review (no point pitching a feature they've turned on).
- *   3. GenAi status is usable. UNKNOWN triggers a refresh + re-evaluation; UNAVAILABLE skips
- *      silently and marks the version so we don't re-check on every launch.
+ *   3. GenAi status is known. UNKNOWN triggers a refresh + re-evaluation.
  *
  * The three trigger scenarios the spec calls out — logout, fresh install, app update — all fall
  * out of the version-gate plus the SharedPreferences blanket-clear in
@@ -57,26 +56,21 @@ object LocalReviewSuggestion {
         }
 
         when (GenAiAvailability.check(activity)) {
-            GenAiAvailability.Status.UNAVAILABLE -> {
-                // Device can't run on-device Gemini Nano — no point pitching the feature.
-                // Mark to avoid re-checking next launch (a future app update will re-arm).
-                markShown(prefs, currentVersion)
-            }
             GenAiAvailability.Status.UNKNOWN -> {
                 // First-time launch with no cached availability yet. Kick off a refresh and
                 // re-enter once it lands. Refresh's onComplete fires on Main; activity may
                 // have been destroyed by then on a fast pause, so re-check liveness.
-                GenAiAvailability.refresh(activity) {
-                    if (!activity.isFinishing && !activity.isDestroyed) {
+                GenAiAvailability.refresh(activity) { status ->
+                    // A still-unknown answer would loop; try again next launch instead.
+                    if (status != GenAiAvailability.Status.UNKNOWN &&
+                        !activity.isFinishing && !activity.isDestroyed) {
                         showIfNeeded(activity)
                     }
                 }
             }
-            GenAiAvailability.Status.AVAILABLE,
-            GenAiAvailability.Status.DOWNLOADABLE,
-            GenAiAvailability.Status.DOWNLOADING -> {
-                showDialog(activity, prefs, currentVersion)
-            }
+            // Issue #26: every device gets the pitch — AI phones classify with Gemini Nano, the
+            // rest from confirmed entries. The dialog's "이 기기" line says which.
+            else -> showDialog(activity, prefs, currentVersion)
         }
     }
 
@@ -101,7 +95,7 @@ object LocalReviewSuggestion {
         markShown(prefs, version)
         AlertDialog.Builder(activity)
             .setTitle(R.string.local_review_suggestion_title)
-            .setMessage(R.string.local_review_suggestion_message)
+            .setMessage(activity.getString(R.string.local_review_suggestion_message, LocalReviewDevice.line(activity)))
             .setPositiveButton(R.string.local_review_suggestion_enable) { _, _ ->
                 acceptSuggestion(activity, prefs)
             }

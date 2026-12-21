@@ -147,7 +147,8 @@ class AiClassificationLogActivity : AppCompatActivity() {
             putExtra(Intent.EXTRA_SUBJECT, getString(R.string.dev_ai_log_email_subject))
             putExtra(
                 Intent.EXTRA_TEXT,
-                getString(R.string.dev_ai_log_email_body, displayTimestamp, entries.size)
+                getString(R.string.dev_ai_log_email_body, displayTimestamp, entries.size,
+                    kr.blogspot.charlie0301.wimple.impl.AiLogConsentManager.engineCounts(this@AiClassificationLogActivity))
             )
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -227,8 +228,18 @@ class AiClassificationLogActivity : AppCompatActivity() {
             view.findViewById<TextView>(R.id.log_summary).text = item.summary()
             val time = DateFormat.format("yyyy-MM-dd HH:mm:ss", item.timestamp)
             val state = parseStateFromJson(item.resultJson)
-            view.findViewById<TextView>(R.id.log_meta).text = "$time · $state · ${item.durationMs}ms"
+            val engine = engineLabel(item.resultJson)
+            view.findViewById<TextView>(R.id.log_meta).text = "$time · $engine · $state · ${item.durationMs}ms"
             return view
+        }
+
+        /** Issue #26: which engine produced the row. Rows from before the field were AI. */
+        private fun engineLabel(json: String?): String {
+            val wire = runCatching { org.json.JSONObject(json ?: "").optString("engine") }.getOrNull()
+            return getString(
+                if (wire == kr.blogspot.charlie0301.wimple.impl.ClassifierEngine.RULE.wire)
+                    R.string.classification_engine_rule else R.string.classification_engine_ai
+            )
         }
 
         private fun parseStateFromJson(json: String?): String {

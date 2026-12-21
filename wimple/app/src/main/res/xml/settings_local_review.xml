@@ -32,6 +32,13 @@
         android:summary="@string/bank_noti_sort_summary"
         android:title="@string/bank_noti_sort_title" />
 
+    <!-- Issue #26: always available, so the automatic prompt can stay rare. -->
+    <Preference
+        app:iconSpaceReserved="false"
+        android:key="pref_bankNotiSendLog"
+        android:summary="@string/local_review_send_log_summary"
+        android:title="@string/local_review_send_log_title" />
+
     <PreferenceCategory
         app:iconSpaceReserved="false"
         android:dependency="pref_bankNotiLocalReview"

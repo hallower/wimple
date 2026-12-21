@@ -26,12 +26,11 @@ import kr.blogspot.charlie0301.wimple.impl.ClassificationBackupManager
 import kr.blogspot.charlie0301.wimple.impl.util.GenAiAvailability
 
 /**
- * "은행 알림 AI 분류 입력" sub-screen of the host settings two-pane layout. Owns the local
- * review toggle and its disable rules:
- *  - Disabled when the device lacks on-device Gemini Nano (R2). Status is queried via
- *    [GenAiAvailability.refresh] in onResume; while the check is in flight the toggle stays
- *    disabled with a "checking…" summary so users on supported devices don't see a brief
- *    flash of "unsupported".
+ * "은행 알림 자동 분류 입력" sub-screen of the host settings two-pane layout. Owns the local
+ * review toggle:
+ *  - Usable on every device (issue #26): on-device Gemini Nano where available, otherwise the
+ *    rule engine over confirmed entries. Status is queried via [GenAiAvailability.refresh] in
+ *    onResume; while the first check is in flight the toggle stays disabled ("checking…").
  *
  * Notification access permission is required (the system-level NotificationListenerService
  * is the upstream source). When the user toggles ON without it, we route them to grant via
@@ -53,6 +52,10 @@ class LocalReviewSettingsFragment : PreferenceFragmentCompat() {
             }
         refreshBankAppEntries()
         wireBackupPreferences()
+        findPreference<Preference>(KEY_SEND_LOG)?.setOnPreferenceClickListener {
+            activity?.let { ClassificationLogSender.showOnDemand(it) }
+            true
+        }
     }
 
     // -------------------- Task 5: 분류 학습 데이터 백업/복원 --------------------
@@ -272,9 +275,9 @@ class LocalReviewSettingsFragment : PreferenceFragmentCompat() {
     }
 
     /**
-     * Single source of truth for the toggle state. GenAi availability fully drives the
-     * enabled/summary state; the toggle handler runs the rest of the chain (access check →
-     * info notice → dual-use warning) when the user actually flips it.
+     * Single source of truth for the toggle state. Issue #26: the feature works on every
+     * device — with on-device AI where available, otherwise from confirmed entries — so only
+     * the brief UNKNOWN (checking) state disables it. The summary ends with the "이 기기" line.
      */
     private fun applyState() {
         val ctx = context ?: return
@@ -282,32 +285,26 @@ class LocalReviewSettingsFragment : PreferenceFragmentCompat() {
             BankNotificationListener.KEY_BANK_NOTI_LOCAL_REVIEW) ?: return
         val prefs = PreferenceManager.getDefaultSharedPreferences(ctx)
 
-        when (val status = GenAiAvailability.check(ctx)) {
-            GenAiAvailability.Status.UNAVAILABLE -> {
-                toggle.isChecked = false
-                toggle.isEnabled = false
-                toggle.summary = ctx.getString(R.string.bank_noti_local_review_unsupported_summary)
-                return
-            }
-            GenAiAvailability.Status.UNKNOWN -> {
-                toggle.isEnabled = false
-                toggle.summary = ctx.getString(R.string.bank_noti_local_review_checking_summary)
-                return
-            }
-            GenAiAvailability.Status.DOWNLOADABLE,
-            GenAiAvailability.Status.DOWNLOADING,
-            GenAiAvailability.Status.AVAILABLE -> {
-                toggle.isEnabled = true
-                toggle.summary = when (status) {
-                    GenAiAvailability.Status.DOWNLOADABLE ->
-                        ctx.getString(R.string.bank_noti_local_review_downloadable_summary)
-                    GenAiAvailability.Status.DOWNLOADING ->
-                        ctx.getString(R.string.bank_noti_local_review_downloading_summary)
-                    else -> ctx.getString(R.string.bank_noti_local_review_summary)
-                }
-                wireToggleHandler(ctx, prefs, toggle)
-            }
+        val status = GenAiAvailability.check(ctx)
+        if (status == GenAiAvailability.Status.UNKNOWN) {
+            toggle.isEnabled = false
+            toggle.summary = ctx.getString(R.string.bank_noti_local_review_checking_summary)
+            return
         }
+        toggle.isEnabled = true
+        val parts = mutableListOf(
+            ctx.getString(R.string.bank_noti_local_review_summary),
+            LocalReviewDevice.line(ctx, status)
+        )
+        when (status) {
+            GenAiAvailability.Status.DOWNLOADABLE ->
+                parts.add(ctx.getString(R.string.bank_noti_local_review_downloadable_summary))
+            GenAiAvailability.Status.DOWNLOADING ->
+                parts.add(ctx.getString(R.string.bank_noti_local_review_downloading_summary))
+            else -> Unit
+        }
+        toggle.summary = parts.joinToString("\n")
+        wireToggleHandler(ctx, prefs, toggle)
     }
 
     private fun wireToggleHandler(
@@ -356,7 +353,7 @@ class LocalReviewSettingsFragment : PreferenceFragmentCompat() {
     ) {
         AlertDialog.Builder(ctx)
             .setTitle(R.string.bank_noti_local_review_info_title)
-            .setMessage(R.string.bank_noti_local_review_info_message)
+            .setMessage(ctx.getString(R.string.bank_noti_local_review_info_message, LocalReviewDevice.line(ctx)))
             .setCancelable(false)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 prefs.edit()
@@ -463,5 +460,6 @@ class LocalReviewSettingsFragment : PreferenceFragmentCompat() {
     companion object {
         private const val KEY_BACKUP_NOW = "pref_bankNotiBackupNow"
         private const val KEY_BACKUP_RESTORE = "pref_bankNotiBackupRestore"
+        private const val KEY_SEND_LOG = "pref_bankNotiSendLog"
     }
 }

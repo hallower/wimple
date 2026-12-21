@@ -31,6 +31,7 @@ import kr.blogspot.charlie0301.wimple.impl.LocalReviewQueue
 import kr.blogspot.charlie0301.wimple.impl.ShadowMode
 import kr.blogspot.charlie0301.wimple.impl.WimpleImpl
 import kr.blogspot.charlie0301.wimple.impl.util.DateFormatUtils
+import kr.blogspot.charlie0301.wimple.impl.util.GenAiAvailability
 import kr.blogspot.charlie0301.wimple.model.Item
 import java.util.Calendar
 
@@ -52,6 +53,8 @@ class BankNotificationReviewActivity : AppCompatActivity() {
     private lateinit var toolbar: Toolbar
     private lateinit var dualUseBanner: TextView
     private lateinit var classificationNotice: TextView
+    /** One availability refresh per screen instance before the first classification pass. */
+    private var availabilityChecked = false
 
     /**
      * Tracks the currently-running classify job so a second resume (or finish()) cancels in-
@@ -123,45 +126,20 @@ class BankNotificationReviewActivity : AppCompatActivity() {
         refreshDualUseBanner()
         refresh()
         startClassificationPass()
-        maybeShowTutorial()
-        maybeShowLogConsentDialog()
+        // Never stack the log-send prompt on top of the first-time tutorial.
+        if (!maybeShowTutorial()) ClassificationLogSender.maybePrompt(this)
     }
 
-    private fun maybeShowLogConsentDialog() {
-        val mgr = kr.blogspot.charlie0301.wimple.impl.AiLogConsentManager
-        if (!mgr.shouldPrompt(this)) return
-        mgr.markShown(this)
-
-        // Preview: show the first 300 chars of the log to the user before asking
-        val logPreview = kr.blogspot.charlie0301.wimple.impl.AiClassificationLog
-            .exportJson(this).take(300) + "\n…"
-
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.ai_log_consent_title))
-            .setMessage(getString(R.string.ai_log_consent_message, logPreview))
-            .setPositiveButton(R.string.ai_log_consent_agree) { _, _ ->
-                val intent = mgr.buildEmailIntent(this)
-                if (intent.resolveActivity(packageManager) != null) {
-                    startActivity(intent)
-                } else {
-                    Toast.makeText(this, R.string.ai_log_consent_no_email_app, Toast.LENGTH_LONG).show()
-                }
-            }
-            .setNeutralButton(R.string.ai_log_consent_skip_once, null)
-            .setNegativeButton(R.string.ai_log_consent_never) { _, _ ->
-                mgr.neverAsk(this)
-            }
-            .show()
-    }
-
-    private fun maybeShowTutorial() {
-        if (!intent.getBooleanExtra(EXTRA_SHOW_TUTORIAL, false)) return
+    /** Returns true when the tutorial was shown. */
+    private fun maybeShowTutorial(): Boolean {
+        if (!intent.getBooleanExtra(EXTRA_SHOW_TUTORIAL, false)) return false
         // Consume the extra so rotation / back-stack re-entry doesn't re-trigger.
         intent.removeExtra(EXTRA_SHOW_TUTORIAL)
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
-        if (prefs.getBoolean(KEY_AI_REVIEW_TUTORIAL_SHOWN, false)) return
+        if (prefs.getBoolean(KEY_AI_REVIEW_TUTORIAL_SHOWN, false)) return false
         prefs.edit().putBoolean(KEY_AI_REVIEW_TUTORIAL_SHOWN, true).apply()
         showTutorialDialog()
+        return true
     }
 
     private fun showTutorialDialog() {
@@ -818,8 +796,19 @@ class BankNotificationReviewActivity : AppCompatActivity() {
             classificationNotice.visibility = View.GONE
             return
         }
+        // Issue #26: the engine depends on on-device AI availability. Right after install or
+        // logout it is not known yet — check once before classifying, so a phone without AI
+        // doesn't run (and fail) the AI engine.
+        if (GenAiAvailability.check(this) == GenAiAvailability.Status.UNKNOWN && !availabilityChecked) {
+            availabilityChecked = true
+            GenAiAvailability.refresh(this) {
+                if (!isFinishing && !isDestroyed) startClassificationPass()
+            }
+            return
+        }
         val total = pending.size
-        classificationNotice.visibility = View.VISIBLE
+        // "AI 분류에 시간이 걸릴 수 있음" only applies to the AI engine.
+        classificationNotice.visibility = if (LocalReviewDevice.usesAi(this)) View.VISIBLE else View.GONE
         classifyJob = lifecycleScope.launch {
             try {
                 pending.forEachIndexed { index, item ->
