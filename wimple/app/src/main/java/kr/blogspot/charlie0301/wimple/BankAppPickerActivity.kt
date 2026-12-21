@@ -65,7 +65,7 @@ class BankAppPickerActivity : AppCompatActivity() {
     private var allEntries: List<AppEntry> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        if (AppLock.guard(this, savedInstanceState) { super.onCreate(it) }) return
         setContentView(R.layout.activity_bank_app_picker)
 
         setSupportActionBar(findViewById<Toolbar>(R.id.toolbar))

@@ -76,7 +76,8 @@ class SplashScreenActivity : AppCompatActivity() {
         // signed in anew, that intent dropped the new login. The request is only acted on
         // when it is new, not when Recents or a recreated screen brings it back.
         val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-        if (intent.hasExtra("auth_again") && !fromHistory && savedInstanceState == null) {
+        val authAgain = intent.getStringExtra(EXTRA_AUTH_AGAIN) == AUTH_AGAIN_TOKEN
+        if (authAgain && !fromHistory && savedInstanceState == null) {
             Log.e(LOG_TAG, "Need to do Auth again, clean auth!!!")
 
             binding.webview.clearHistory()
@@ -157,6 +158,7 @@ class SplashScreenActivity : AppCompatActivity() {
                 AppLock.authenticate(this, getString(R.string.biometric_sign_in_description)) { outcome ->
                     when (outcome) {
                         is AppLock.Outcome.Passed -> {
+                            AppLock.markUnlocked()
                             isBiometricAuthDone = true
                             moveToMainWhenReady()
                         }
@@ -164,6 +166,7 @@ class SplashScreenActivity : AppCompatActivity() {
                         // to that state, so they get in rather than being locked out.
                         is AppLock.Outcome.NoDeviceLock -> {
                             sm(CommandID.TOAST_LONG, getString(R.string.app_lock_skipped_no_device_lock))
+                            AppLock.markUnlocked()
                             isBiometricAuthDone = true
                             moveToMainWhenReady()
                         }
@@ -355,8 +358,18 @@ class SplashScreenActivity : AppCompatActivity() {
 
 
     @SuppressLint("HandlerLeak")
+    override fun onDestroy() {
+        // The handler is shared through the companion; a newer splash may own it by now.
+        if (mainHandler === ownHandler) mainHandler = null
+        ownHandler = null
+        super.onDestroy()
+    }
+
+    /** The handler made by this instance, to tell it apart from a newer splash's. */
+    private var ownHandler: Handler? = null
+
     private fun setupHandler() {
-        mainHandler = object : Handler() {
+        mainHandler = object : Handler(android.os.Looper.getMainLooper()) {
 
             override fun handleMessage(msg: Message) {
 
@@ -399,6 +412,7 @@ class SplashScreenActivity : AppCompatActivity() {
 
 
         }
+        ownHandler = mainHandler
     }
 
     private fun moveToMain() {
@@ -420,6 +434,9 @@ class SplashScreenActivity : AppCompatActivity() {
     /** Main thread only. Moves on once both login and (if asked) biometric auth are done. */
     private fun moveToMainWhenReady() {
         if (movedToMain || !isLogInProcessDone || !isBiometricAuthDone) return
+        // Left (Back, or closed for a failed lock) while the login ran: the main screen
+        // used to open anyway once it finished.
+        if (isFinishing || isDestroyed) return
         movedToMain = true
         moveToMain()
     }
@@ -432,9 +449,10 @@ class SplashScreenActivity : AppCompatActivity() {
     private inner class UriWebViewClient : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, webRequest: WebResourceRequest): Boolean {
             val url = webRequest.url.toString()
-            val host = webRequest.url.host
-            //Log.d(LOG_TAG, "URL=" + url);
-            if (host!!.startsWith(target_url_prefix)) {
+            // Whooing's own pages only: "whooing.com.example.net" also starts with the name,
+            // and its "pin=" would have been taken for the login's. A link without a host
+            // (mailto:, tel:) used to crash the screen.
+            if (isWhooingHost(webRequest.url.host)) {
                 if (url.contains("pin=")) {
 
                     val startPos = url.indexOf("pin=") + 4
@@ -463,14 +481,20 @@ class SplashScreenActivity : AppCompatActivity() {
             // Otherwise, the link is not for a page on my site, so launch
             // another Activity that handles URLs
             val intent = Intent(Intent.ACTION_VIEW, url.toUri())
-            startActivity(intent)
+            try {
+                startActivity(intent)
+            } catch (e: android.content.ActivityNotFoundException) {
+                Log.w(LOG_TAG, "no app opens this link")
+            }
             return true
         }
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler,
                                         error: SslError) {
-            Log.d(LOG_TAG, "onReceivedSslError")
-            //super.onReceivedSslError(view, handler, error);
+            // The login page is never shown over a connection that cannot be trusted. Left
+            // unanswered, the page just hung.
+            Log.w(LOG_TAG, "onReceivedSslError: ${error.primaryError}")
+            handler.cancel()
         }
     }
 
@@ -486,11 +510,27 @@ class SplashScreenActivity : AppCompatActivity() {
 
         private const val LOG_TAG = "SplashScreenActivity"
         private const val KEY_TERMS_AGREED = "terms_agreed"
+        private const val EXTRA_AUTH_AGAIN = "auth_again"
+
+        /**
+         * This screen is the launcher, open to every app. Its "log in again" request carries
+         * this process's own value, so no other app can sign the user out.
+         */
+        private val AUTH_AGAIN_TOKEN = java.util.UUID.randomUUID().toString()
+
+        /** The restart that asks for a new login, after this process dropped the session. */
+        fun authAgainIntent(context: Context): Intent =
+            Intent(context, SplashScreenActivity::class.java).putExtra(EXTRA_AUTH_AGAIN, AUTH_AGAIN_TOKEN)
         private var mainHandler: Handler? = null
 
         // binding.webview for Login
         private const val target_url = "https://whooing.com/app_auth/authorize"
         private const val target_url_prefix = "whooing.com"
+
+        @androidx.annotation.VisibleForTesting
+        internal fun isWhooingHost(host: String?): Boolean =
+            host != null && (host.equals(target_url_prefix, ignoreCase = true) ||
+                host.endsWith(".$target_url_prefix", ignoreCase = true))
 
         // Data
         private const val PIN_NUMBER_REQUEST = 1379

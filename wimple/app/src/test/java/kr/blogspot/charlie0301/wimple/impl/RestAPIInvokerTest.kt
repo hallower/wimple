@@ -8,6 +8,7 @@ import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -97,6 +98,50 @@ class RestAPIInvokerTest {
 
         val expectedSignature = Utils.sha1("my_secret_key|my_token_secret")
         assertTrue("Must contain signature=$expectedSignature", xApiKey.contains("signiture=$expectedSignature"))
+    }
+
+    /** A write whose connection breaks after the server read it: sent once, outcome unknown. */
+    @Test
+    fun post_connectionDroppedAfterRequest_isNotResent_andMayHaveBeenDelivered() {
+        server.enqueue(MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"code":200,"results":[]}"""))
+
+        val reply = invoker.call(RestAPIInvoker.HTTPMethod.POST, "api/entries/latest.json_array", "item=a")
+
+        assertNull(reply.json)
+        assertTrue(reply.maybeDelivered)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun post_2xxWithUnreadableBody_mayHaveBeenDelivered() {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("<html>busy</html>"))
+
+        val reply = invoker.call(RestAPIInvoker.HTTPMethod.POST, "api/entries/latest.json_array", "item=a")
+
+        assertNull(reply.json)
+        assertTrue(reply.maybeDelivered)
+    }
+
+    @Test
+    fun post_noServer_wasNotDelivered() {
+        val gone = server.url("/").toString()
+        server.shutdown()
+        fakeWimple.host = gone
+
+        val reply = invoker.call(RestAPIInvoker.HTTPMethod.POST, "api/entries/latest.json_array", "item=a")
+
+        assertNull(reply.json)
+        assertFalse(reply.maybeDelivered)
+    }
+
+    @Test
+    fun mayHaveReachedServer_onlyFailuresBeforeSendingAreSafe() {
+        assertFalse(RestAPIInvoker.mayHaveReachedServer(java.net.UnknownHostException("x")))
+        assertFalse(RestAPIInvoker.mayHaveReachedServer(java.net.ConnectException("refused")))
+        assertFalse(RestAPIInvoker.mayHaveReachedServer(java.net.SocketTimeoutException("connect timed out")))
+        assertTrue(RestAPIInvoker.mayHaveReachedServer(java.net.SocketTimeoutException("timeout")))
+        assertTrue(RestAPIInvoker.mayHaveReachedServer(java.io.IOException("unexpected end of stream")))
     }
 
     @Test

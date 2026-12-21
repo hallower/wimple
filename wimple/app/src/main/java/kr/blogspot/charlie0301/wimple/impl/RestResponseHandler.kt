@@ -65,9 +65,8 @@ internal class RestResponseHandler {
                     kr.blogspot.charlie0301.wimple.MonthlySummaryWidgetProvider.onSessionChanged(this.context!!)
                 }
 
-                val intent = Intent(this.context, SplashScreenActivity::class.java)
+                val intent = SplashScreenActivity.authAgainIntent(this.context!!)
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                intent.putExtra("auth_again", "")
                 this.context!!.startActivity(intent)
             }
             else -> Log.e(kr.blogspot.charlie0301.wimple.impl.RestResponseHandler.LOG_TAG, "Server Response Error : $code")

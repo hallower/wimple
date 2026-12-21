@@ -124,8 +124,12 @@ object GenAiAvailability {
                 // ML Kit throws when the OS image lacks AICore (older builds, non-supported
                 // chipset). Treat as UNAVAILABLE rather than propagating — the toggle should
                 // just stay off, not crash the settings screen.
-                Log.w(LOG_TAG, "checkStatus failed; treating as UNAVAILABLE", t)
-                Status.UNAVAILABLE
+                // A phone that has answered before keeps that answer: one failed check (the
+                // service busy or restarting) used to turn its AI off until the next one.
+                val known = check(appContext)
+                val kept = if (known == Status.UNKNOWN) Status.UNAVAILABLE else known
+                Log.w(LOG_TAG, "checkStatus failed; keeping $kept", t)
+                kept
             }
             prefs.edit().putString(KEY_CACHED_STATUS, status.name).apply()
             ensureModel(appContext)

@@ -50,6 +50,11 @@ interface IWimpleImpl {
 
     JSONObject invokeRESTAPI(HTTPMethod method, String path, String params);
 
+    /** As {@link #invokeRESTAPI}, telling also whether a missing answer may hide a stored write. */
+    default RestAPIInvoker.Reply invokeRESTAPIReply(HTTPMethod method, String path, String params) {
+        return new RestAPIInvoker.Reply(invokeRESTAPI(method, path, params), false);
+    }
+
     void handleRESTErrorResponse(int code);
 
     /** Counts the times the caches were emptied; see WimpleImpl.getCacheGeneration. */

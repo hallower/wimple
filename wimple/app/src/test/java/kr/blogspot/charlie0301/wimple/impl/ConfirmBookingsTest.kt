@@ -32,7 +32,7 @@ class ConfirmBookingsTest {
 
     private var t = 1_797_814_800_000L
     private var sendCount = 0
-    private var pendingDone: ((Boolean) -> Unit)? = null
+    private var pendingDone: ((Boolean?) -> Unit)? = null
     private var sendResult = true
     private val outcomes = mutableListOf<ConfirmBookings.Outcome>()
 
@@ -124,6 +124,54 @@ class ConfirmBookingsTest {
         assertEquals(listOf(false), outcomes.map { it.success })
         assertEquals("the refreshed row can be confirmed again", ConfirmBookings.State.NONE, ConfirmBookings.stateOf(row(item.id)!!))
         assertFalse(ConfirmBookings.isInFlight(item.id))
+    }
+
+    /** Signed out, and someone else signed in, while the answer was out. */
+    @Test
+    fun anAnswerAfterTheUserChanged_teachesNothing() {
+        ConfirmBookings.userProvider = { "u1" }
+        val item = queued()
+        assertTrue(ConfirmBookings.submit(ctx, item, result, food, card))
+        ConfirmBookings.userProvider = { "u2" }
+
+        answer(true)
+
+        assertNull(row(item.id))
+        assertNull(MerchantMappingDBHandler(ctx).find("편의점알파", "expense"))
+        assertTrue(ExtractionExampleDBHandler(ctx).findAll().isEmpty())
+    }
+
+    /** The user moved to another ledger while the answer was out: the entry went to the first. */
+    @Test
+    fun anAnswerAfterALedgerSwitch_isLearnedForTheLedgerBookedInto() {
+        kr.blogspot.charlie0301.wimple.impl.WimpleImpl.getInstance().resetForTest()
+        val settings = ctx.getSharedPreferences(WimpleImpl.settingsKey, Context.MODE_PRIVATE)
+        settings.edit().putString("section_id", "s1").commit()
+        val item = queued()
+        assertTrue(ConfirmBookings.submit(ctx, item, result, food, card))
+        settings.edit().putString("section_id", "s2").commit()
+
+        answer(true)
+
+        assertNotNull(MerchantMappingDBHandler(ctx, MerchantMappingDBHandler.storeName(ctx, "s1")).find("편의점알파", "expense"))
+        assertNull(MerchantMappingDBHandler(ctx, MerchantMappingDBHandler.storeName(ctx, "s2")).find("편의점알파", "expense"))
+    }
+
+    /** No answer after the request went out: the row may be booked, so it keeps its mark. */
+    @Test
+    fun aLostAnswer_keepsTheMark_learnsNothing_andReadsAsUnknown() {
+        val item = queued()
+        assertTrue(ConfirmBookings.submit(ctx, item, result, food, card))
+
+        pendingDone!!(null)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val stored = row(item.id)!!
+        assertEquals(t, stored.bookingAt)
+        assertEquals(ConfirmBookings.State.UNKNOWN, ConfirmBookings.stateOf(stored))
+        assertFalse(ConfirmBookings.isInFlight(item.id))
+        assertNull(MerchantMappingDBHandler(ctx).find("편의점알파", "expense"))
+        assertEquals(listOf(false to true), outcomes.map { it.success to it.unknown })
     }
 
     @Test

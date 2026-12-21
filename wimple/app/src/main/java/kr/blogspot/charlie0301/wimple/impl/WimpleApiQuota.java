@@ -27,6 +27,12 @@ final class WimpleApiQuota {
         }
     }
 
+    /** Nothing known: the next user's quota is their own. */
+    void reset() {
+        remaining = -1;
+        total = 1;
+    }
+
     void setRemaining(String count) {
         remaining = Integer.parseInt(count);
     }

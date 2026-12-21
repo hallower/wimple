@@ -71,7 +71,7 @@ class BankNotificationReviewActivity : AppCompatActivity() {
     private lateinit var confirmController: BankNotificationConfirmController
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        if (AppLock.guard(this, savedInstanceState) { super.onCreate(it) }) return
         // Restored on its own after the process died (Recents): the session that holds the
         // accounts, entries and monthly items is gone, so classifying or booking here would
         // run against nothing. Go through the normal start instead.

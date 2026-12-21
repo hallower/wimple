@@ -254,6 +254,20 @@ class GenAiModelDownloadTest {
         assertEquals(0, phone.downloads.get())
     }
 
+    /** One failed check (the service busy or restarting) used to turn the AI off. */
+    @Test
+    fun aFailedCheck_onAPhoneThatAnsweredBefore_keepsThatAnswer() {
+        cached(Status.AVAILABLE)
+        phone.checkFails = true
+
+        var reported: Status? = null
+        GenAiAvailability.refresh(app) { reported = it }
+        waitUntil("refresh answer") { reported != null }
+
+        assertEquals(Status.AVAILABLE, reported)
+        assertEquals(Status.AVAILABLE, GenAiAvailability.check(app))
+    }
+
     @Test
     fun aPhoneWithoutTheModelService_isReportedAsUnavailable() {
         phone.checkFails = true

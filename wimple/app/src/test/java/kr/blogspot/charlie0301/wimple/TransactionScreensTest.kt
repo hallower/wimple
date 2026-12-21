@@ -215,6 +215,27 @@ class TransactionScreensTest {
         assertEquals(app.getString(R.string.insert_left_accounts), activity.leftTitle())
     }
 
+    /**
+     * Whooing stored the entry but the answer never arrived. The form used to say "not
+     * submitted", and the user submitted again: the entry was booked twice. The request is
+     * now sent once, and the form says it may have been saved.
+     */
+    @Test
+    fun anEntryWhoseAnswerIsLost_isSentOnce_andMayHaveBeenSaved() {
+        val activity = openForm()
+        activity.latestList().performItemClick(activity.latestList(), 0, 0L)
+        idleMain()
+        fake.dropOnce += "api/entries/latest.json_array"
+
+        activity.submit().performClick()
+        drainUntil { activity.snackbarText() == app.getString(R.string.insert_unknown) }
+
+        assertEquals("the request is not resent behind the user's back",
+            1, fake.count("POST", "api/entries/latest.json_array"))
+        assertEquals("what was typed is kept", "점심", activity.title().text.toString())
+        assertTrue(activity.submit().isEnabled)
+    }
+
     @Test
     fun anAccountChangedByHand_afterPickingALatestItem_survivesComingBackToTheApp() {
         val controller = launch(R.id.menu_transaction_insert)

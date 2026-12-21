@@ -78,7 +78,12 @@ class GeneralSettingsFragment : PreferenceFragmentCompat(), IWimpleFragment {
                 // The change is applied by hand once the owner has proven who they are.
                 AppLock.authenticate(host, getString(R.string.biometric_option_description)) { outcome ->
                     when (outcome) {
-                        is AppLock.Outcome.Passed -> (preference as CheckBoxPreference).isChecked = toBe
+                        is AppLock.Outcome.Passed -> {
+                            // The owner just proved who they are: turning the lock on must
+                            // not send them back through it on the next screen.
+                            AppLock.markUnlocked()
+                            (preference as CheckBoxPreference).isChecked = toBe
+                        }
                         // A phone with no lock at all cannot guard anything: the lock may
                         // always be turned off there, and never turned on.
                         is AppLock.Outcome.NoDeviceLock ->

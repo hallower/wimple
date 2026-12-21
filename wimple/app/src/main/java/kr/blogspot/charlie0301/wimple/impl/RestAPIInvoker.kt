@@ -2,6 +2,7 @@ package kr.blogspot.charlie0301.wimple.impl
 
 import android.util.Log
 import kr.blogspot.charlie0301.wimple.impl.util.Utils
+import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -10,7 +11,12 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.util.Calendar
 import java.util.HashMap
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLHandshakeException
 
 internal class RestAPIInvoker(private val wimple: IWimpleImpl) {
 
@@ -38,7 +44,18 @@ internal class RestAPIInvoker(private val wimple: IWimpleImpl) {
         GET, POST, PUT, DELETE
     }
 
-    fun invokeRESTAPI(method: HTTPMethod, path: String, params: String): JSONObject? {
+    /**
+     * One request's answer. [json] is null when none could be read. [maybeDelivered] is true
+     * when that happened after the request may have reached the server (the answer timed out
+     * or broke off, or a 2xx body could not be read): a write may then have taken effect, and
+     * the caller must not report it as refused.
+     */
+    class Reply(@JvmField val json: JSONObject?, @JvmField val maybeDelivered: Boolean)
+
+    fun invokeRESTAPI(method: HTTPMethod, path: String, params: String): JSONObject? =
+        call(method, path, params).json
+
+    fun call(method: HTTPMethod, path: String, params: String): Reply {
         try {
             Log.d(LOG_TAG, "Invoke REST API, $method , Path=$path")
             val host = wimple.servicehost ?: ""
@@ -63,7 +80,10 @@ internal class RestAPIInvoker(private val wimple: IWimpleImpl) {
             }
 
             val request = requestBuilder.build()
-            client.newCall(request).execute().use { response ->
+            // A write is sent once: OkHttp would otherwise resend it, unseen, when the
+            // connection breaks after the server may already have stored it.
+            val http = if (method == HTTPMethod.GET) client else writeClient
+            http.newCall(request).execute().use { response ->
                 val output = response.body?.string() ?: ""
 
                 @Suppress("ConstantConditionIf")
@@ -78,15 +98,21 @@ internal class RestAPIInvoker(private val wimple: IWimpleImpl) {
                     // Whooing's own code (402 quota, 405 invalid token) may ride on an HTTP
                     // error status; hand that body back so the caller can act on it. The
                     // caller treats any code outside 2xx as a failure either way.
-                    return runCatching { JSONObject(output) }.getOrNull()?.takeIf { it.has("code") }
+                    return Reply(runCatching { JSONObject(output) }.getOrNull()?.takeIf { it.has("code") }, false)
                 }
 
-                return JSONObject(output)
+                return try {
+                    Reply(JSONObject(output), false)
+                } catch (e: JSONException) {
+                    // The server said yes but the body is unreadable: what it did is unknown.
+                    Log.w(LOG_TAG, "unreadable answer for $method")
+                    Reply(null, true)
+                }
             }
         } catch (e: Exception) {
             Log.d(LOG_TAG, "REST Invocation is failed!!!")
             e.printStackTrace()
-            return null
+            return Reply(null, mayHaveReachedServer(e))
         }
     }
 
@@ -127,6 +153,26 @@ internal class RestAPIInvoker(private val wimple: IWimpleImpl) {
                 .readTimeout(15, TimeUnit.SECONDS)
                 .writeTimeout(15, TimeUnit.SECONDS)
                 .build()
+        }
+
+        /**
+         * For POST, PUT and DELETE: never resent by OkHttp, and on a fresh connection each
+         * time, so a connection the server dropped while idle can't break the request midway.
+         */
+        private val writeClient: OkHttpClient by lazy {
+            client.newBuilder()
+                .retryOnConnectionFailure(false)
+                .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
+                .build()
+        }
+
+        /** False only for failures that happen before anything is sent: no such host, no connection. */
+        @JvmStatic
+        internal fun mayHaveReachedServer(e: Throwable): Boolean = when (e) {
+            is UnknownHostException, is ConnectException, is NoRouteToHostException -> false
+            is SocketTimeoutException -> e.message?.contains("connect", ignoreCase = true) != true
+            is SSLHandshakeException -> false
+            else -> true
         }
     }
 }

@@ -45,6 +45,12 @@ class FakeWhooingServer : Closeable {
     /** Path prefix (without the leading slash) to the milliseconds its answers are held back. */
     val delays = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
+    /**
+     * Path prefixes (without the leading slash) whose next request is read and then answered
+     * by closing the connection: the server may have stored it, the app hears nothing.
+     */
+    val dropOnce: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     /** Answers by method and path with query, for answers that depend on the request; null passes. */
     @Volatile
     var responder: ((method: String, pathWithQuery: String) -> String?)? = null
@@ -81,6 +87,10 @@ class FakeWhooingServer : Closeable {
                 bodies.add(request.body.readUtf8())
                 val p = path.substringBefore('?').removePrefix("/")
                 val held = delays.entries.firstOrNull { p.startsWith(it.key) }?.value ?: delayMs
+                dropOnce.firstOrNull { p.startsWith(it) }?.let {
+                    dropOnce.remove(it)
+                    return MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                }
                 if (failing.any { p.startsWith(it) }) return json("""{"code":500,"message":"server"}""", held)
                 custom.entries.firstOrNull { p.startsWith(it.key) }?.let { return json(it.value, held) }
                 responder?.invoke(method, path.removePrefix("/"))?.let { return json(it, held) }
@@ -140,6 +150,8 @@ object AppFlowTestSupport {
     /** Starts every test from a blank install: no session, no preferences, no caches. */
     fun freshInstall(app: Application) {
         WimpleImpl.getInstance().resetForTest()
+        // A new process: the app lock has not been passed yet.
+        AppLock.resetForTest()
         authPrefs(app).edit().clear().apply()
         PreferenceManager.getDefaultSharedPreferences(app).edit().clear().apply()
     }

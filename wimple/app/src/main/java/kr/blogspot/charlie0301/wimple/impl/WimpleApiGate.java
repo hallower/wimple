@@ -30,7 +30,8 @@ final class WimpleApiGate {
 
     void release(String key) {
         Semaphore gate = get(key);
-        if (gate != null) {
+        // Never above one: a request from before resetForTest lets go of a gate it never took.
+        if (gate != null && gate.availablePermits() < 1) {
             gate.release();
         }
     }

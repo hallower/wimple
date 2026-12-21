@@ -35,7 +35,7 @@ class PostNewsActivity : AppCompatActivity() {
     private var progress: ProgressDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        if (AppLock.guard(this, savedInstanceState) { super.onCreate(it) }) return
         binding = ActivityPostNewsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -64,7 +64,7 @@ class PostNewsActivity : AppCompatActivity() {
 
         binding.postNewsUrl.text = shared
         suggestTitleOf(shared)
-        prefillSubjectFromClipboard()
+        prefillSubjectFromClipboard(shared)
 
         binding.postNewsDoPost.setOnClickListener { post() }
     }
@@ -104,13 +104,13 @@ class PostNewsActivity : AppCompatActivity() {
     }
 
     /** As before: what was last copied is offered as the subject. Never fails the screen. */
-    private fun prefillSubjectFromClipboard() {
+    private fun prefillSubjectFromClipboard(shared: String) {
         try {
             val clipboard = getSystemService(CLIPBOARD_SERVICE) as? ClipboardManager ?: return
             // The system may withhold the clip from a screen that is not in front yet.
             val clip = clipboard.primaryClip ?: return
             if (clip.itemCount == 0) return
-            clip.getItemAt(0).text?.let { binding.postNewsSubject.setText(it) }
+            clipboardSubject(clip.getItemAt(0).text, shared)?.let { binding.postNewsSubject.setText(it) }
         } catch (e: RuntimeException) {
             Log.d(LOG_TAG, "clipboard not readable", e)
         }
@@ -153,7 +153,7 @@ class PostNewsActivity : AppCompatActivity() {
         newsContents += " posted by Wimple (https://whooing.com/zS2h)"
 
         progress = ProgressDialog.show(this, "", resources.getText(R.string.post_news_wait_for_while), true)
-        if (!wimple.postNews(escapedSubject, newsContents)) {
+        if (!wimple.postNews(escapedSubject, newsContents) { status -> runOnUiThread { onPosted(status) } }) {
             onPosted(false)
         }
     }
@@ -209,6 +209,22 @@ class PostNewsActivity : AppCompatActivity() {
         @Volatile
         @VisibleForTesting
         internal var titleFetcher: (String) -> String? = { url -> RemoteContent.getInstance().getTitlePartOfPage(url) }
+
+        private val LONG_NUMBER = Regex("""\d{6,}""")
+
+        /**
+         * What was last copied, when it reads like a title: one short line, without a long
+         * run of digits. The board is public, and whatever had been copied (an account
+         * number, a code, a whole message) went into the subject of the post.
+         */
+        @VisibleForTesting
+        internal fun clipboardSubject(clip: CharSequence?, shared: String): String? {
+            val text = clip?.toString()?.trim().orEmpty()
+            if (text.isEmpty() || text.length > 80 || text.contains('\n')) return null
+            if (text == shared.trim() || PostNewsText.firstUrl(text) != null) return null
+            if (LONG_NUMBER.containsMatchIn(text.replace("-", "").replace(" ", ""))) return null
+            return text
+        }
 
         @VisibleForTesting
         internal fun resetForTest() {

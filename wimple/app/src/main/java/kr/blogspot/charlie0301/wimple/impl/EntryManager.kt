@@ -362,25 +362,31 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
                                             val title: String, val amount: Double?, val memo: String,
                                             val callback: WimpleImpl.MakeEntryCallback?) : Thread() {
 
-        private fun report(status: Boolean, entryDate: String) {
+        /** [status] null: no answer, and the entry may be stored (see [RestAPIInvoker.Reply]). */
+        private fun report(status: Boolean?, entryDate: String) {
             if (callback != null) callback.onResult(status, entryDate)
-            else wimpl.sm(CommandID.CMD_POST_ENTRY, if (status) 1 else 0, 0, entryDate)
+            else wimpl.sm(CommandID.CMD_POST_ENTRY, if (status == true) 1 else 0,
+                if (status == null) WimpleImpl.POST_ENTRY_UNKNOWN else 0, entryDate)
         }
 
         override fun run() {
 
+            // Once the request is out, a broken answer no longer means "not stored".
+            var sent = false
             try {
                 val path = buildEntryPostParams(sectionID, date!!, left, right, title, amount, memo)
 
-                val json = wimpl.invokeRESTAPI(HTTPMethod.POST, Path.ENTRIES_LATEST, path)
+                sent = true
+                val reply = wimpl.invokeRESTAPIReply(HTTPMethod.POST, Path.ENTRIES_LATEST, path)
+                val json = reply.json
                 if (null == json) {
                     Log.e(LOG_TAG, "[PostEntry] Error response - null returned")
-                    report(false, "")
+                    report(if (reply.maybeDelivered) null else false, "")
                     return
                 }
 
                 if (!json.optString("code").startsWith("2")) {
-                    Log.e(LOG_TAG, "[PostEntry] Error response - " + json.getString("message"))
+                    Log.e(LOG_TAG, "[PostEntry] Error response - " + json.optString("message"))
                     report(false, "")
                     return
                 }
@@ -393,12 +399,13 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
                 report(true, row.getString("entry_date"))
 
             } catch (e: JSONException) {
-                Log.e(LOG_TAG, "[PostEntry] Error response - null returned")
-                report(false, "")
+                // A 2xx answer we can't read: Whooing took the request.
+                Log.e(LOG_TAG, "[PostEntry] unreadable answer")
+                report(null, "")
             } catch (t: Throwable) {
                 // A callback caller must always hear back, or its row stays "booking" forever.
                 Log.e(LOG_TAG, "[PostEntry] unexpected failure", t)
-                report(false, "")
+                report(if (sent) null else false, "")
             }
 
         }

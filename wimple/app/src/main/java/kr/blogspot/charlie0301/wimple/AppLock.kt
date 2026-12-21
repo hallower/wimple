@@ -1,6 +1,10 @@
 package kr.blogspot.charlie0301.wimple
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import androidx.preference.PreferenceManager
 import androidx.annotation.VisibleForTesting
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -81,10 +85,49 @@ object AppLock {
     @VisibleForTesting
     var prompter: (FragmentActivity, CharSequence, CharSequence, Listener) -> Unit = defaultPrompter
 
+    /**
+     * Set once the owner has passed the lock in this process. A new process starts locked:
+     * Android may bring back the last screen after it killed the app, without the launch
+     * screen that asks.
+     */
+    @Volatile
+    var unlocked = false
+        private set
+
+    fun markUnlocked() {
+        unlocked = true
+    }
+
+    /** True while the lock is on and the owner has not passed it in this process. */
+    fun mustAsk(context: Context): Boolean = !unlocked &&
+        PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
+            .getBoolean(SettingsFragment.KEY_BIOMETRIC_OPTION, false)
+
+    /**
+     * Call first in onCreate, in place of super.onCreate, of every screen that shows the
+     * ledger. While the lock must ask, the screen starts empty (its saved fragments are not
+     * brought back), hands over to the launch screen and closes; returns true then.
+     * Otherwise it calls super.onCreate with [savedInstanceState] and returns false.
+     */
+    fun guard(activity: Activity, savedInstanceState: Bundle?, superOnCreate: (Bundle?) -> Unit): Boolean {
+        if (!mustAsk(activity)) {
+            superOnCreate(savedInstanceState)
+            return false
+        }
+        superOnCreate(null)
+        activity.startActivity(
+            Intent(activity, SplashScreenActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        )
+        activity.finish()
+        return true
+    }
+
     @VisibleForTesting
     fun resetForTest() {
         deviceCheck = defaultDeviceCheck
         prompter = defaultPrompter
+        unlocked = false
     }
 
     /** True when the phone has neither biometrics nor a screen lock to ask for. */

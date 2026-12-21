@@ -42,6 +42,12 @@ object SessionActions {
 
         appContext.deleteDatabase("webview.db")
         appContext.deleteDatabase("webviewCache.db")
+        // The login page's local storage is the old account's too.
+        try {
+            android.webkit.WebStorage.getInstance().deleteAllData()
+        } catch (e: RuntimeException) {
+            // No WebView on this phone (being updated): nothing was stored either.
+        }
 
         // Wipe ALL user preferences so the next account starts at the XML-declared
         // defaults. Selective clears (the old biometric-only path) leak per-account state
@@ -73,7 +79,7 @@ object SessionActions {
         // The home-screen widget must not go on showing this account's month.
         MonthlySummaryWidgetProvider.onSessionChanged(appContext)
 
-        return Intent(appContext, SplashScreenActivity::class.java).putExtra("auth_again", "")
+        return SplashScreenActivity.authAgainIntent(appContext)
     }
 
     /** Makes [sectionId] the working section and drops the caches of the previous one. */

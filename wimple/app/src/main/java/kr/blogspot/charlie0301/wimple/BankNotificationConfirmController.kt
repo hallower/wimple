@@ -170,6 +170,8 @@ class BankNotificationConfirmController(
             } else {
                 toast(activity.getString(R.string.bank_noti_review_confirm_success_format, booking.result.merchant.orEmpty()))
             }
+        } else if (outcome.unknown) {
+            toast(activity.getString(R.string.bank_noti_review_confirm_unknown))
         } else {
             toast(activity.getString(R.string.bank_noti_review_confirm_failed))
         }

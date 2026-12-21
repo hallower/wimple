@@ -32,10 +32,14 @@ object ConfirmBookings {
         val result: BankNotificationClassifier.Result,
         val lAcc: Account,
         val rAcc: Account,
-        val startedAt: Long
+        val startedAt: Long,
+        /** The user and the learning store of the ledger the entry is booked into, as sent. */
+        val user: String = "",
+        val store: String = ""
     )
 
-    data class Outcome(val booking: Booking, val success: Boolean)
+    /** [unknown]: no answer came after the request went out, so it may be booked (not [success]). */
+    data class Outcome(val booking: Booking, val success: Boolean, val unknown: Boolean = false)
 
     /** The review screen, while it is in front: told of every outcome for toasts and refresh. */
     interface Listener {
@@ -64,7 +68,7 @@ object ConfirmBookings {
     private val defaultClock: () -> Long = { System.currentTimeMillis() }
     private val defaultAccountsProvider: () -> Collection<Account> =
         { WimpleImpl.getInstance()?.cachedAccounts.orEmpty() }
-    private val defaultSender: (Booking, (Boolean) -> Unit) -> Boolean = { booking, done ->
+    private val defaultSender: (Booking, (Boolean?) -> Unit) -> Boolean = { booking, done ->
         val wimple = WimpleImpl.getInstance()
         // Dated when the notification arrived, not when the user got round to confirming:
         // a weekend's notifications confirmed on Monday belong to their own days.
@@ -77,9 +81,16 @@ object ConfirmBookings {
     internal var clock: () -> Long = defaultClock
     @VisibleForTesting
     internal var accountsProvider: () -> Collection<Account> = defaultAccountsProvider
-    /** Sends the request; calls `done(status)` from any thread. Returns false when nothing was sent. */
+    private val defaultUserProvider: () -> String = { WimpleImpl.getInstance()?.userID.orEmpty() }
+    /** The signed-in user; see [Booking.user]. */
     @VisibleForTesting
-    internal var sender: (Booking, (Boolean) -> Unit) -> Boolean = defaultSender
+    internal var userProvider: () -> String = defaultUserProvider
+    /**
+     * Sends the request; calls `done(status)` from any thread, with null when no answer came
+     * after the request went out. Returns false when nothing was sent.
+     */
+    @VisibleForTesting
+    internal var sender: (Booking, (Boolean?) -> Unit) -> Boolean = defaultSender
 
     /** True for the row that started a request and, for a merged transfer, its partner leg. */
     fun isInFlight(itemId: String): Boolean = synchronized(inFlight) {
@@ -106,7 +117,8 @@ object ConfirmBookings {
         partnerItem: LocalReviewQueue.ReviewItem? = null
     ): Boolean {
         val app = ctx.applicationContext
-        val booking = Booking(item, partnerItem, result, lAcc, rAcc, clock())
+        val booking = Booking(item, partnerItem, result, lAcc, rAcc, clock(),
+            user = userProvider(), store = MerchantMappingDBHandler.storeName(app))
         synchronized(inFlight) {
             if (isInFlight(item.id) || (partnerItem != null && isInFlight(partnerItem.id))) return false
             inFlight[item.id] = booking
@@ -127,12 +139,12 @@ object ConfirmBookings {
         return sent
     }
 
-    private fun complete(app: Context, booking: Booking, status: Boolean) {
+    private fun complete(app: Context, booking: Booking, status: Boolean?) {
         // Queue first, in-flight set last: a refresh in between must not read the row as
         // "answer lost" (mark still set, nothing in flight). "Last" means on the main thread,
         // together with telling the screen: until then the list may still hold the row as it
         // read it before the answer, mark included.
-        if (status) {
+        if (status == true) {
             try {
                 learn(app, booking)
             } catch (t: Throwable) {
@@ -141,17 +153,25 @@ object ConfirmBookings {
             }
             LocalReviewQueue.removeById(app, booking.item.id)
             booking.partnerItem?.let { LocalReviewQueue.removeById(app, it.id) }
-        } else {
+        } else if (status == false) {
             LocalReviewQueue.setBooking(app, booking.item.id, null)
             booking.partnerItem?.let { LocalReviewQueue.setBooking(app, it.id, null) }
         }
+        // No answer: the mark stays, so the row reads "check booking" once out of flight
+        // and is not offered as a plain [확정] that could book it twice.
         mainHandler.post {
             synchronized(inFlight) { inFlight.remove(booking.item.id) }
-            listener?.onOutcome(Outcome(booking, status))
+            listener?.onOutcome(Outcome(booking, status == true, unknown = status == null))
         }
     }
 
     private fun learn(app: Context, booking: Booking) {
+        // Signed out (or someone else signed in) while the answer was out: what this booking
+        // teaches belongs to a user whose data is gone, and must not seed the next one's.
+        if (booking.user != userProvider()) {
+            Log.w(LOG_TAG, "the user changed while booking ${booking.item.id}; nothing learned")
+            return
+        }
         val result = booking.result
         val item = booking.item
         val merchant = result.merchant.orEmpty()
@@ -164,7 +184,8 @@ object ConfirmBookings {
             app, merchant, item.appLabel, accountsProvider(), engine
         )
         if (learnable && merchant.isNotBlank() && kind.isNotBlank()) {
-            MerchantMappingDBHandler(app).upsert(
+            // The ledger the entry went to, not the one open now: the user may have switched.
+            MerchantMappingDBHandler(app, booking.store.ifEmpty { MerchantMappingDBHandler.storeName(app) }).upsert(
                 merchant, kind,
                 booking.lAcc.what, booking.lAcc.id,
                 booking.rAcc.what, booking.rAcc.id
@@ -198,6 +219,7 @@ object ConfirmBookings {
         worker = Executors.newSingleThreadExecutor()
         clock = defaultClock
         accountsProvider = defaultAccountsProvider
+        userProvider = defaultUserProvider
         sender = defaultSender
     }
 }

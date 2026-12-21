@@ -159,7 +159,7 @@ class SplashScreenActivityTest {
         agreeTerms(app)
         seedSession(app, sectionId = "s1")
 
-        val activity = launch(Intent(app, SplashScreenActivity::class.java).putExtra("auth_again", "")).get()
+        val activity = launch(SplashScreenActivity.authAgainIntent(app)).get()
 
         assertFalse(wimple.isAuthed)
         assertEquals("", authPrefs(app).getString("token", null))
@@ -178,12 +178,28 @@ class SplashScreenActivityTest {
         seedSession(app, sectionId = "s1")
 
         launch(
-            Intent(app, SplashScreenActivity::class.java).putExtra("auth_again", "")
+            SplashScreenActivity.authAgainIntent(app)
                 .addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
         ).get()
 
         assertTrue(wimple.isAuthed)
         assertEquals("tok", authPrefs(app).getString("token", null))
+    }
+
+    /**
+     * The launch screen is open to every app. Another app starting it with "auth_again"
+     * used to sign the user out.
+     */
+    @Test
+    fun authAgain_sentByAnotherApp_keepsTheLogin() {
+        agreeTerms(app)
+        seedSession(app, sectionId = "s1")
+
+        val activity = launch(Intent(app, SplashScreenActivity::class.java).putExtra("auth_again", "")).get()
+
+        assertTrue(wimple.isAuthed)
+        assertEquals("tok", authPrefs(app).getString("token", null))
+        drainUntil { mainScreenOpened(activity) }
     }
 
     // -------------------- login page --------------------
@@ -252,6 +268,84 @@ class SplashScreenActivityTest {
         assertEquals(Intent.ACTION_VIEW, started.action)
         assertEquals("https://example.com/help", started.dataString)
         assertFalse(activity.isFinishing)
+    }
+
+    /** The ledger in use was deleted on Whooing: every request for it failed from then on. */
+    @Test
+    fun aLedgerDeletedOnWhooing_isLeftForOneThatStillExists() {
+        agreeTerms(app)
+        seedSession(app, sectionId = "s9")
+
+        val activity = launch().get()
+        drainUntil { mainScreenOpened(activity) }
+        idleMain()
+
+        assertEquals("s1", wimple.defaultSectionID)
+        assertEquals("s1", authPrefs(app).getString("section_id", null))
+        assertEquals(app.getString(R.string.section_gone_switched, "가계부"), ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test
+    fun aLedgerStillOnWhooing_staysChosen() {
+        agreeTerms(app)
+        seedSession(app, sectionId = "s1")
+
+        val activity = launch().get()
+        drainUntil { mainScreenOpened(activity) }
+
+        assertEquals("s1", authPrefs(app).getString("section_id", null))
+    }
+
+    /** Back pressed while the stored login was being checked: the main screen opened anyway. */
+    @Test
+    fun leavingWhileTheLoginRuns_doesNotOpenTheMainScreen() {
+        agreeTerms(app)
+        seedSession(app, sectionId = "s1")
+        fake.delays["api/sections"] = 500
+        val controller = launch()
+        val activity = controller.get()
+
+        activity.finish()
+        drainUntil { wimple.isInitializedFinished == true }
+        AppFlowTestSupport.settle(300)
+
+        assertFalse(mainScreenOpened(activity))
+    }
+
+    /** A page whose name only starts like Whooing's: its "pin=" was taken for the login's. */
+    @Test
+    fun loginPage_aLookalikeSite_isNotTakenForWhooing() {
+        agreeTerms(app)
+        val activity = launch().get()
+        drainUntil { loginPageUrl(activity) != null }
+        val client = shadowOf(webView(activity)).webViewClient!!
+
+        client.shouldOverrideUrlLoading(webView(activity), request("https://whooing.com.example.net/x?pin=1111"))
+        AppFlowTestSupport.settle(300)
+
+        assertFalse(fake.requested("app_auth/access_token"))
+        assertEquals("https://whooing.com.example.net/x?pin=1111", shadowOf(activity).nextStartedActivity.dataString)
+    }
+
+    /** mailto: and tel: links have no host: the screen crashed on them. */
+    @Test
+    fun loginPage_aLinkWithoutAHost_doesNotCrash() {
+        agreeTerms(app)
+        val activity = launch().get()
+        drainUntil { loginPageUrl(activity) != null }
+        val client = shadowOf(webView(activity)).webViewClient!!
+
+        assertTrue(client.shouldOverrideUrlLoading(webView(activity), request("mailto:help@example.com")))
+        assertFalse(activity.isFinishing)
+    }
+
+    @Test
+    fun whooingHosts_areTheSiteAndItsSubdomainsOnly() {
+        assertTrue(SplashScreenActivity.isWhooingHost("whooing.com"))
+        assertTrue(SplashScreenActivity.isWhooingHost("new.whooing.com"))
+        assertFalse(SplashScreenActivity.isWhooingHost("whooing.com.example.net"))
+        assertFalse(SplashScreenActivity.isWhooingHost("notwhooing.com"))
+        assertFalse(SplashScreenActivity.isWhooingHost(null))
     }
 
     @Test

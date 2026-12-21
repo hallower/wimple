@@ -43,7 +43,7 @@ class AiClassificationLogActivity : AppCompatActivity() {
     private lateinit var emptyView: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        if (AppLock.guard(this, savedInstanceState) { super.onCreate(it) }) return
         setContentView(R.layout.activity_ai_classification_log)
 
         setSupportActionBar(findViewById<Toolbar>(R.id.toolbar))

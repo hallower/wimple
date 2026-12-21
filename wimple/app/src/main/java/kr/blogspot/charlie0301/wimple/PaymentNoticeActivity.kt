@@ -37,6 +37,15 @@ class PaymentNoticeActivity : Activity() {
         }
     }
 
+    /** Back closes the notice as the close button does: it came straight back with the next request. */
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        applicationContext.getSharedPreferences(SETTING_KEY, Context.MODE_PRIVATE).edit()
+            .putLong(NOMORE_TIME, System.currentTimeMillis()).apply()
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
+    }
+
     companion object {
 
         private const val paymentURL = "https://whooing.com/#account/payment"

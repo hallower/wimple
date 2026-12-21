@@ -1155,6 +1155,12 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
                     if (!prefilledSinceSubmit) this.clearForms()
                     this.wimple.getLatestItems(true)
                     this.wimple.getMonthlyItems(true)
+                } else if (msg.arg2 == WimpleListenerBinder.MAKE_ENTRY_UNKNOWN) {
+                    // Whooing may have stored it: saying "failed" invites a second, duplicate
+                    // entry. The form is kept, so nothing typed is lost if it wasn't stored.
+                    submittedReview = null
+                    WimpleActivity.sm(CommandID.TOAST_LONG, this.resources.getString(R.string.insert_unknown))
+                    this.wimple.getLatestItems(true)
                 } else {
                     submittedReview = null
                     WimpleActivity.sm(CommandID.TOAST_LONG, this.resources.getString(R.string.insert_failed))

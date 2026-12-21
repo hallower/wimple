@@ -130,6 +130,29 @@ class SummaryScreensTest {
         assertEquals(0, activity.incomeList().adapter.count)
     }
 
+    /**
+     * The main screen made again (fold, dark mode, language): the saving screen asks for its
+     * figures as its view is made, before the screen resumes. That answer went to the
+     * destroyed screen, and the saving screen, waiting for it, never asked for its refresh.
+     */
+    @Test
+    fun aRecreatedScreen_hearsTheAnswerThatCameBeforeItResumed() {
+        fake.custom[bs] = bsAnswer("x1" to 500_000)
+        val first = launch(R.id.menu_saving)
+        drainUntil { first.get().incomeList().adapter.count == 1 }
+        close(first)
+        val askedBefore = fake.count("GET", bs)
+
+        val again = Robolectric.buildActivity(
+            WimpleActivity::class.java,
+            Intent(app, WimpleActivity::class.java).putExtra(WimpleActivity.EXTRA_OPEN_MENU, R.id.menu_saving)
+        ).create().start()
+        // Not resumed yet: the cached answer arrives meanwhile.
+        drainUntil { again.get().incomeList().adapter.count == 1 }
+        drainUntil { fake.count("GET", bs) > askedBefore }
+        again.resume()
+    }
+
     /** A row without a budget, drawn into a view a budgeted row used, shows no budget. */
     @Test
     fun aRowWithoutABudget_doesNotShowTheBudgetOfTheRowBeforeIt() {
@@ -318,5 +341,27 @@ class SummaryScreensTest {
     fun theQuotaNotice_neverClosed_isShown() {
         assertFalse(PaymentNoticeActivity.isSnoozed(app))
         assertFalse(Robolectric.buildActivity(PaymentNoticeActivity::class.java).setup().get().isFinishing)
+    }
+
+    /** Closed with Back, the notice came straight back with the next request. */
+    @Test
+    fun theQuotaNotice_closedWithBack_staysAwayToo() {
+        val notice = Robolectric.buildActivity(PaymentNoticeActivity::class.java).setup().get()
+
+        @Suppress("DEPRECATION")
+        notice.onBackPressed()
+
+        assertTrue(notice.isFinishing)
+        assertTrue(PaymentNoticeActivity.isSnoozed(app))
+    }
+
+    /** The quota figure in the drawer was the previous user's after a logout. */
+    @Test
+    fun loggingOut_forgetsTheQuotaFigure() {
+        wimple.setRemainedAPICall("150")
+
+        wimple.cleanAuth()
+
+        assertEquals(-1, wimple.remainedAPICall)
     }
 }

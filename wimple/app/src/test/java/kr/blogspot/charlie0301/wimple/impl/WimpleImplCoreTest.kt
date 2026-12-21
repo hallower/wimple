@@ -306,6 +306,21 @@ class WimpleImplCoreTest {
         assertEquals(setOf("x1", "x3"), wimple.cachedAccounts.map { it.id }.toSet())
     }
 
+    /** Signed out while the accounts were on their way: they were stored for the next user. */
+    @Test
+    fun accounts_anAnswerAfterTheCachesWereEmptied_isNotStored() {
+        initialise()
+        server.enqueue(json("""{"code":200,"rest_of_api":"140","results":{
+            "assets":[${account("x1", "현금")}]}}""".trimIndent()).setHeadersDelay(400, java.util.concurrent.TimeUnit.MILLISECONDS))
+        wimple.getAllAccounts("20261221", true)
+        Thread.sleep(100)
+
+        wimple.clearAllDBRecords()
+        drain { responses.accounts != null }
+
+        assertTrue(wimple.cachedAccounts.isEmpty())
+    }
+
     @Test
     fun accounts_forcedRefreshIsRefusedBeforeInitialisation() {
         assertFalse(wimple.getAllAccounts("20261221", true))

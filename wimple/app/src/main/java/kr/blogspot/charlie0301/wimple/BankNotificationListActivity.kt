@@ -22,7 +22,7 @@ class BankNotificationListActivity : AppCompatActivity() {
     private lateinit var emptyView: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        if (AppLock.guard(this, savedInstanceState) { super.onCreate(it) }) return
         setContentView(R.layout.activity_bank_notification_list)
 
         setSupportActionBar(findViewById<Toolbar>(R.id.toolbar))

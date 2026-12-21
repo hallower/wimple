@@ -85,6 +85,23 @@ class WimpleActivityTest {
 
     // -------------------- start --------------------
 
+    /** Each return to the app asked the server for the user, at an API call each time. */
+    @Test
+    fun comingBackToTheApp_showsTheUserWithoutAskingTheServerAgain() {
+        seedSession(app)
+        val controller = launch()
+        val activity = controller.get()
+        drainUntil { headerText(activity, R.id.my_profile_name) == "홍길동" }
+        val asked = fake.count("GET", "api/user.json")
+
+        controller.pause().stop()
+        controller.restart().start().resume()
+        AppFlowTestSupport.settle(400)
+
+        assertEquals(asked, fake.count("GET", "api/user.json"))
+        assertEquals("홍길동", headerText(activity, R.id.my_profile_name))
+    }
+
     @Test
     fun authedStart_opensTheEntryForm_andShowsTheUser() {
         seedSession(app)

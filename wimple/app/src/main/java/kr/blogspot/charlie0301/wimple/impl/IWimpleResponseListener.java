@@ -44,6 +44,11 @@ public interface IWimpleResponseListener {
      */
     void onMakeEntryResponseReceived(boolean status, String entryDate);
 
+    /** The entry request got no answer after it may have reached Whooing: it may be stored. */
+    default void onMakeEntryOutcomeUnknown() {
+        onMakeEntryResponseReceived(false, "");
+    }
+
     void onModifyEntryResponseReceived(boolean status, Entry entry);
 
     void onRemoveEntryResponseReceived(boolean status, String id);

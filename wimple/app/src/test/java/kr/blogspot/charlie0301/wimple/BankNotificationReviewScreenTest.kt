@@ -267,11 +267,13 @@ class BankNotificationReviewScreenTest {
 
     // -------------------- the listener feeds the queue --------------------
 
-    private fun post(service: BankNotificationListener, pkg: String, title: String, text: String, time: Long = t0) {
+    private fun post(service: BankNotificationListener, pkg: String, title: String, text: String, time: Long = t0,
+                     groupSummary: Boolean = false) {
         val notification = Notification.Builder(app, "ch")
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
+            .apply { if (groupSummary) setGroup("g").setGroupSummary(true) }
             .build()
         @Suppress("DEPRECATION")
         val sbn = StatusBarNotification(pkg, pkg, 1, null, 1000, 0, 0, notification, Process.myUserHandle(), time)
@@ -318,6 +320,39 @@ class BankNotificationReviewScreenTest {
         // A genuinely new, identical-looking transaction later is queued.
         post(service, kakaoPkg, "입금 10,000원", "홍길동 → 입출금통장(4321)\n잔액 45,904원", t0 + 600_000)
         drainUntil { LocalReviewQueue.count(app) == 3 }
+    }
+
+    /** A group's summary repeats its members, which are captured themselves. */
+    @Test
+    fun aGroupSummary_isNeitherQueuedNorForwarded() {
+        PreferenceManager.getDefaultSharedPreferences(app).edit()
+            .putBoolean(BankNotificationListener.KEY_BANK_NOTI_FORWARD, true)
+            .putBoolean(BankNotificationListener.KEY_BANK_NOTI_TOAST, false)
+            .apply()
+        val service = Robolectric.buildService(BankNotificationListener::class.java).create().get()
+
+        post(service, kakaoPkg, "입금 10,000원", "홍길동 → 입출금통장(4321)\n잔액 45,904원", groupSummary = true)
+        settle(300)
+
+        assertEquals(0, LocalReviewQueue.count(app))
+        assertEquals(0, BankNotifications.count(app))
+    }
+
+    /** Sign-in and verification codes used to be forwarded to Whooing with everything else. */
+    @Test
+    fun aVerificationCode_isNotForwarded() {
+        PreferenceManager.getDefaultSharedPreferences(app).edit()
+            .putBoolean(BankNotificationListener.KEY_BANK_NOTI_FORWARD, true)
+            .putBoolean(BankNotificationListener.KEY_BANK_NOTI_TOAST, false)
+            .apply()
+        val service = Robolectric.buildService(BankNotificationListener::class.java).create().get()
+
+        post(service, kakaoPkg, "본인확인", "인증번호 [482913]을 입력해 주세요. 타인에게 알려주지 마세요.")
+        settle(300)
+        assertEquals(0, BankNotifications.count(app))
+
+        post(service, kakaoPkg, "출금 3,000원", "입출금통장(4321) → 편의점알파", t0 + 60_000)
+        drainUntil { BankNotifications.count(app) == 1 }
     }
 
     @Test
@@ -403,6 +438,30 @@ class BankNotificationReviewScreenTest {
         assertTrue(row.visible(R.id.btn_confirm))
         assertEquals(app.getString(R.string.bank_noti_review_state_ready), row.text(R.id.state_badge))
         assertEquals("a failed booking teaches nothing", 2, MerchantMappingDBHandler(app).find("편의점알파", "expense")!!.hitCount)
+    }
+
+    /**
+     * The confirm reached Whooing but its answer was lost. The row used to go back to a plain
+     * [확정]; confirming again booked the purchase twice. It now asks the user to check.
+     */
+    @Test
+    fun aConfirmWhoseAnswerIsLost_asksToCheck_insteadOfOfferingAPlainConfirm() {
+        initSession()
+        learned("편의점알파")
+        val item = cardNoti("편의점알파", "3,500")
+        fake.dropOnce += "api/entries/latest.json_array"
+
+        val activity = launchReview()
+        activity.waitClassified()
+        activity.row().tap(R.id.btn_confirm)
+
+        drainUntil { ShadowToast.getTextOfLatestToast() == app.getString(R.string.bank_noti_review_confirm_unknown) }
+        assertEquals(1, fake.count("POST", "api/entries/latest.json_array"))
+        val stored = LocalReviewQueue.find(app, item.id)!!
+        assertNotNull("the booking mark stays", stored.bookingAt)
+        assertEquals(ConfirmBookings.State.UNKNOWN, ConfirmBookings.stateOf(stored))
+        assertEquals(app.getString(R.string.bank_noti_review_state_booking_unknown), activity.row().text(R.id.state_badge))
+        assertEquals("nothing learned from an unknown outcome", 2, MerchantMappingDBHandler(app).find("편의점알파", "expense")!!.hitCount)
     }
 
     @Test

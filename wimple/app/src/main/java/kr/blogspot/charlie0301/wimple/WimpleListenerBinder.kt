@@ -173,6 +173,8 @@ class WimpleListenerBinder(
             latestEntries(status, list)
         override fun onMakeEntryResponseReceived(status: Boolean, entryDate: String) =
             makeEntry(status, entryDate)
+        override fun onMakeEntryOutcomeUnknown() =
+            send(CommandID.GET_MAKE_ENTRY_RESPONSE_RECEIVED, 0, MAKE_ENTRY_UNKNOWN, "")
         override fun onModifyEntryResponseReceived(status: Boolean, entry: Entry) =
             modifyEntry(status, entry)
         override fun onRemoveEntryResponseReceived(status: Boolean, id: String) =
@@ -209,5 +211,8 @@ class WimpleListenerBinder(
 
     companion object {
         private const val LOG_TAG = "WimpleListenerBinder"
+
+        /** GET_MAKE_ENTRY_RESPONSE_RECEIVED's arg2: no answer came, the entry may be stored. */
+        const val MAKE_ENTRY_UNKNOWN = 1
     }
 }

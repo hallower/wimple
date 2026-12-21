@@ -267,7 +267,7 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
 
     override fun onCreate(savedInstanceState: Bundle?) {
         Log.i(LOG_TAG, "WimpleActivity - onCreate!!!")
-        super.onCreate(savedInstanceState)
+        if (AppLock.guard(this, savedInstanceState) { super.onCreate(it) }) return
         // A backup file picked while this screen was being recreated is restored here.
         BackupRestoreOffer.attach(this, savedInstanceState)
 
@@ -298,6 +298,11 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
 
         // Logic
         setupHandler()
+        // Answers go to this screen from now on. The screens ask for their data as their
+        // views are made, before onResume: on a recreated activity (fold, dark mode,
+        // language) the first answer went to the destroyed one, and a summary screen that
+        // waits for it to ask for its refresh never did.
+        WimpleListenerBinder(applicationContext, mainHandler!!).attach()
 
         if (savedInstanceState != null) {
             Log.i(LOG_TAG, "WimpleActivity - onCreate!!!, savedInstanceState is NOT null")
@@ -679,7 +684,7 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         if (WimpleImpl.getInstance().isAuthed) {
             // Token loaded from SharedPreferences (or already authed in this process).
             Log.d(LOG_TAG, "WimpleActivity, authed — bootstrapping user info")
-            WimpleImpl.getInstance().getUserInfo(true)
+            WimpleImpl.getInstance().refreshUserInfo()
 
             // Replicate the splash-flow section warm-up that we lose by skipping
             // SplashScreenActivity on cold-start-with-token (the system recreates this

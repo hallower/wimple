@@ -245,6 +245,38 @@ class PostNewsActivityTest {
         assertFalse(spinnerShowing())
     }
 
+    /**
+     * Split screen: the main screen beside this one resumes and takes the answers over.
+     * The post's answer went to it, and the spinner here stayed up for good.
+     */
+    @Test
+    fun anotherScreenTakingTheAnswersOver_whileThePostIsOut_stillClosesOnSuccess() {
+        fake.delays[newsPath] = 400
+        val activity = share("https://example.com/a").get()
+        answerTitleOffer(accept = true)
+
+        activity.tapPost()
+        wimple.setResponseListener(object : kr.blogspot.charlie0301.wimple.impl.IWimpleResponseListener by
+            WimpleListenerBinder(app, android.os.Handler(android.os.Looper.getMainLooper())).buildResponseListener() {})
+        drainUntil { activity.isFinishing }
+
+        assertEquals(app.getString(R.string.post_news_succeed), ShadowToast.getTextOfLatestToast())
+        assertFalse(spinnerShowing())
+    }
+
+    /** Whatever was last copied went into the subject of a public post. */
+    @Test
+    fun theClipboard_isOfferedOnlyWhenItReadsLikeATitle() {
+        val link = "https://example.com/a"
+        assertEquals("오늘의 경제 뉴스", PostNewsActivity.clipboardSubject("오늘의 경제 뉴스", link))
+        assertNull("an account number", PostNewsActivity.clipboardSubject("1002-345-678901", link))
+        assertNull("a code", PostNewsActivity.clipboardSubject("인증번호 482913", link))
+        assertNull("a whole message", PostNewsActivity.clipboardSubject("첫 줄\n둘째 줄", link))
+        assertNull("the link itself", PostNewsActivity.clipboardSubject(link, link))
+        assertNull(PostNewsActivity.clipboardSubject("가".repeat(81), link))
+        assertNull(PostNewsActivity.clipboardSubject(null, link))
+    }
+
     /** A failed post used to close the screen and throw away what was typed. */
     @Test
     fun aFailedPost_saysSo_keepsWhatWasTyped_andCanBeSentAgain() {

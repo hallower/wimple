@@ -93,6 +93,8 @@
     <string name="insert_invalid_right_accounts">Please check the Right side.</string>
     <string name="insert_success">Transaction is created.</string>
     <string name="insert_failed">Transaction is not submitted, Please check network condition.</string>
+    <string name="section_gone_switched">The ledger you used is no longer on Whooing. Switched to \'%1$s\'.</string>
+    <string name="insert_unknown">No answer came back. The entry may have been saved: check the list before entering it again.</string>
     <string name="entry_modify_notice">Modify a trasanction</string>
     <string name="month_item_modify_notice">The monthly transaction is choosed.</string>
     <string name="modify_success">Modfiication is succeed.</string>
@@ -402,6 +404,7 @@
     <string name="bank_noti_review_confirm_all">Confirm all auto-classified</string>
     <string name="bank_noti_review_confirm_busy">A previous confirmation is still in flight.</string>
     <string name="bank_noti_review_confirm_failed">Send failed. Check network or login state.</string>
+    <string name="bank_noti_review_confirm_unknown">No answer came back. Check in Whooing whether it was booked.</string>
     <string name="bank_noti_review_confirm_skip_invalid">Skipped — account info missing. Use manual entry.</string>
     <string name="bank_noti_review_confirm_success_format">Recorded: %1$s</string>
     <!-- Translations added for strings that had none -->

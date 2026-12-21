@@ -235,6 +235,70 @@ class AppLockTest {
         assertTrue(outcomes[0] is AppLock.Outcome.Failed)
     }
 
+    // -------------------- screens opened without the launch screen --------------------
+
+    private fun startedScreen(activity: android.app.Activity): String? =
+        shadowOf(activity).peekNextStartedActivity()?.component?.className
+
+    /**
+     * Android killed the app in the background; Recents brings back the main screen as it
+     * was, without the launch screen. It used to open the ledger without asking.
+     */
+    @Test
+    fun lockOn_theMainScreenBroughtBackInANewProcess_goesThroughTheLock() {
+        turnLockOn()
+
+        val restored = Robolectric.buildActivity(WimpleActivity::class.java).create(android.os.Bundle()).get()
+
+        assertTrue(restored.isFinishing)
+        assertEquals(SplashScreenActivity::class.java.name, startedScreen(restored))
+        assertNull("the saved screens are not brought back", restored.supportFragmentManager.findFragmentById(R.id.fragment_container))
+    }
+
+    @Test
+    fun lockOn_theReviewScreenOpenedDirectly_goesThroughTheLock() {
+        turnLockOn()
+
+        val review = Robolectric.buildActivity(BankNotificationReviewActivity::class.java).create().get()
+
+        assertTrue(review.isFinishing)
+        assertEquals(SplashScreenActivity::class.java.name, startedScreen(review))
+    }
+
+    @Test
+    fun lockOn_oncePassed_theScreensOpenWithoutAskingAgain() {
+        turnLockOn()
+        val splash = launchSplash()
+        waitForLogin()
+        prompt!!.onSucceeded()
+        drainUntil { mainScreenOpened(splash) }
+
+        val main = Robolectric.buildActivity(WimpleActivity::class.java).create().get()
+
+        assertFalse(main.isFinishing)
+        assertEquals(1, promptsShown)
+    }
+
+    @Test
+    fun lockOn_aFailedPrompt_leavesTheScreensLocked() {
+        turnLockOn()
+        launchSplash()
+        prompt!!.onError(BiometricPrompt.ERROR_USER_CANCELED, "cancelled")
+        idleMain()
+
+        val main = Robolectric.buildActivity(WimpleActivity::class.java).create().get()
+
+        assertTrue(main.isFinishing)
+    }
+
+    @Test
+    fun lockOff_theMainScreenBroughtBack_opensAsBefore() {
+        val main = Robolectric.buildActivity(WimpleActivity::class.java).create().get()
+
+        assertFalse(main.isFinishing)
+        assertFalse(AppLock.mustAsk(app))
+    }
+
     // -------------------- the switch in the settings --------------------
 
     private fun openSettings(): CheckBoxPreference {

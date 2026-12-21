@@ -87,7 +87,8 @@ public class WimpleImpl implements IWimpleImpl {
 
     // Data
     private final WimpleApiQuota apiQuota = new WimpleApiQuota();
-    private final WimpleApiGate apiGate = new WimpleApiGate();
+    // Replaced only by resetForTest: a request a test left running must not hold the next one's.
+    private WimpleApiGate apiGate = new WimpleApiGate();
     // Empty, never null, until a section is known: it is passed on as it is.
     private String defaultSectionID = "";
     private String defaultSectionName = "Default";
@@ -257,6 +258,19 @@ public class WimpleImpl implements IWimpleImpl {
         asdbh = null;
         iedbh = null;
         bddbh = null;
+        userInfoFetchedAt = 0;
+        lastProfileUrl = null;
+        synchronized (this) {
+            apiGate = new WimpleApiGate();
+            pendingFinancialStateRefresh = null;
+            pendingFinancialStateForce = false;
+            pendingIncomeAndExpenseRefresh = null;
+            pendingIncomeAndExpenseForce = false;
+            pendingIncomeBudgetRefresh = null;
+            pendingIncomeBudgetForce = false;
+            pendingExpenseBudgetRefresh = null;
+            pendingExpenseBudgetForce = false;
+        }
     }
 
     public void setApplicationContext(Context context) {
@@ -370,6 +384,32 @@ public class WimpleImpl implements IWimpleImpl {
      * the section was renamed on the server, or an older version stored it with the
      * " Section" suffix already attached (the header then showed the suffix twice).
      */
+    /** CMD_GET_SECTIONS's second argument: the list is the server's, not the cache's. */
+    static final int SECTIONS_FROM_SERVER = 1;
+
+    /**
+     * The working ledger was deleted on Whooing: every request for it failed from then on.
+     * Moves to the first ledger the server still lists, as a switch in the settings does,
+     * and says so. Only the server's full list can tell: the cache may hold just one.
+     */
+    private void leaveAMissingSection(Collection<Section> sections) {
+        if (sections.isEmpty() || defaultSectionID == null || defaultSectionID.isEmpty()) return;
+        Section first = null;
+        for (Section section : sections) {
+            if (section == null) continue;
+            if (defaultSectionID.equals(section.getId())) return;
+            if (first == null) first = section;
+        }
+        Context c = context != null ? context.get() : null;
+        if (first == null || c == null) return;
+        Log.w(LOG_TAG, "the working section is gone; moving to the first one listed");
+        kr.blogspot.charlie0301.wimple.SessionActions.INSTANCE.switchSection(c, first.getId(), first.getTitle());
+        final Context app = c.getApplicationContext();
+        final String message = app.getString(R.string.section_gone_switched, first.getTitle());
+        new Handler(Looper.getMainLooper()).post(() ->
+                android.widget.Toast.makeText(app, message, android.widget.Toast.LENGTH_LONG).show());
+    }
+
     private void refreshSectionName(Collection<Section> sections) {
         if (sections == null || defaultSectionID == null || defaultSectionID.isEmpty()) return;
         for (Section section : sections) {
@@ -491,14 +531,20 @@ public class WimpleImpl implements IWimpleImpl {
      * Utils
      */
     public JSONObject invokeRESTAPI(HTTPMethod method, String path, String params) {
-        JSONObject json = rai.invokeRESTAPI(method, path, params);
+        return invokeRESTAPIReply(method, path, params).json;
+    }
+
+    @Override
+    public RestAPIInvoker.Reply invokeRESTAPIReply(HTTPMethod method, String path, String params) {
+        RestAPIInvoker.Reply reply = rai.call(method, path, params);
+        JSONObject json = reply.json;
         // The token can be revoked at any time, on any call. Handle it here so no caller
         // can forget: the session is cleared and the splash restarted (once, see the
         // response handler). Other codes stay with the callers that already check them.
         if (json != null && "405".equals(json.optString("code"))) {
             handleRESTErrorResponse(405);
         }
-        return json;
+        return reply;
     }
 
     public void handleRESTErrorResponse(int code) {
@@ -626,7 +672,12 @@ public class WimpleImpl implements IWimpleImpl {
                         apiQuota.setTotalByApiCountLevel(ui.getAPICountLevel());
                     }
 
-                    new ProfileDownloadTaskThread(ui.getUserImgURL()).start();
+                    // Every answer (each return to the app) downloaded the picture again.
+                    String imageUrl = ui.getUserImgURL() == null ? "" : ui.getUserImgURL();
+                    if (!imageUrl.equals(lastProfileUrl) || !new java.io.File(getProfilePath()).exists()) {
+                        lastProfileUrl = imageUrl;
+                        new ProfileDownloadTaskThread(imageUrl).start();
+                    }
                     responseListener.onGetUserInfoResponseReceived(booleanStatus, ui);
                     break;
                 }
@@ -639,6 +690,7 @@ public class WimpleImpl implements IWimpleImpl {
                 case CommandID.CMD_GET_SECTIONS:
                 case CommandID.CMD_GET_SECTIONS_DEFAULT:
                     if (booleanStatus && obj instanceof Collection) {
+                        if (msg.arg2 == SECTIONS_FROM_SERVER) leaveAMissingSection((Collection<Section>) obj);
                         refreshSectionName((Collection<Section>) obj);
                     }
                     isInitializedFinished = true;
@@ -659,6 +711,11 @@ public class WimpleImpl implements IWimpleImpl {
                     break;
 
                 case CommandID.CMD_POST_ENTRY:
+                    if (msg.arg2 == POST_ENTRY_UNKNOWN) {
+                        entriesChanged();
+                        responseListener.onMakeEntryOutcomeUnknown();
+                        break;
+                    }
                     if (booleanStatus) entriesChanged();
                     responseListener.onMakeEntryResponseReceived(booleanStatus, (String) obj);
                     break;
@@ -740,6 +797,10 @@ public class WimpleImpl implements IWimpleImpl {
         userID = "";
         defaultSectionID = "";
         defaultSectionName = "";
+        // Whoever signs in next is asked for afresh.
+        userInfoFetchedAt = 0;
+        lastProfileUrl = null;
+        apiQuota.reset();
 
         // Null until setApplicationContext; a restart with "auth_again" may clear first.
         if (authStore != null) authStore.clear();
@@ -955,13 +1016,30 @@ public class WimpleImpl implements IWimpleImpl {
 
                     list.add(new Section(section));
                 }
-                sm(CommandID.CMD_GET_SECTIONS, 1, 0, list);
+                sm(CommandID.CMD_GET_SECTIONS, 1, SECTIONS_FROM_SERVER, list);
 
             } catch (JSONException e) {
                 Log.e(LOG_TAG, "[All Sections] Error response - null returned");
                 sm(CommandID.CMD_GET_SECTIONS, 0, 0, new ArrayList<Section>());
             }
         }
+    }
+
+    /** How long the user's details from the server are used before they are asked again. */
+    static final long USER_INFO_TTL_MS = 6L * 60 * 60 * 1000;
+    private volatile long userInfoFetchedAt = 0;
+    private volatile String lastProfileUrl = null;
+
+    /**
+     * The user's details: from the server once in [USER_INFO_TTL_MS], from the cache
+     * otherwise. Asked on every return to the app, where each ask used to cost an API call.
+     */
+    public boolean refreshUserInfo() {
+        long now = System.currentTimeMillis();
+        boolean stale = userInfoFetchedAt == 0 || now - userInfoFetchedAt > USER_INFO_TTL_MS;
+        boolean asked = getUserInfo(stale);
+        if (stale && asked) userInfoFetchedAt = now;
+        return asked;
     }
 
     public boolean getUserInfo(boolean forceUpdate) {
@@ -985,6 +1063,8 @@ public class WimpleImpl implements IWimpleImpl {
     private class GetUserInfoTaskThread extends Thread {
 
         final Boolean forceUpdate;
+        // Signed out meanwhile: the old user's details are not stored for the next one.
+        final int generation = cacheWipes.get();
 
         GetUserInfoTaskThread(Boolean forceUpdate) {
             this.forceUpdate = forceUpdate;
@@ -1021,6 +1101,11 @@ public class WimpleImpl implements IWimpleImpl {
                 JSONObject result = json.getJSONObject("results");
 
                 info = new UserInfo(result);
+                if (generation != cacheWipes.get()) {
+                    Log.d(LOG_TAG, "[User Info] signed out meanwhile; not stored");
+                    sm(CommandID.CMD_GET_USER_INFO, 0, 0, null);
+                    return;
+                }
                 uidbh.cleanAndInsert(info);
                 sm(CommandID.CMD_GET_USER_INFO, 1, 0, info);
 
@@ -1050,6 +1135,8 @@ public class WimpleImpl implements IWimpleImpl {
     private class GetDefaultSectionTaskThread extends Thread {
 
         final Boolean forceUpdate;
+        // Signed out meanwhile: the old user's ledger must not become the working one.
+        final int generation = cacheWipes.get();
 
         GetDefaultSectionTaskThread(Boolean forceUpdate) {
             this.forceUpdate = forceUpdate;
@@ -1096,6 +1183,11 @@ public class WimpleImpl implements IWimpleImpl {
                     return;
                 }
                 Section section = new Section(results);
+                if (generation != cacheWipes.get()) {
+                    Log.d(LOG_TAG, "[Default Sections] signed out meanwhile; not taken");
+                    sm(CommandID.CMD_GET_SECTIONS_DEFAULT, 0, 0, list);
+                    return;
+                }
                 sdbh.insert(section);
                 list = sdbh.getAllSections();
                 defaultSectionID = ((Section) list.toArray()[0]).getId();
@@ -1138,6 +1230,8 @@ public class WimpleImpl implements IWimpleImpl {
         final String sectionID;
         final String dateFilter;
         final Boolean forceUpdate;
+        // See GetFinancialStateTaskThread: an answer for a ledger since left is not stored.
+        final int generation = cacheWipes.get();
 
         GetAllAccountsTaskThread(String sectionID, String dateFilter, Boolean forceUpdate) {
             this.sectionID = sectionID;
@@ -1211,6 +1305,11 @@ public class WimpleImpl implements IWimpleImpl {
 
             // A closed or deleted account must not stay in the cache when a new one takes
             // its place: the count alone does not change then.
+            if (generation != cacheWipes.get()) {
+                Log.d(LOG_TAG, "[Account] the caches were emptied meanwhile; not stored");
+                sm(CommandID.CMD_GET_ACCOUNT_ALL, 0, 0, new ArrayList<Account>());
+                return;
+            }
             adbh.replaceAll(list);
 
             {
@@ -1363,9 +1462,15 @@ public class WimpleImpl implements IWimpleImpl {
 
     /** Result of one {@link #makeEntry(Long, Account, Account, String, Double, String, MakeEntryCallback)} call. */
     public interface MakeEntryCallback {
-        /** Called on the request's background thread. */
-        void onResult(boolean status, String entryDate);
+        /**
+         * Called on the request's background thread. {@code status} is null when no answer
+         * came back after the request may have reached Whooing: the entry may be stored.
+         */
+        void onResult(Boolean status, String entryDate);
     }
+
+    /** {@code CMD_POST_ENTRY}'s second argument: the answer was lost, the entry may be stored. */
+    static final int POST_ENTRY_UNKNOWN = 1;
 
     /**
      * makeEntry whose result goes to {@code callback} instead of the global response listener,
@@ -1515,18 +1620,20 @@ public class WimpleImpl implements IWimpleImpl {
             return false;
         }
 
-        if (!apiGate.tryAcquire("getFinancialState")) {
-            // A refresh asked for while the cached answer is still being read is not
-            // dropped (as budgets): the screen asks for it on that very answer, and it was
-            // lost whenever the reading thread had not let go yet.
-            // A plain request is kept too: a screen opened while the last one's request
-            // runs got no answer at all, and so never asked for its refresh.
-            synchronized (this) {
+        // A refresh asked for while the cached answer is still being read is not
+        // dropped (as budgets): the screen asks for it on that very answer, and it was
+        // lost whenever the reading thread had not let go yet.
+        // A plain request is kept too: a screen opened while the last one's request
+        // runs got no answer at all, and so never asked for its refresh.
+        // Refusal and keeping happen under the lock the running request lets go under
+        // (runPendingFinancialStateRefresh): it either sees the kept request or has let go.
+        synchronized (this) {
+            if (!apiGate.tryAcquire("getFinancialState")) {
                 boolean force = forceUpdate || (pendingFinancialStateRefresh != null && pendingFinancialStateForce);
                 pendingFinancialStateRefresh = date;
                 pendingFinancialStateForce = force;
+                return true;
             }
-            return true;
         }
 
         new GetFinancialStateTaskThread(defaultSectionID, date, forceUpdate).start();
@@ -1538,10 +1645,12 @@ public class WimpleImpl implements IWimpleImpl {
     private String[] pendingIncomeAndExpenseRefresh = null;
     private boolean pendingIncomeAndExpenseForce = false;
 
+    /** Lets go of the request and runs the one kept meanwhile, if any. */
     private void runPendingFinancialStateRefresh() {
         String waiting;
         boolean force;
         synchronized (this) {
+            apiGate.release("getFinancialState");
             waiting = pendingFinancialStateRefresh;
             force = pendingFinancialStateForce;
             pendingFinancialStateRefresh = null;
@@ -1550,10 +1659,12 @@ public class WimpleImpl implements IWimpleImpl {
         if (waiting != null) getFinancialState(waiting, force);
     }
 
+    /** Lets go of the request and runs the one kept meanwhile, if any. */
     private void runPendingIncomeAndExpenseRefresh() {
         String[] waiting;
         boolean force;
         synchronized (this) {
+            apiGate.release("getIncomeAndExpense");
             waiting = pendingIncomeAndExpenseRefresh;
             force = pendingIncomeAndExpenseForce;
             pendingIncomeAndExpenseRefresh = null;
@@ -1680,7 +1791,6 @@ public class WimpleImpl implements IWimpleImpl {
                 sm(CommandID.CMD_GET_FINANCIAL_STATE, 1, 0, list);
 
             } finally {
-                apiGate.release("getFinancialState");
                 runPendingFinancialStateRefresh();
             }
         }
@@ -1700,13 +1810,14 @@ public class WimpleImpl implements IWimpleImpl {
             return false;
         }
 
-        if (!apiGate.tryAcquire("getIncomeAndExpense")) {
-            synchronized (this) {
+        // See getFinancialState: refused and kept under the lock the running request lets go under.
+        synchronized (this) {
+            if (!apiGate.tryAcquire("getIncomeAndExpense")) {
                 boolean force = forceUpdate || (pendingIncomeAndExpenseRefresh != null && pendingIncomeAndExpenseForce);
                 pendingIncomeAndExpenseRefresh = new String[]{startDate, endDate};
                 pendingIncomeAndExpenseForce = force;
+                return true;
             }
-            return true;
         }
 
         new GetIncomeAndExpenseTaskThread(defaultSectionID, startDate, endDate, forceUpdate).start();
@@ -1875,7 +1986,6 @@ public class WimpleImpl implements IWimpleImpl {
 
 
             } finally {
-                apiGate.release("getIncomeAndExpense");
                 runPendingIncomeAndExpenseRefresh();
             }
 
@@ -1896,40 +2006,53 @@ public class WimpleImpl implements IWimpleImpl {
             return false;
         }
 
-        if (!apiGate.tryAcquire(isIncome ? "getIncomeBudget" : "getExpenseBudget")) {
-            // A refresh asked for while the cached answer is still being read is not
-            // dropped: it runs as soon as that one is done.
-            if (forceUpdate) {
+        // A request asked for while the last one is still out is not dropped: it runs as
+        // soon as that one is done. Refused and kept under the lock the running request lets
+        // go under (runPendingBudgetRefresh), as for getFinancialState.
+        synchronized (this) {
+            if (!apiGate.tryAcquire(isIncome ? "getIncomeBudget" : "getExpenseBudget")) {
                 String[] waiting = new String[]{startDate, endDate};
                 if (isIncome) {
+                    pendingIncomeBudgetForce = forceUpdate || (pendingIncomeBudgetRefresh != null && pendingIncomeBudgetForce);
                     pendingIncomeBudgetRefresh = waiting;
                 } else {
+                    pendingExpenseBudgetForce = forceUpdate || (pendingExpenseBudgetRefresh != null && pendingExpenseBudgetForce);
                     pendingExpenseBudgetRefresh = waiting;
                 }
+                return true;
             }
-            return true;
         }
 
         new GetBudgetTaskThread(defaultSectionID, isIncome, startDate, endDate, forceUpdate).start();
         return true;
     }
 
-    private volatile String[] pendingIncomeBudgetRefresh = null;
-    private volatile String[] pendingExpenseBudgetRefresh = null;
+    private String[] pendingIncomeBudgetRefresh = null;
+    private boolean pendingIncomeBudgetForce = false;
+    private String[] pendingExpenseBudgetRefresh = null;
+    private boolean pendingExpenseBudgetForce = false;
 
+    /** Lets go of the request and runs the one kept meanwhile, if any. */
     private void runPendingBudgetRefresh(boolean isIncome) {
         String[] waiting;
+        boolean force;
         synchronized (this) {
             if (isIncome) {
+                apiGate.release("getIncomeBudget");
                 waiting = pendingIncomeBudgetRefresh;
+                force = pendingIncomeBudgetForce;
                 pendingIncomeBudgetRefresh = null;
+                pendingIncomeBudgetForce = false;
             } else {
+                apiGate.release("getExpenseBudget");
                 waiting = pendingExpenseBudgetRefresh;
+                force = pendingExpenseBudgetForce;
                 pendingExpenseBudgetRefresh = null;
+                pendingExpenseBudgetForce = false;
             }
         }
         if (waiting != null) {
-            getBudget(isIncome, waiting[0], waiting[1], true);
+            getBudget(isIncome, waiting[0], waiting[1], force);
         }
     }
 
@@ -2160,11 +2283,6 @@ public class WimpleImpl implements IWimpleImpl {
 
 
             } finally {
-                if (isIncome) {
-                    apiGate.release("getIncomeBudget");
-                } else {
-                    apiGate.release("getExpenseBudget");
-                }
                 runPendingBudgetRefresh(isIncome);
             }
         }
@@ -2173,6 +2291,22 @@ public class WimpleImpl implements IWimpleImpl {
 
 
     public boolean postNews(String subject, String contents) {
+        return postNews(subject, contents, null);
+    }
+
+    /** Result of one {@link #postNews(String, String, PostNewsCallback)} call. */
+    public interface PostNewsCallback {
+        /** Called on the request's background thread. */
+        void onResult(boolean status);
+    }
+
+    /**
+     * postNews whose result goes to {@code callback} instead of the global response listener:
+     * the sharing screen may sit beside the main screen (split screen), which takes the
+     * listener over whenever it resumes, and the post's answer was lost with it.
+     * False when nothing was sent (empty, or another post still out).
+     */
+    public boolean postNews(String subject, String contents, PostNewsCallback callback) {
 
         if (subject.isEmpty() ||
                 contents.isEmpty()) {
@@ -2180,10 +2314,11 @@ public class WimpleImpl implements IWimpleImpl {
         }
 
         if (!apiGate.tryAcquire("postNews")) {
-            return true;
+            // Another post is out: nothing is sent, and no answer would come for this one.
+            return callback == null;
         }
 
-        new PostNewsTaskThread(subject, contents).start();
+        new PostNewsTaskThread(subject, contents, callback).start();
         return true;
     }
 
@@ -2191,10 +2326,17 @@ public class WimpleImpl implements IWimpleImpl {
 
         final String subject;
         final String contents;
+        final PostNewsCallback callback;
 
-        PostNewsTaskThread(String subject, String contents) {
+        PostNewsTaskThread(String subject, String contents, PostNewsCallback callback) {
             this.subject = subject;
             this.contents = contents;
+            this.callback = callback;
+        }
+
+        private void report(boolean status) {
+            if (callback != null) callback.onResult(status);
+            else sm(CommandID.CMD_POST_NEWS, status ? 1 : 0, 0, "");
         }
 
         @Override
@@ -2211,13 +2353,13 @@ public class WimpleImpl implements IWimpleImpl {
                     JSONObject json = invokeRESTAPI(HTTPMethod.POST, Path.MONEYNEWS, postingContent);
                     if (null == json) {
                         Log.e(LOG_TAG, "[PostNews] Error response - null returned");
-                        sm(CommandID.CMD_POST_NEWS, 0, 0, "");
+                        report(false);
                         return;
                     }
 
                     if (!json.optString("code").startsWith("2")) {
-                        Log.e(LOG_TAG, "[PostNews] Error response - " + json.get("message").toString());
-                        sm(CommandID.CMD_POST_NEWS, 0, 0, "");
+                        Log.e(LOG_TAG, "[PostNews] Error response - " + json.optString("message"));
+                        report(false);
 
                         int code = Integer.parseInt(json.get("code").toString());
                         handleRESTErrorResponse(code);
@@ -2227,11 +2369,11 @@ public class WimpleImpl implements IWimpleImpl {
                 } catch (Exception e) {
                     Log.e(LOG_TAG, "[PostNews] Failed - PostNewsTaskThread!!!");
                     e.printStackTrace();
-                    sm(CommandID.CMD_POST_NEWS, 0, 0, "");
+                    report(false);
                     return;
                 }
                 Log.d(LOG_TAG, "[PostNews] Posted News!!!");
-                sm(CommandID.CMD_POST_NEWS, 1, 0, "");
+                report(true);
 
             } finally {
                 apiGate.release("postNews");
