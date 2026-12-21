@@ -202,7 +202,9 @@ class BankNotificationListener : NotificationListenerService() {
         )
 
         fun looksLikeTransaction(title: String, text: String): Boolean {
-            val combined = "$title $text"
+            // Full-width digits ("１２，０００원") and decomposed Hangul fail the ASCII-only
+            // patterns below; normalize first so such alerts reach the classifier at all.
+            val combined = java.text.Normalizer.normalize("$title $text", java.text.Normalizer.Form.NFKC)
             if (NON_TRANSACTION_PHRASES.any { combined.contains(it) }) return false
             return TRANSACTION_KEYWORD_REGEX.containsMatchIn(combined) &&
                 (AMOUNT_PATTERN_REGEX.containsMatchIn(combined) ||

@@ -353,6 +353,13 @@ object BankNotificationClassifier {
     private fun amountOf(item: LocalReviewQueue.ReviewItem): Double? =
         extractAmountFromText("${item.title}\n${item.text}")
 
+    // Pairing direction: a notification that says the movement with a verb ("송금했어요",
+    // "받았어요") has a direction too, so two same-amount 송금 alerts are never one transfer.
+    private fun isOutflowOrSent(text: String): Boolean =
+        isOutflow(text) || RuleBasedExtractor.verbKind(text) == "expense"
+    private fun isInflowOrReceived(text: String): Boolean =
+        isInflow(text) || RuleBasedExtractor.verbKind(text) == "income"
+
     private fun sameAmount(a: Double, b: Double): Boolean =
         max(a, b) > 0.0 && abs(a - b) <= max(a, b) * PAIR_AMOUNT_TOLERANCE
 
@@ -370,16 +377,16 @@ object BankNotificationClassifier {
         if (isCardTransaction(item.title, item.text) || isEasyPayNotification(item)) return null
         val amt = itemAmount ?: amountOf(item) ?: return null
         val itemText = "${item.title} ${item.text}"
-        val itemOut = isOutflow(itemText)
-        val itemIn = isInflow(itemText)
+        val itemOut = isOutflowOrSent(itemText)
+        val itemIn = isInflowOrReceived(itemText)
         return queue.asSequence()
             .filter { it.id != item.id }
             .filter { abs(it.time - item.time) <= PAIR_WINDOW_MS }
             .filter { !isCardTransaction(it.title, it.text) && !isEasyPayNotification(it) }
             .filter { other ->
                 val otherText = "${other.title} ${other.text}"
-                val otherOut = isOutflow(otherText)
-                val otherIn = isInflow(otherText)
+                val otherOut = isOutflowOrSent(otherText)
+                val otherIn = isInflowOrReceived(otherText)
                 (itemOut && !itemIn && otherIn && !otherOut) ||
                     (itemIn && !itemOut && otherOut && !otherIn) ||
                     (!itemOut && !itemIn && !otherOut && !otherIn)
@@ -482,7 +489,7 @@ object BankNotificationClassifier {
         return cleaned.split(Regex("\\s+"))
             .map { it.trim('-', '－', ',', '.', '|') }
             .filter { it.isNotBlank() && LETTER_REGEX.containsMatchIn(it) }
-            .filterNot { it == "계좌" || it.endsWith("계좌") || isUnlearnableMerchant(it) }
+            .filterNot { it == "계좌" || it.endsWith("계좌") || isUnlearnableMerchant(it) || RuleBasedExtractor.isStopWord(it) }
             .lastOrNull()
     }
 
@@ -705,13 +712,19 @@ object BankNotificationClassifier {
         val rawCombined = "$combinedText ${extracted.merchant.orEmpty()}"
         val combined = rawCombined.replace(BALANCE_MASK_REGEX, " ")
 
+        // The notifying bank's name is in every one of its alerts, so it says nothing about
+        // a sibling account at the same bank ("우리은행 적금" for a 우리은행 withdrawal): only a
+        // bank token the source account doesn't share counts here. A sibling can still be
+        // named by its number fragment or its full title below.
+        val sourceTokens = accountBankTokens(source.title).toSet()
         val counterparty = pool.firstOrNull { acc ->
-            acc.id != source.id && accountBankTokens(acc.title).any { combined.contains(it) }
+            acc.id != source.id && accountBankTokens(acc.title).any { it !in sourceTokens && combined.contains(it) }
         } ?: pool.firstOrNull { acc ->
             acc.id != source.id && accountNumberFragments(acc.title).any { numberFragmentAppears(withoutOldAccountNumbers(item.text), it) }
         } ?: pool.firstOrNull { acc ->
-            // Task 2: 상대 계좌도 한글 토큰으로 폴백
-            acc.id != source.id && resolveAccountByHangulToken(combined, listOf(acc)) != null
+            // Task 2: 상대 계좌도 한글 토큰으로 폴백 (same-bank siblings excluded as above)
+            acc.id != source.id && accountBankTokens(acc.title).any { it !in sourceTokens } &&
+                resolveAccountByHangulToken(combined, listOf(acc)) != null
         } ?: return null
 
         val markerSrc = "${item.title} ${item.text}"
@@ -919,16 +932,17 @@ object BankNotificationClassifier {
     // 이름을 알 수 없다 — 검색어가 계정 제목에 부분일치하면 그 계정을 채택한다.
     // 우선순위 순서로 나열: 더 구체적인 패턴을 먼저 검사한다.
     private val CATEGORY_KEYWORD_MAP: List<Pair<Regex, List<String>>> = listOf(
-        Regex("GS25|CU|세븐일레븐|이마트24|미니스톱|편의점") to listOf("편의점", "생활"),
+        Regex("GS25|(?<![A-Za-z])CU(?![A-Za-z])|세븐일레븐|이마트24|미니스톱|편의점") to listOf("편의점", "생활"),
         Regex("스타벅스|이디야|투썸|커피|카페") to listOf("카페", "커피"),
         Regex("배달의민족|요기요|쿠팡이츠|배달") to listOf("배달", "외식", "식비"),
-        Regex("이마트|홈플러스|롯데마트|코스트코|마트") to listOf("마트", "장보기", "생활"),
+        Regex("이마트|홈플러스|롯데마트|코스트코|(?<!스)마트") to listOf("마트", "장보기", "생활"),
         Regex("주유소|GS칼텍스|SK에너지|오일뱅크|현대오일") to listOf("주유", "차량", "교통"),
         Regex("지하철|버스|택시|카카오\\s?T|티머니") to listOf("교통"),
         Regex("넷플릭스|유튜브\\s?프리미엄|왓챠|디즈니\\+|멜론|스포티파이") to listOf("구독"),
         Regex("병원|의원|약국|한의원") to listOf("의료", "병원", "약국"),
         Regex("한국전력|전기요금|도시가스|수도요금|가스요금|관리비") to listOf("공과금", "관리비", "주거"),
-        Regex("KT|SKT|LG\\s?U\\+|통신비|알뜰폰") to listOf("통신"),
+        // "KT" alone would also hit KTX, "CU" would hit CUP; both need letter boundaries.
+        Regex("(?<![A-Za-z])KT(?![A-Za-z])|SKT|LG\\s?U\\+|통신비|알뜰폰") to listOf("통신"),
         Regex("보험료|보험") to listOf("보험")
     )
 
@@ -1332,6 +1346,16 @@ object BankNotificationClassifier {
         engine: ClassifierEngine = ClassifierEngineSelector.current(ctx)
     ): Result = classifyInternal(ctx, item, skipMonthly = true, engine = engine)
 
+    /**
+     * A row the user still has to confirm never carries READY-grade confidence: several
+     * stages (account-direct on a full title match, a paired transfer with both accounts
+     * resolved, a mapping demoted by a direction conflict or cancellation) produced
+     * AMBIGUOUS at 1.0, which read as "certain" in the log and the UI while the state said
+     * otherwise. The state is the decision; the confidence is capped to agree with it.
+     */
+    internal fun consistentConfidence(r: Result): Result =
+        if (r.state == State.AMBIGUOUS && r.confidence >= THRESHOLD_READY) r.copy(confidence = THRESHOLD_AMBIGUOUS) else r
+
     private suspend fun classifyInternal(
         ctx: Context,
         item: LocalReviewQueue.ReviewItem,
@@ -1354,7 +1378,7 @@ object BankNotificationClassifier {
             Log.w(LOG_TAG, "classify failed for ${item.id}", t)
             Result(state = State.ERROR, engine = e.wire)
         }
-        var result = runWith(engine)
+        var result = consistentConfidence(runWith(engine))
         // Issue #26: a phone whose model is still downloading (or never finishes) gets no
         // answer from the AI engine. Classify that row from confirmed entries instead of
         // leaving it failed. Phones with the model ready (AVAILABLE) never take this path.
@@ -1366,7 +1390,7 @@ object BankNotificationClassifier {
                     "model gave no answer; classified with the rule engine"
                 )
             )
-            result = runWith(ClassifierEngine.RULE)
+            result = consistentConfidence(runWith(ClassifierEngine.RULE))
         }
         // Issue #26 shadow mode (debug builds, dev toggle): classify the same notification
         // with the rule engine afterwards, on its own coroutine, so it can't delay or change

@@ -3,7 +3,9 @@
     "result": {
       "state": "UNPARSED",
       "source": "NONE",
-      "confidence": 0
+      "confidence": 0,
+      "engine": "ai",
+      "reason": "prefilter"
     },
     "prompts": []
   },
@@ -18,7 +20,8 @@
       "right_account_id": "x34",
       "right_account_title": "하나카드_하나1*2*",
       "source": "MAPPING",
-      "confidence": 1
+      "confidence": 1,
+      "engine": "ai"
     },
     "prompts": [
       "extract:20a9d86f00a5709e"
@@ -35,7 +38,8 @@
       "right_account_id": "x34",
       "right_account_title": "하나카드_하나1*2*",
       "source": "ACCOUNT_DIRECT",
-      "confidence": 0.8
+      "confidence": 0.8,
+      "engine": "ai"
     },
     "prompts": [
       "extract:25a4e604a97f92ee",
@@ -53,7 +57,8 @@
       "right_account_id": "x34",
       "right_account_title": "하나카드_하나1*2*",
       "source": "ACCOUNT_DIRECT",
-      "confidence": 0.8
+      "confidence": 0.7,
+      "engine": "ai"
     },
     "prompts": [
       "extract:4e2275d466850f9e",
@@ -69,7 +74,8 @@
       "right_account_id": "x34",
       "right_account_title": "하나카드_하나1*2*",
       "source": "ACCOUNT_DIRECT",
-      "confidence": 0.8
+      "confidence": 0.7,
+      "engine": "ai"
     },
     "prompts": [
       "extract:b5069a436d9427b4",
@@ -81,7 +87,9 @@
     "result": {
       "state": "UNPARSED",
       "source": "NONE",
-      "confidence": 0
+      "confidence": 0,
+      "engine": "ai",
+      "reason": "extract_failed"
     },
     "prompts": [
       "extract:743cecab8c54bcc6"
@@ -91,7 +99,9 @@
     "result": {
       "state": "UNPARSED",
       "source": "NONE",
-      "confidence": 0
+      "confidence": 0,
+      "engine": "ai",
+      "reason": "extract_failed"
     },
     "prompts": [
       "extract:779e33e9433dee5f"
@@ -106,7 +116,8 @@
       "right_account_id": "x353",
       "right_account_title": "SC은행567",
       "source": "ACCOUNT_DIRECT",
-      "confidence": 0.8
+      "confidence": 0.7,
+      "engine": "ai"
     },
     "prompts": [
       "extract:238c1b4eb9e2ca41",
@@ -125,7 +136,8 @@
       "right_account_id": "x4",
       "right_account_title": "새마을금고1234",
       "source": "TRANSFER",
-      "confidence": 1
+      "confidence": 0.7,
+      "engine": "ai"
     },
     "prompts": [
       "extract:a325187c5013b65e"
@@ -142,7 +154,8 @@
       "right_account_id": "x4",
       "right_account_title": "새마을금고1234",
       "source": "TRANSFER",
-      "confidence": 1
+      "confidence": 0.7,
+      "engine": "ai"
     },
     "prompts": [
       "extract:7170acaa81f08c7e"
@@ -159,7 +172,8 @@
       "right_account_id": "x4",
       "right_account_title": "새마을금고1234",
       "source": "TRANSFER",
-      "confidence": 1
+      "confidence": 0.7,
+      "engine": "ai"
     },
     "prompts": [
       "extract:97e4ee330c24816e"
@@ -176,7 +190,8 @@
       "right_account_id": "x4",
       "right_account_title": "새마을금고1234",
       "source": "MAPPING",
-      "confidence": 1
+      "confidence": 1,
+      "engine": "ai"
     },
     "prompts": [
       "extract:2961665b5e3a8905"
@@ -193,7 +208,8 @@
       "right_account_id": "x4",
       "right_account_title": "새마을금고1234",
       "source": "MONTHLY",
-      "confidence": 1
+      "confidence": 1,
+      "engine": "ai"
     },
     "prompts": [
       "extract:7e74a6083565ad15"
@@ -210,7 +226,8 @@
       "right_account_id": "x356",
       "right_account_title": "카카오뱅크주4321",
       "source": "TRANSFER",
-      "confidence": 0.7
+      "confidence": 0.7,
+      "engine": "ai"
     },
     "prompts": [
       "extract:5fc67aed8bade700"
@@ -227,8 +244,9 @@
       "right_account_id": "x41",
       "right_account_title": "식비",
       "source": "MAPPING",
-      "confidence": 1,
-      "refund": true
+      "confidence": 0.7,
+      "refund": true,
+      "engine": "ai"
     },
     "prompts": [
       "extract:061a2834beb77646"
@@ -245,7 +263,8 @@
       "right_account_id": "x34",
       "right_account_title": "하나카드_하나1*2*",
       "source": "ACCOUNT_DIRECT",
-      "confidence": 0.8
+      "confidence": 0.7,
+      "engine": "ai"
     },
     "prompts": [
       "extract:668ec5bbd48f6e34",
@@ -263,7 +282,8 @@
       "right_account_id": "x80",
       "right_account_title": "급여",
       "source": "MAPPING",
-      "confidence": 1
+      "confidence": 1,
+      "engine": "ai"
     },
     "prompts": [
       "extract:531d7b7d116bb408"
@@ -280,7 +300,8 @@
       "right_account_id": "x5",
       "right_account_title": "하나은행주890",
       "source": "MAPPING",
-      "confidence": 1
+      "confidence": 0.7,
+      "engine": "ai"
     },
     "prompts": [
       "extract:08e80b6083444aa1"
@@ -298,7 +319,8 @@
       "right_account_title": "하나카드_하나1*2*",
       "source": "AI_SIMILARITY",
       "confidence": 0.9,
-      "best_match_entry_id": "9001"
+      "best_match_entry_id": "9001",
+      "engine": "ai"
     },
     "prompts": [
       "extract:eec977b2109ea0df",
@@ -315,7 +337,8 @@
       "right_account_id": "x34",
       "right_account_title": "하나카드_하나1*2*",
       "source": "ACCOUNT_DIRECT",
-      "confidence": 0.8
+      "confidence": 0.8,
+      "engine": "ai"
     },
     "prompts": [
       "extract:8db5808bfca32ddd",
@@ -326,7 +349,9 @@
     "result": {
       "state": "UNPARSED",
       "source": "NONE",
-      "confidence": 0
+      "confidence": 0,
+      "engine": "ai",
+      "reason": "extract_failed"
     },
     "prompts": [
       "extract:21900a1caac3bd2b"

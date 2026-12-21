@@ -45,8 +45,10 @@ internal object RuleBasedExtractor {
         // 케이뱅크: "홍길동 | 생활통장(8765)"
         MerchantRule("bar_account", Regex("""^(.+?)\s*\|\s*\S*\(\d+\)""", ML)),
         // 페이스페이: "페이스페이 (SC은행) | 엘보넬(ele bonheur)" / "… · 카페 연무장점"
-        MerchantRule("bar_tail", Regex("""\|\s*(.+?)\s*$""", ML)),
-        MerchantRule("dot_tail", Regex("""·\s*(.+?)\s*$""", ML)),
+        // The capture ends at the line's last separator-free segment, so "원더카드 | 승인
+        // 12,000원 · 스타벅스" yields "스타벅스", not the whole tail.
+        MerchantRule("bar_tail", Regex("""\|\s*([^|·\n]+?)\s*$""", ML)),
+        MerchantRule("dot_tail", Regex("""·\s*([^|·\n]+?)\s*$""", ML)),
         // 해외 승인: ".../승인/KRW 13,745/AliExpress.com         London ..."
         MerchantRule("overseas", Regex("""/KRW\s*[0-9,]+/(\S+)""")),
         // 현대카드: "… 승인 335,000원 3개월, 8/24 21:42 \r\nTeslaMotors \r\n누적…"
@@ -59,6 +61,8 @@ internal object RuleBasedExtractor {
 
     private val ACCOUNT_SUFFIX_REGEX = Regex("""\s*\S*통장\(\d+\)""")
     private val LETTER_REGEX = Regex("[A-Za-z가-힣]")
+    // A segment that still carries an amount is layout, not a merchant ("승인 12,000원").
+    private val AMOUNT_IN_SEGMENT_REGEX = Regex("""\d[\d,]*\s*원|KRW\s*\d""")
     // Stage 4 (offline replay): label words of the notification layout that the counterparty
     // fallback picked up as a "merchant". "누적이용금액" is in every 하나카드 body, so a mapping
     // learned on it matched every later card notification by body_contains.
@@ -106,7 +110,7 @@ internal object RuleBasedExtractor {
         for (rule in MERCHANT_RULES) {
             val raw = rule.regex.find(b)?.groupValues?.get(1) ?: continue
             val v = raw.replace(ACCOUNT_SUFFIX_REGEX, "").trim()
-            if (v.isNotEmpty() && LETTER_REGEX.containsMatchIn(v) &&
+            if (v.isNotEmpty() && LETTER_REGEX.containsMatchIn(v) && !AMOUNT_IN_SEGMENT_REGEX.containsMatchIn(v) &&
                 !BankNotificationClassifier.isUnlearnableMerchant(v) && !isStopWord(v)
             ) return v to rule.name
         }
