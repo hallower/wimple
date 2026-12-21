@@ -201,6 +201,51 @@ class BankNotificationTransferAndLearningTest {
     }
 
     @Test
+    fun applyCancellation_easyPayCancel_reversesAccountsAndNeverReady() {
+        // Not a card notification (no 신용/체크/일시불, title without 결제/승인), so the old
+        // card-only check let it book as a second expense.
+        val cancel = item("네이버페이", "네이버페이", "쿠팡에서 결제한 12,000원이 취소되었습니다.", t0)
+        assertFalse(BankNotificationClassifier.isCardCancellation(cancel.title, cancel.text))
+        assertTrue(BankNotificationClassifier.isCancellation(cancel.title, cancel.text))
+        val mapped = BankNotificationClassifier.Result(
+            state = BankNotificationClassifier.State.READY, kind = "expense", merchant = "쿠팡",
+            amount = 12000.0, leftAccountId = leisure.id, leftAccountTitle = leisure.title,
+            rightAccountId = hanaCard.id, rightAccountTitle = hanaCard.title,
+            source = BankNotificationClassifier.Source.MAPPING, confidence = 1.0
+        )
+        val result = BankNotificationClassifier.applyCancellation(cancel, mapped, mutableListOf())
+        assertEquals(BankNotificationClassifier.State.AMBIGUOUS, result.state)
+        assertEquals(hanaCard.id, result.leftAccountId)
+        assertEquals(leisure.id, result.rightAccountId)
+        assertEquals("쿠팡 취소", result.merchant)
+        assertTrue(result.refund)
+    }
+
+    @Test
+    fun applyCancellation_refundDeposit_keepsDepositShape() {
+        // A check-card refund arrives as a deposit; the result is already income-shaped
+        // (left = the account that got the money). Reversing it would be wrong.
+        val refund = item("하나은행", "하나은행", "체크카드 결제취소 입금 12,000원 → 입출금통장(4321)", t0)
+        val income = kr.blogspot.charlie0301.wimple.model.Account("income", "x90", "account", "기타수입", "", "", "", "")
+        val shaped = BankNotificationClassifier.Result(
+            state = BankNotificationClassifier.State.READY, kind = "income", merchant = "결제취소",
+            amount = 12000.0, leftAccountId = hanaCard.id, leftAccountTitle = hanaCard.title,
+            rightAccountId = income.id, rightAccountTitle = income.title,
+            source = BankNotificationClassifier.Source.ACCOUNT_DIRECT, confidence = 1.0
+        )
+        val result = BankNotificationClassifier.applyCancellation(refund, shaped, mutableListOf())
+        assertEquals(BankNotificationClassifier.State.AMBIGUOUS, result.state)
+        assertEquals(hanaCard.id, result.leftAccountId)
+        assertEquals(income.id, result.rightAccountId)
+        assertTrue(result.refund)
+    }
+
+    @Test
+    fun refundWord_isInflow() {
+        assertEquals("income", BankNotificationClassifier.kindFromDirection("쿠팡", "환불 완료 12,000원"))
+    }
+
+    @Test
     fun applyCancellation_normalPayment_isUnchanged() {
         val pay = item("하나카드", "(결제) 22,000원", "CJCGV / 신용(일시불,3*9*) / 12.18 18:56", t0)
         val r = BankNotificationClassifier.Result(BankNotificationClassifier.State.READY, merchant = "CJCGV")

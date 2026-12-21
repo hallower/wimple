@@ -291,7 +291,10 @@ object BankNotificationClassifier {
     // income OR transfer — so [directionConflicts] only flags a hard contradiction
     // (outflow⇒income, inflow⇒expense), never the expense-vs-transfer ambiguity.
     internal val OUTFLOW_MARKER_REGEX = Regex("출금|결제|승인|인출")
-    internal val INFLOW_MARKER_REGEX = Regex("입금|환급|적립|캐시백")
+    internal val INFLOW_MARKER_REGEX = Regex("입금|환급|적립|캐시백|환불")
+
+    /** A payment reversal: card cancellation, easy-pay "결제 … 취소", refund notices. */
+    internal val CANCEL_REGEX = Regex("취소|환불")
 
     // Words that contain a direction marker without stating a direction. "입출금" (as in
     // "입출금통장", "우리WON뱅킹 입출금알림") contains "출금", so a 입금 notification from a
@@ -324,6 +327,14 @@ object BankNotificationClassifier {
      */
     internal fun isCardCancellation(title: String, text: String): Boolean =
         isCardTransaction(title, text) && "$title $text".contains("취소")
+
+    /**
+     * Any payment reversal, card or not ("쿠팡에서 결제한 12,000원이 취소되었습니다",
+     * "환불 완료 12,000원"). Such a row is never booked as another expense and never
+     * auto-confirmed; see [applyCancellation].
+     */
+    internal fun isCancellation(title: String, text: String): Boolean =
+        CANCEL_REGEX.containsMatchIn("$title $text")
 
     // Easy-pay apps re-announce a purchase that the card company also notifies about
     // ("…에서 4,000원 결제되었습니다. (결제 수단: 카드 간편결제)").
@@ -486,7 +497,7 @@ object BankNotificationClassifier {
     @VisibleForTesting
     internal fun directionConflicts(title: String, text: String, kind: String): Boolean {
         val combined = "$title $text"
-        val isCancel = combined.contains("취소")
+        val isCancel = CANCEL_REGEX.containsMatchIn(combined)
         val isExplicitCardPayment = !isCancel && (title.contains("결제") || title.contains("승인") || text.contains("신용(일시불"))
         if (isExplicitCardPayment && kind == "income") return true
 
@@ -511,7 +522,7 @@ object BankNotificationClassifier {
     internal fun correctedKind(title: String, text: String, kind: String): String {
         if (!directionConflicts(title, text, kind)) return kind
         val combined = "$title $text"
-        val isCancel = combined.contains("취소")
+        val isCancel = CANCEL_REGEX.containsMatchIn(combined)
         val isExplicitCardPayment = !isCancel && (title.contains("결제") || title.contains("승인") || text.contains("신용(일시불"))
         if (isExplicitCardPayment) return "expense"
 
@@ -1905,13 +1916,26 @@ object BankNotificationClassifier {
         result: Result,
         stages: MutableList<AiClassificationLog.Stage>
     ): Result {
-        if (!isCardCancellation(item.title, item.text)) return result
+        if (!isCancellation(item.title, item.text)) return result
         if (result.state == State.UNPARSED || result.state == State.ERROR) return result.copy(refund = true)
-        val merchant = result.merchant?.let { if (it.contains("취소")) it else "$it 취소" }
+        if (result.kind == "income") {
+            // Already deposit-shaped (left = the account that received the money, e.g. a
+            // check-card refund "결제취소 입금 12,000원"): nothing to reverse. Still never
+            // auto-booked or learned — the counterparty is the refunding merchant.
+            stages.add(
+                AiClassificationLog.Stage(
+                    "cancellation",
+                    "refund deposit",
+                    "kept as income → AMBIGUOUS, not learned"
+                )
+            )
+            return result.copy(state = State.AMBIGUOUS, refund = true)
+        }
+        val merchant = result.merchant?.let { if (CANCEL_REGEX.containsMatchIn(it)) it else "$it 취소" }
         stages.add(
             AiClassificationLog.Stage(
                 "cancellation",
-                "card cancellation notification",
+                "payment reversal notification",
                 "accounts reversed (${result.rightAccountTitle} ← ${result.leftAccountTitle}) → AMBIGUOUS, not learned"
             )
         )

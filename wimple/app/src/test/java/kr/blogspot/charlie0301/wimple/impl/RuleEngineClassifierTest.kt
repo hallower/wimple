@@ -179,6 +179,19 @@ class RuleEngineClassifierTest {
     }
 
     @Test
+    fun easyPayCancellation_neverReady_evenWithLearnedMapping() {
+        learn("쿠팡", "expense", food, hanaCard, times = 3)
+        val r = classify(N("com.nhn.android.search", "네이버페이", "네이버페이",
+            "쿠팡에서 결제한 12,000원이 취소되었습니다.", t0))
+        assertTrue(r.refund)
+        assertNotEquals(State.READY, r.state)
+        assertEquals(12000.0, r.amount!!, 0.0)
+        // Whatever pair was suggested, the category must not sit on the left (that would be
+        // a second expense).
+        assertNotEquals(food.id, r.leftAccountId)
+    }
+
+    @Test
     fun cardCancellation_reversedAndNeverReady() {
         learn("편의점알파", "expense", food, hanaCard, times = 2)
         val r = classify(cardN("(결제취소) 3,500원", "편의점알파 / 신용(일시불,1*2*) 취소 / 12.21 11:00 / 누적이용금액 4,564,390원"))
