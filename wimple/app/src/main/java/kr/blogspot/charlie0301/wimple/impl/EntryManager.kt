@@ -327,18 +327,16 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
 
         override fun run() {
 
-            val path = buildEntryPostParams(sectionID, date!!, left, right, title, amount, memo)
-
-            //Log.d(LOG_TAG, path);
-
-            val json = wimpl.invokeRESTAPI(HTTPMethod.POST, Path.ENTRIES_LATEST, path)
-            if (null == json) {
-                Log.e(LOG_TAG, "[PostEntry] Error response - null returned")
-                report(false, "")
-                return
-            }
-
             try {
+                val path = buildEntryPostParams(sectionID, date!!, left, right, title, amount, memo)
+
+                val json = wimpl.invokeRESTAPI(HTTPMethod.POST, Path.ENTRIES_LATEST, path)
+                if (null == json) {
+                    Log.e(LOG_TAG, "[PostEntry] Error response - null returned")
+                    report(false, "")
+                    return
+                }
+
                 if (!json.optString("code").startsWith("2")) {
                     Log.e(LOG_TAG, "[PostEntry] Error response - " + json.getString("message"))
                     report(false, "")

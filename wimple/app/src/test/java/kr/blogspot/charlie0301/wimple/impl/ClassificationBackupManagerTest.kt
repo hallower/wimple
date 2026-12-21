@@ -165,6 +165,53 @@ class ClassificationBackupManagerTest {
     }
 
     @Test
+    fun backupNow_writesNothingWhenNothingIsLearned() = runBlocking {
+        // An empty file would overwrite the real backup of a user who logged out and back in.
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit()
+            .putBoolean(ClassificationBackupManager.KEY_BACKUP_ENABLED, true)
+            .apply()
+        ClassificationBackupManager.currentUserId = { "user-a" }
+
+        assertFalse(ClassificationBackupManager.hasLearnedData(context))
+        assertEquals(false, ClassificationBackupManager.backupNow(context))
+        assertEquals(false, ClassificationBackupManager.backupBeforeWipe(context))
+    }
+
+    @Test
+    fun backupBeforeWipe_refusesWithoutAUser() {
+        // A backup without an owner could be restored into any account.
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit()
+            .putBoolean(ClassificationBackupManager.KEY_BACKUP_ENABLED, true)
+            .apply()
+        mappingHandler.upsert("GS25 강남점", "expense", "expenses", "x101", "assets", "x201")
+        ClassificationBackupManager.currentUserId = { null }
+
+        assertTrue(ClassificationBackupManager.hasLearnedData(context))
+        assertEquals(false, ClassificationBackupManager.backupBeforeWipe(context))
+    }
+
+    @Test
+    fun backupFileName_isPerUser_andSafeForTheFileSystem() {
+        assertEquals("wimple_classification_backup.json", ClassificationBackupManager.backupDisplayName(null))
+        assertEquals("wimple_classification_backup_12345.json", ClassificationBackupManager.backupDisplayName("12345"))
+        assertEquals(
+            "wimple_classification_backup_a_b_c.json",
+            ClassificationBackupManager.backupDisplayName("a/b:c")
+        )
+    }
+
+    @Test
+    fun rowCount_countsMappingsAndExamples_andZeroForJunk() {
+        mappingHandler.upsert("GS25 강남점", "expense", "expenses", "x101", "assets", "x201")
+        exampleHandler.upsert("[KB카드] GS25 강남점 12,000원 출금", "expense", "GS25 강남점", 12000L)
+        val json = ClassificationBackupManager.buildBackupJson(context)
+
+        assertEquals(2, ClassificationBackupManager.rowCount(json))
+        assertEquals(0, ClassificationBackupManager.rowCount("""{"merchantMappings":[]}"""))
+        assertEquals(0, ClassificationBackupManager.rowCount("not json"))
+    }
+
+    @Test
     fun backup_recordsTheUser_andRestoreRefusesAnotherUsersBackup() = runBlocking {
         ClassificationBackupManager.currentUserId = { "user-a" }
         mappingHandler.upsert("GS25 강남점", "expense", "expenses", "x101", "assets", "x201", now = 1000L)

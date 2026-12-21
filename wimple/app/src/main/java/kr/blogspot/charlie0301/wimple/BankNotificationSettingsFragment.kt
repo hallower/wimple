@@ -44,10 +44,11 @@ class BankNotificationSettingsFragment : PreferenceFragmentCompat() {
             if (turningOn && context != null) {
                 val ctx = requireContext()
                 if (!BankNotificationListener.isNotificationAccessGranted(ctx)) {
+                    // Stays off until the grant lands; onResume ticks it then.
                     showNotificationAccessGuideDialog()
-                } else {
-                    maybeRunPostAccessOnboarding(ctx)
+                    return@OnPreferenceChangeListener false
                 }
+                maybeRunPostAccessOnboarding(ctx)
             }
             true
         }
@@ -261,6 +262,7 @@ class BankNotificationSettingsFragment : PreferenceFragmentCompat() {
         if (requested) {
             prefs.edit().putBoolean(BankNotificationListener.KEY_BANK_NOTI_ACCESS_REQUESTED, false).apply()
             if (granted) {
+                enableBox?.isChecked = true
                 maybeRunPostAccessOnboarding(ctx)
             }
         }

@@ -23,6 +23,19 @@ class LocalReviewQueueTest {
     }
 
     @Test
+    fun find_returnsTheStoredRow_andNullOnceItIsGone() {
+        val added = LocalReviewQueue.add(context, "com.bank", "Bank", "title", "12,000원 출금", 1000L)
+        val row = LocalReviewQueue.getAll(context).single()
+        assertTrue(added.added)
+
+        assertEquals(row, LocalReviewQueue.find(context, row.id))
+        LocalReviewQueue.setClassification(context, row.id, "{}")
+        assertEquals("{}", LocalReviewQueue.find(context, row.id)?.classificationJson)
+        LocalReviewQueue.removeById(context, row.id)
+        assertEquals(null, LocalReviewQueue.find(context, row.id))
+    }
+
+    @Test
     fun add_skipsImmediateDuplicateNotification() {
         val first = LocalReviewQueue.add(
             context,

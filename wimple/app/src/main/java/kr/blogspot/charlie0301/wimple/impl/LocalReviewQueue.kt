@@ -94,6 +94,12 @@ object LocalReviewQueue {
      * on a dismissed row, then no-op on setClassification — wasted model time on a row
      * that's already gone from the UI.
      */
+    /** The row with this id as stored now, or null once it is gone. */
+    fun find(ctx: Context, id: String): ReviewItem? = getAll(ctx).firstOrNull { it.id == id }
+
+    /** Name of the preference file, for callers that watch the queue for changes. */
+    const val PREFS_FILE = PREFS_NAME
+
     fun exists(ctx: Context, id: String): Boolean {
         val arr = loadArray(prefs(ctx))
         for (i in 0 until arr.length()) {

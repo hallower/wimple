@@ -112,7 +112,8 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         }
     }
 
-    private fun refreshReviewQueueBadge() {
+    /** Also called by the entry form once a review-queue row has been booked by hand. */
+    internal fun refreshReviewQueueBadge() {
         val count = LocalReviewQueue.count(this)
         val visible = count > 0
         reviewQueueMenuItem?.isVisible = visible
@@ -298,12 +299,12 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
                 currentFragment = restored
                 currentMenuID = savedMenuId
                 Log.i(LOG_TAG, "WimpleActivity - onCreate!!!, restored fragment=$currentFragment, menuID=$currentMenuID")
-                LocalReviewSuggestion.showIfNeeded(this)
+                showLaunchPrompts()
                 return
             }
             Log.i(LOG_TAG, "WimpleActivity - onCreate, screen class changed; re-routing menuID=$savedMenuId")
             installInitialFragment(savedMenuId)
-            LocalReviewSuggestion.showIfNeeded(this)
+            showLaunchPrompts()
             return
         }
 
@@ -315,10 +316,19 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         } else {
             setDefaultFragment()
         }
-        // Suggest AI-classified entry to users on supported devices the first time after a
-        // fresh install, logout, or app update. Self-gates internally so calling here on every
-        // onCreate path is cheap and idempotent.
-        LocalReviewSuggestion.showIfNeeded(this)
+        showLaunchPrompts()
+    }
+
+    /**
+     * The dialogs a launch may need, in order: the one-time offer to restore a backup a
+     * previous install left behind (now that the user is logged in and the backup's owner
+     * can be checked), then the automatic-entry suggestion after a fresh install, logout or
+     * update. Both self-gate, so calling this on every onCreate path is cheap.
+     */
+    private fun showLaunchPrompts() {
+        BackupRestoreOffer.offerOnFirstRun(this) {
+            if (!isFinishing && !isDestroyed) LocalReviewSuggestion.showIfNeeded(this)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -358,6 +368,7 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         val amount = if (intent.hasExtra(EXTRA_PREFILL_AMOUNT))
             intent.getDoubleExtra(EXTRA_PREFILL_AMOUNT, 0.0)
         else null
+        val date = if (intent.hasExtra(EXTRA_PREFILL_DATE)) intent.getLongExtra(EXTRA_PREFILL_DATE, 0L) else null
         val leftAccountId = intent.getStringExtra(EXTRA_PREFILL_LEFT_ACCOUNT_ID)
         val rightAccountId = intent.getStringExtra(EXTRA_PREFILL_RIGHT_ACCOUNT_ID)
         val reviewItemId = intent.getStringExtra(EXTRA_REVIEW_ITEM_ID)
@@ -373,12 +384,13 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
             title, amount, leftAccountId, rightAccountId,
             reviewItemId, reviewMerchant, reviewKind,
             notificationText, notificationSource, notificationTitle,
-            reviewPartnerItemId
+            reviewPartnerItemId, date
         )
         // Single-shot — remove from the active intent so the next config change doesn't
         // re-prefill on top of user edits.
         intent.removeExtra(EXTRA_PREFILL_TITLE)
         intent.removeExtra(EXTRA_PREFILL_AMOUNT)
+        intent.removeExtra(EXTRA_PREFILL_DATE)
         intent.removeExtra(EXTRA_PREFILL_LEFT_ACCOUNT_ID)
         intent.removeExtra(EXTRA_PREFILL_RIGHT_ACCOUNT_ID)
         intent.removeExtra(EXTRA_REVIEW_ITEM_ID)
@@ -796,6 +808,8 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
          */
         const val EXTRA_PREFILL_TITLE = "wimple.extra.prefill_title"
         const val EXTRA_PREFILL_AMOUNT = "wimple.extra.prefill_amount"
+        /** Epoch millis the entry should be dated; the notification's arrival time. */
+        const val EXTRA_PREFILL_DATE = "wimple.extra.prefill_date"
         const val EXTRA_PREFILL_LEFT_ACCOUNT_ID = "wimple.extra.prefill_left_account_id"
         const val EXTRA_PREFILL_RIGHT_ACCOUNT_ID = "wimple.extra.prefill_right_account_id"
 

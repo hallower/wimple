@@ -72,6 +72,14 @@ class BankNotificationReviewActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Restored on its own after the process died (Recents): the session that holds the
+        // accounts, entries and monthly items is gone, so classifying or booking here would
+        // run against nothing. Go through the normal start instead.
+        if (WimpleImpl.getInstance()?.isInitializedFinished() != true) {
+            startActivity(Intent(this, SplashScreenActivity::class.java))
+            finish()
+            return
+        }
         setContentView(R.layout.activity_bank_notification_review)
 
         toolbar = findViewById(R.id.toolbar)
@@ -117,6 +125,11 @@ class BankNotificationReviewActivity : AppCompatActivity() {
         listView.setOnItemLongClickListener { _, _, position, _ ->
             val item = adapter.getItem(position) as? LocalReviewQueue.ReviewItem
                 ?: return@setOnItemLongClickListener true
+            // A row being booked keeps its place until the answer arrives.
+            if (ConfirmBookings.stateOf(item) == ConfirmBookings.State.IN_FLIGHT) {
+                Toast.makeText(this, R.string.bank_noti_review_confirm_busy, Toast.LENGTH_SHORT).show()
+                return@setOnItemLongClickListener true
+            }
             AlertDialog.Builder(this)
                 .setMessage(R.string.bank_noti_review_delete_confirm)
                 .setPositiveButton(android.R.string.ok) { _, _ ->
@@ -136,8 +149,21 @@ class BankNotificationReviewActivity : AppCompatActivity() {
         refreshDualUseBanner()
         refresh()
         startClassificationPass()
+        // Rows added or removed while the screen is in front (a notification arriving, a
+        // booking finishing) show up at once, and new rows get classified without leaving.
+        getSharedPreferences(LocalReviewQueue.PREFS_FILE, MODE_PRIVATE)
+            .registerOnSharedPreferenceChangeListener(queueListener)
         // Never stack the log-send prompt on top of the first-time tutorial.
         if (!maybeShowTutorial()) ClassificationLogSender.maybePrompt(this)
+    }
+
+    private val queueListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@OnSharedPreferenceChangeListener
+        refresh()
+        // Don't restart (and so cancel) a pass that is running; it reads the queue as it goes.
+        if (classifyJob?.isActive != true && adapter.itemsSnapshot().any { it.classificationJson == null }) {
+            startClassificationPass()
+        }
     }
 
     /** Returns true when the tutorial was shown. */
@@ -240,7 +266,6 @@ class BankNotificationReviewActivity : AppCompatActivity() {
                 pager.currentItem = pager.currentItem + 1
             } else {
                 dialog.dismiss()
-                finish()
             }
         }
 
@@ -289,6 +314,8 @@ class BankNotificationReviewActivity : AppCompatActivity() {
         // after the user has moved on. The coroutine itself ends once it sees the cancel.
         classifyJob?.cancel()
         classifyJob = null
+        getSharedPreferences(LocalReviewQueue.PREFS_FILE, MODE_PRIVATE)
+            .unregisterOnSharedPreferenceChangeListener(queueListener)
         // Stop sequencing the batch; a request already sent completes in ConfirmBookings.
         if (::confirmController.isInitialized) confirmController.release()
     }
@@ -438,7 +465,8 @@ class BankNotificationReviewActivity : AppCompatActivity() {
             rightAccountId = rAcc.id,
             rightAccountTitle = rAcc.title,
             source = BankNotificationClassifier.Source.MONTHLY,
-            confidence = 1.0
+            confidence = 1.0,
+            reason = REASON_USER_MONTHLY_LINK
         )
         LocalReviewQueue.setClassification(this, item.id, result.toJson())
         if (amount == null || amount <= 0.0) {
@@ -532,14 +560,17 @@ class BankNotificationReviewActivity : AppCompatActivity() {
                 null
             }
             onDone()
-            openManualEntry(item, overrideResult = textBased)
+            // The user is leaving the monthly match behind: with no text-based result, open
+            // the form with the notification alone rather than the match's accounts.
+            openManualEntry(item, overrideResult = textBased, useCached = false)
         }
     }
 
     private fun openManualEntry(
         item: LocalReviewQueue.ReviewItem,
         overrideResult: BankNotificationClassifier.Result? = null,
-        partnerItemId: String? = null
+        partnerItemId: String? = null,
+        useCached: Boolean = true
     ) {
         val intent = Intent(this, WimpleActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -549,7 +580,10 @@ class BankNotificationReviewActivity : AppCompatActivity() {
             intent.putExtra(WimpleActivity.EXTRA_REVIEW_PARTNER_ITEM_ID, partnerItemId)
         }
 
-        val result = overrideResult ?: BankNotificationClassifier.Result.fromJson(item.classificationJson)
+        val result = overrideResult
+            ?: if (useCached) BankNotificationClassifier.Result.fromJson(item.classificationJson) else null
+        // The form is dated when the notification arrived (see ConfirmBookings).
+        intent.putExtra(WimpleActivity.EXTRA_PREFILL_DATE, item.time)
         if (result != null) {
             result.merchant?.takeIf { it.isNotBlank() }?.let {
                 intent.putExtra(WimpleActivity.EXTRA_PREFILL_TITLE, it)
@@ -714,7 +748,11 @@ class BankNotificationReviewActivity : AppCompatActivity() {
                 val selectedInflow = assetAccounts.getOrNull(spinnerInflow.selectedItemPosition)
                 val selectedOutflow = assetAccounts.getOrNull(spinnerOutflow.selectedItemPosition)
                 if (selectedInflow != null && selectedOutflow != null) {
-                    confirmController.confirmMerged(inflowItem, outflowItem, selectedInflow, selectedOutflow, amount)
+                    if (selectedInflow.id == selectedOutflow.id) {
+                        Toast.makeText(this, R.string.bank_noti_review_merge_same_account, Toast.LENGTH_SHORT).show()
+                    } else {
+                        confirmController.confirmMerged(inflowItem, outflowItem, selectedInflow, selectedOutflow, amount)
+                    }
                 }
             }
             .setNeutralButton(R.string.bank_noti_review_merge_transfer_action_manual) { _, _ ->
@@ -800,7 +838,17 @@ class BankNotificationReviewActivity : AppCompatActivity() {
      * plain "nothing to review" text.
      */
     private fun applyEmptyState() {
-        if (LocalReviewGates.emptyBecauseNoApps(PreferenceManager.getDefaultSharedPreferences(this))) {
+        if (!BankNotificationListener.isNotificationAccessGranted(this)) {
+            // The system grant was revoked: no notification can arrive until it is back.
+            emptyView.setText(R.string.bank_noti_review_empty_no_access)
+            emptyView.setOnClickListener {
+                try {
+                    startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                } catch (_: Exception) {
+                    Toast.makeText(this, R.string.bank_noti_access_settings_open_failed, Toast.LENGTH_LONG).show()
+                }
+            }
+        } else if (LocalReviewGates.emptyBecauseNoApps(PreferenceManager.getDefaultSharedPreferences(this))) {
             emptyView.setText(R.string.bank_noti_review_empty_no_apps)
             emptyView.setOnClickListener {
                 startActivity(
@@ -846,16 +894,14 @@ class BankNotificationReviewActivity : AppCompatActivity() {
         // "AI 분류에 시간이 걸릴 수 있음" only applies to the AI engine.
         classificationNotice.visibility = if (LocalReviewDevice.usesAi(this)) View.VISIBLE else View.GONE
         classifyJob = lifecycleScope.launch {
+            val thisPass = coroutineContext[Job]
             try {
                 pending.forEachIndexed { index, item ->
-                    // Re-check the queue before each row — the user may have dismissed it
-                    // since we took the snapshot. Skipping early avoids spending model time
-                    // on a row that's already gone, and keeps the progress badge
-                    // (1/N … N/N) honest. setClassification would no-op anyway, but the
-                    // inference itself is the expensive part.
-                    if (!LocalReviewQueue.exists(
-                            this@BankNotificationReviewActivity, item.id
-                        )) {
+                    // Re-read the row before each one: the user may have dismissed it since
+                    // the snapshot, or linked it to a monthly item by hand, which must not be
+                    // overwritten by the classifier's own answer.
+                    val current = LocalReviewQueue.find(this@BankNotificationReviewActivity, item.id)
+                    if (current == null || current.classificationJson != null) {
                         return@forEachIndexed
                     }
                     supportActionBar?.subtitle =
@@ -872,7 +918,8 @@ class BankNotificationReviewActivity : AppCompatActivity() {
                 }
                 supportActionBar?.subtitle = null
             } finally {
-                classificationNotice.visibility = View.GONE
+                // A retry starts a new pass before the cancelled one unwinds: leave its notice.
+                if (classifyJob === thisPass) classificationNotice.visibility = View.GONE
             }
         }
     }
@@ -916,7 +963,8 @@ class BankNotificationReviewActivity : AppCompatActivity() {
             }
             view.findViewById<Button>(R.id.btn_manual_entry).setOnClickListener { btn ->
                 val cached = BankNotificationClassifier.Result.fromJson(item.classificationJson)
-                if (cached?.source == BankNotificationClassifier.Source.MONTHLY) {
+                if (cached?.source == BankNotificationClassifier.Source.MONTHLY &&
+                    cached.reason != REASON_USER_MONTHLY_LINK) {
                     // Task 4: the user is explicitly rejecting the monthly-item auto-match —
                     // don't let its fixed account pair leak into the manual form. Re-derive a
                     // suggestion from the notification text alone.
@@ -1145,6 +1193,9 @@ class BankNotificationReviewActivity : AppCompatActivity() {
     }
 
     companion object {
+        /** A monthly link the user made by hand, as opposed to an automatic monthly match. */
+        const val REASON_USER_MONTHLY_LINK = "user_monthly_link"
+
         // Inline ARGB constants — Material chip colors would be cleaner but pulling in the
         // chip library for four badges isn't worth the dependency cost. These match the
         // semantic palette in values/colors.xml roughly.

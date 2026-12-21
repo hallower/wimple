@@ -131,6 +131,21 @@ object LocalReviewSuggestion {
     }
 
     private fun enableAndConfirm(activity: AppCompatActivity, prefs: SharedPreferences) {
+        // Same rule as the settings screen: with forwarding on, one notification could be
+        // recorded twice, so say so before turning this on.
+        if (prefs.getBoolean(BankNotificationListener.KEY_BANK_NOTI_FORWARD, false)) {
+            AlertDialog.Builder(activity)
+                .setTitle(R.string.bank_noti_local_review_dual_warning_title)
+                .setMessage(R.string.bank_noti_local_review_dual_warning_message)
+                .setPositiveButton(android.R.string.ok) { _, _ -> enable(activity, prefs) }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+            return
+        }
+        enable(activity, prefs)
+    }
+
+    private fun enable(activity: AppCompatActivity, prefs: SharedPreferences) {
         prefs.edit()
             .putBoolean(BankNotificationListener.KEY_BANK_NOTI_LOCAL_REVIEW, true)
             .apply()

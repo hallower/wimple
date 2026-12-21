@@ -193,6 +193,9 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
         val amount = if (args.containsKey(WimpleActivity.EXTRA_PREFILL_AMOUNT))
             args.getDouble(WimpleActivity.EXTRA_PREFILL_AMOUNT)
         else null
+        val date = if (args.containsKey(WimpleActivity.EXTRA_PREFILL_DATE))
+            args.getLong(WimpleActivity.EXTRA_PREFILL_DATE)
+        else null
         val leftId = args.getString(WimpleActivity.EXTRA_PREFILL_LEFT_ACCOUNT_ID)
         val rightId = args.getString(WimpleActivity.EXTRA_PREFILL_RIGHT_ACCOUNT_ID)
         val reviewItemId = args.getString(WimpleActivity.EXTRA_REVIEW_ITEM_ID)
@@ -206,11 +209,12 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
             title, amount, leftId, rightId,
             reviewItemId, reviewMerchant, reviewKind,
             notificationText, notificationSource, notificationTitle,
-            reviewPartnerItemId
+            reviewPartnerItemId, date
         )
         // Single-shot — clear so a config-change rebuild doesn't re-prefill over edits.
         args.remove(WimpleActivity.EXTRA_PREFILL_TITLE)
         args.remove(WimpleActivity.EXTRA_PREFILL_AMOUNT)
+        args.remove(WimpleActivity.EXTRA_PREFILL_DATE)
         args.remove(WimpleActivity.EXTRA_PREFILL_LEFT_ACCOUNT_ID)
         args.remove(WimpleActivity.EXTRA_PREFILL_RIGHT_ACCOUNT_ID)
         args.remove(WimpleActivity.EXTRA_REVIEW_ITEM_ID)
@@ -248,9 +252,17 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
         notificationText: String? = null,
         notificationSource: String? = null,
         notificationTitle: String? = null,
-        reviewPartnerItemId: String? = null
+        reviewPartnerItemId: String? = null,
+        date: Long? = null
     ) {
         if (_binding == null) return
+        // A review row starts from a clean form: the same fragment instance is reused from
+        // one row to the next, and a row with no merchant or amount must not inherit the
+        // previous row's title, amount, date or accounts.
+        if (!reviewItemId.isNullOrBlank()) resetForReviewPrefill()
+        if (date != null && date > 0L) {
+            this.datePicker.setDate(date)
+        }
         if (!title.isNullOrBlank()) {
             binding.insertEntryTitle.setText(title)
             binding.insertEntryTitle.setSelection(binding.insertEntryTitle.text.length)
@@ -405,6 +417,8 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
         if (_binding != null) {
             binding.reviewNotificationPanel.visibility = View.GONE
         }
+        // The toolbar badge counts the queue; this row has just left it.
+        (activity as? WimpleActivity)?.refreshReviewQueueBadge()
     }
 
     private fun setupTitleAndSubmit() {
@@ -831,6 +845,21 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
             return false
         }
         return true
+    }
+
+    /** The parts of [clearForms] that are safe before the account lists exist. */
+    private fun resetForReviewPrefill() {
+        binding.insertEntryTitle.setText("")
+        binding.insertMemo.setText("")
+        this.setAmount(0.0)
+        this.datePicker.setDate(Calendar.getInstance().timeInMillis)
+        this.selected = null
+        binding.insertCategoryLeftTitle.text = this.resources.getString(R.string.insert_left_accounts)
+        binding.insertCategoryRightTitle.text = this.resources.getString(R.string.insert_right_accounts)
+        if (::leftAccountListAdapter.isInitialized) this.leftAccountListAdapter.clearSelection()
+        if (::rightAccountListAdapter.isInitialized) this.rightAccountListAdapter.clearSelection()
+        pendingLeftAccountId = null
+        pendingRightAccountId = null
     }
 
     private fun clearForms() {

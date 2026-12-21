@@ -106,7 +106,14 @@ class BankNotificationConfirmController(
             onComplete()
             return
         }
-        val (item, result) = pending.removeFirst()
+        val (snapshot, result) = pending.removeFirst()
+        // The batch holds snapshots; the user may have dismissed, re-linked or retried a row
+        // while the earlier ones were being sent. Book only what is still there, unchanged.
+        val item = LocalReviewQueue.find(activity, snapshot.id)
+        if (item == null || item.classificationJson != snapshot.classificationJson) {
+            startNext()
+            return
+        }
 
         // Validate the row has everything we need to fire-and-forget. Anything missing → skip
         // and continue (don't fail the whole batch on one bad row).
@@ -135,6 +142,11 @@ class BankNotificationConfirmController(
             // Suggested account no longer exists — could happen after a rename in Whooing.
             // Skip and let the user fix it via [수동 입력].
             toast(activity.getString(R.string.bank_noti_review_confirm_skip_invalid))
+            startNext()
+            return
+        }
+        if (lAcc.id == rAcc.id) {
+            toast(activity.getString(R.string.bank_noti_review_merge_same_account))
             startNext()
             return
         }

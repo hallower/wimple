@@ -35,7 +35,9 @@ object ClassificationBackupManager {
 
     private const val LOG_TAG = "ClassificationBackup"
 
+    /** The name used before backups were kept per user; still read, no longer written. */
     const val BACKUP_DISPLAY_NAME = "wimple_classification_backup.json"
+    private const val BACKUP_NAME_PREFIX = "wimple_classification_backup"
     private const val BACKUP_RELATIVE_PATH = "Documents/Wimple/"
     private const val BACKUP_MIME_TYPE = "application/json"
     private const val SCHEMA_VERSION = 1
@@ -67,10 +69,18 @@ object ClassificationBackupManager {
     suspend fun backupNow(ctx: Context): Boolean = withContext(Dispatchers.IO) {
         if (!isEnabled(ctx)) return@withContext false
         if (storageSupport() != StorageSupport.SUPPORTED) return@withContext false
+        // Nothing learned yet: an empty file would only overwrite a real backup (the user
+        // who logged out and back in, then turned the toggle on to reach "복원").
+        if (!hasLearnedData(ctx)) return@withContext false
         val ok = writeBackup(ctx, buildBackupJson(ctx))
         if (ok) markBackedUpNow(ctx)
         ok
     }
+
+    /** True when either learning store holds a row. Reads the databases: call off the UI thread. */
+    fun hasLearnedData(ctx: Context): Boolean =
+        MerchantMappingDBHandler(ctx).findAll().isNotEmpty() ||
+            ExtractionExampleDBHandler(ctx).findAll().isNotEmpty()
 
     /**
      * Opportunistic periodic backup: call from a low-frequency app-open hook. No-ops unless
@@ -85,14 +95,23 @@ object ClassificationBackupManager {
         val last = prefs.getLong(KEY_LAST_BACKUP_CHECK, 0L)
         if (System.currentTimeMillis() - last < BACKUP_CHECK_INTERVAL_MS) return
         withContext(Dispatchers.IO) {
-            val hasData = MerchantMappingDBHandler(ctx).findAll().isNotEmpty() ||
-                ExtractionExampleDBHandler(ctx).findAll().isNotEmpty()
-            if (hasData) {
+            if (hasLearnedData(ctx)) {
                 if (writeBackup(ctx, buildBackupJson(ctx))) markBackedUpNow(ctx)
             } else {
                 markBackedUpNow(ctx)
             }
         }
+    }
+
+    /**
+     * Writes the backup before the learned data is wiped, if backups are on. Runs on the
+     * caller's thread (the logout click): one small file, written before the user id goes.
+     */
+    fun backupBeforeWipe(ctx: Context): Boolean {
+        if (!isEnabled(ctx)) return false
+        if (storageSupport() != StorageSupport.SUPPORTED) return false
+        if (!hasLearnedData(ctx)) return false
+        return writeBackup(ctx, buildBackupJson(ctx))
     }
 
     private fun markBackedUpNow(ctx: Context) {
@@ -159,15 +178,71 @@ object ClassificationBackupManager {
         }.toString()
     }
 
+    /**
+     * The file name for one user's backup. Learned data belongs to one Whooing account, so
+     * each account on an install gets its own file; the next account's backup then never
+     * overwrites the previous one. Null (not logged in) maps to the legacy shared name.
+     */
+    internal fun backupDisplayName(userId: String?): String =
+        if (userId == null) BACKUP_DISPLAY_NAME
+        else "${BACKUP_NAME_PREFIX}_${userId.replace(Regex("[^A-Za-z0-9_-]"), "_")}.json"
+
+    /** True for the legacy shared name and MediaStore's "name (1).json" variants of it. */
+    private fun isLegacyName(name: String): Boolean {
+        val rest = name.removePrefix(BACKUP_NAME_PREFIX)
+        return name.startsWith(BACKUP_NAME_PREFIX) && (rest.startsWith(".") || rest.startsWith(" ("))
+    }
+
+    private fun isNameFor(name: String, userId: String): Boolean {
+        val stem = backupDisplayName(userId).removeSuffix(".json")
+        val rest = name.removePrefix(stem)
+        return name.startsWith(stem) && (rest.startsWith(".") || rest.startsWith(" ("))
+    }
+
+    private data class OwnFile(val uri: Uri, val name: String)
+
+    /** Backup files this install owns in Documents/Wimple, newest first. */
+    private fun listOwnBackupFiles(ctx: Context): List<OwnFile> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return emptyList()
+        return try {
+            val collection = MediaStore.Files.getContentUri("external")
+            ctx.contentResolver.query(
+                collection,
+                arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME),
+                "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
+                arrayOf("$BACKUP_NAME_PREFIX%.json", BACKUP_RELATIVE_PATH),
+                "${MediaStore.MediaColumns.DATE_MODIFIED} DESC"
+            )?.use { c ->
+                val out = ArrayList<OwnFile>()
+                val idCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+                val nameCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+                while (c.moveToNext()) {
+                    out.add(OwnFile(ContentUris.withAppendedId(collection, c.getLong(idCol)), c.getString(nameCol) ?: ""))
+                }
+                out
+            } ?: emptyList()
+        } catch (t: Throwable) {
+            Log.w(LOG_TAG, "backup lookup failed", t)
+            emptyList()
+        }
+    }
+
+    /**
+     * Writes the current user's file; refuses when no user is logged in, since a backup
+     * without an owner could be restored into any account. A legacy shared file of the same
+     * user is deleted once the per-user file exists, so lookups don't keep finding a stale copy.
+     */
     private fun writeBackup(ctx: Context, json: String): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        val me = currentUserId() ?: return false
         return try {
             val resolver = ctx.contentResolver
             val collection = MediaStore.Files.getContentUri("external")
-            val uri = findExistingBackupUri(ctx) ?: resolver.insert(
+            val own = listOwnBackupFiles(ctx)
+            val uri = own.firstOrNull { isNameFor(it.name, me) }?.uri ?: resolver.insert(
                 collection,
                 ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, BACKUP_DISPLAY_NAME)
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, backupDisplayName(me))
                     put(MediaStore.MediaColumns.MIME_TYPE, BACKUP_MIME_TYPE)
                     put(MediaStore.MediaColumns.RELATIVE_PATH, BACKUP_RELATIVE_PATH)
                 }
@@ -175,6 +250,10 @@ object ClassificationBackupManager {
             resolver.openOutputStream(uri, "wt")?.use { out ->
                 out.write(json.toByteArray(Charsets.UTF_8))
             } ?: return false
+            own.filter { isLegacyName(it.name) }.forEach { legacy ->
+                val owner = readBackupJsonBlocking(ctx, legacy.uri)?.let { backupUserId(it) }
+                if (owner == me) runCatching { resolver.delete(legacy.uri, null, null) }
+            }
             true
         } catch (t: Throwable) {
             Log.w(LOG_TAG, "backup write failed", t)
@@ -188,31 +267,15 @@ object ClassificationBackupManager {
      * Name lookup — no persisted URI/permission required. Without storage permission
      * MediaStore lists only files this install owns: a backup written by a previous install
      * (before an uninstall) is NOT found here; [kr.blogspot.charlie0301.wimple.BackupRestoreOffer]
-     * lets the user pick it instead. The name is matched as a prefix because MediaStore
-     * renames a new file ("… (1).json") when the old one still occupies the name; without
-     * that, every periodic backup after a reinstall would create yet another file.
+     * lets the user pick it instead. The current user's own file comes first, then a legacy
+     * shared file, then the newest file of any user (restore checks the owner).
      */
     fun findExistingBackupUri(ctx: Context): Uri? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
-        return try {
-            val collection = MediaStore.Files.getContentUri("external")
-            ctx.contentResolver.query(
-                collection,
-                arrayOf(MediaStore.MediaColumns._ID),
-                "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
-                arrayOf("${BACKUP_DISPLAY_NAME.removeSuffix(".json")}%.json", BACKUP_RELATIVE_PATH),
-                "${MediaStore.MediaColumns.DATE_MODIFIED} DESC"
-            )?.use { c ->
-                if (c.moveToFirst()) {
-                    val id = c.getLong(c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID))
-                    return ContentUris.withAppendedId(collection, id)
-                }
-                null
-            }
-        } catch (t: Throwable) {
-            Log.w(LOG_TAG, "backup lookup failed", t)
-            null
-        }
+        val files = listOwnBackupFiles(ctx)
+        if (files.isEmpty()) return null
+        val me = currentUserId()
+        val mine = me?.let { id -> files.firstOrNull { isNameFor(it.name, id) } }
+        return (mine ?: files.firstOrNull { isLegacyName(it.name) } ?: files.first()).uri
     }
 
     fun hasExistingBackup(ctx: Context): Boolean = findExistingBackupUri(ctx) != null
@@ -232,13 +295,24 @@ object ClassificationBackupManager {
     }
 
     suspend fun readBackupJson(ctx: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
+        readBackupJsonBlocking(ctx, uri)
+    }
+
+    /** [readBackupJson] for callers already off the UI thread. */
+    fun readBackupJsonBlocking(ctx: Context, uri: Uri): String? =
         try {
             ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
         } catch (t: Throwable) {
             Log.w(LOG_TAG, "backup read failed", t)
             null
         }
-    }
+
+    /** Rows a backup holds (mappings plus examples); 0 for a file with nothing to restore. */
+    fun rowCount(json: String): Int = runCatching {
+        val root = JSONObject(json)
+        (root.optJSONArray("merchantMappings")?.length() ?: 0) +
+            (root.optJSONArray("extractionExamples")?.length() ?: 0)
+    }.getOrDefault(0)
 
     /**
      * [mappingsRestored] / [examplesRestored] count rows actually written; [mappingsSkipped] /

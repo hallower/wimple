@@ -8,7 +8,6 @@ import androidx.annotation.VisibleForTesting
 import kr.blogspot.charlie0301.wimple.impl.db.ExtractionExampleDBHandler
 import kr.blogspot.charlie0301.wimple.impl.db.MerchantMappingDBHandler
 import kr.blogspot.charlie0301.wimple.model.Account
-import java.util.Calendar
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
@@ -70,8 +69,10 @@ object ConfirmBookings {
     @VisibleForTesting
     internal var sender: (Booking, (Boolean) -> Unit) -> Boolean = { booking, done ->
         val wimple = WimpleImpl.getInstance()
+        // Dated when the notification arrived, not when the user got round to confirming:
+        // a weekend's notifications confirmed on Monday belong to their own days.
         wimple != null && wimple.makeEntry(
-            Calendar.getInstance().timeInMillis, booking.lAcc, booking.rAcc,
+            booking.item.time, booking.lAcc, booking.rAcc,
             booking.result.merchant.orEmpty(), booking.result.amount, ""
         ) { status, _ -> done(status) }
     }

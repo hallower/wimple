@@ -20,7 +20,9 @@ import androidx.preference.Preference
 import androidx.preference.Preference.OnPreferenceChangeListener
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kr.blogspot.charlie0301.wimple.impl.BankNotifications
 import kr.blogspot.charlie0301.wimple.impl.ClassificationBackupManager
 import kr.blogspot.charlie0301.wimple.impl.LocalReviewGates
@@ -100,6 +102,12 @@ class LocalReviewSettingsFragment : PreferenceFragmentCompat() {
             return
         }
         lifecycleScope.launch {
+            val hasData = withContext(Dispatchers.IO) { ClassificationBackupManager.hasLearnedData(ctx) }
+            if (!isAdded) return@launch
+            if (!hasData) {
+                Toast.makeText(ctx, R.string.bank_noti_backup_now_empty, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
             val ok = ClassificationBackupManager.backupNow(ctx)
             if (!isAdded) return@launch
             Toast.makeText(
@@ -117,22 +125,42 @@ class LocalReviewSettingsFragment : PreferenceFragmentCompat() {
             Toast.makeText(ctx, R.string.bank_noti_backup_summary_unsupported, Toast.LENGTH_LONG).show()
             return
         }
-        val uri = ClassificationBackupManager.findExistingBackupUri(ctx)
-        if (uri == null) {
-            // Not found by name (e.g. written by a previous install): let the user pick it.
-            (activity as? androidx.appcompat.app.AppCompatActivity)?.let {
-                BackupRestoreOffer.pickAndRestore(it)
-            } ?: Toast.makeText(ctx, R.string.bank_noti_backup_restore_none_found, Toast.LENGTH_SHORT).show()
+        val host = activity as? androidx.appcompat.app.AppCompatActivity
+        if (host == null) {
+            Toast.makeText(ctx, R.string.bank_noti_backup_restore_none_found, Toast.LENGTH_SHORT).show()
             return
         }
-        val timestamp = ClassificationBackupManager.lastBackupTimestamp(ctx)
-        val whenText = timestamp?.let { formatBackupTimestamp(ctx, it) } ?: "-"
-        AlertDialog.Builder(ctx)
-            .setTitle(R.string.bank_noti_backup_restore_confirm_title)
-            .setMessage(getString(R.string.bank_noti_backup_restore_confirm_message, whenText))
-            .setPositiveButton(android.R.string.ok) { _, _ -> performRestore(ctx, uri) }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        lifecycleScope.launch {
+            // Another account's file is not offered as "the backup"; the user may still pick
+            // a file by hand (the restore itself checks the owner again).
+            val uri = withContext(Dispatchers.IO) {
+                ClassificationBackupManager.findExistingBackupUri(ctx)?.takeIf { found ->
+                    val json = ClassificationBackupManager.readBackupJsonBlocking(ctx, found)
+                    val owner = json?.let { ClassificationBackupManager.backupUserId(it) }
+                    val me = ClassificationBackupManager.currentUserId()
+                    json != null && BackupRestoreOffer.isBackupJson(json) &&
+                        (owner == null || me == null || owner == me)
+                }
+            }
+            if (!isAdded) return@launch
+            if (uri == null) {
+                // Not found by name (e.g. written by a previous install): explain, then let
+                // the user pick it.
+                BackupRestoreOffer.promptPick(host)
+                return@launch
+            }
+            val timestamp = ClassificationBackupManager.lastBackupTimestamp(ctx)
+            val whenText = timestamp?.let { formatBackupTimestamp(ctx, it) } ?: "-"
+            AlertDialog.Builder(ctx)
+                .setTitle(R.string.bank_noti_backup_restore_confirm_title)
+                .setMessage(getString(R.string.bank_noti_backup_restore_confirm_message, whenText))
+                .setPositiveButton(android.R.string.ok) { _, _ -> performRestore(ctx, uri) }
+                .setNeutralButton(R.string.bank_noti_backup_restore_pick_other) { _, _ ->
+                    BackupRestoreOffer.pickAndRestore(host)
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
     }
 
     private fun performRestore(ctx: Context, uri: android.net.Uri) {
@@ -152,6 +180,12 @@ class LocalReviewSettingsFragment : PreferenceFragmentCompat() {
         val ctx = context ?: return
         val pref = findPreference<Preference>(KEY_BACKUP_NOW) ?: return
         if (ClassificationBackupManager.storageSupport() != ClassificationBackupManager.StorageSupport.SUPPORTED) {
+            // Nothing can be written on this Android version: say so on the toggle itself
+            // rather than letting it promise a daily backup.
+            findPreference<CheckBoxPreference>(ClassificationBackupManager.KEY_BACKUP_ENABLED)?.let {
+                it.isEnabled = false
+                it.summary = ctx.getString(R.string.bank_noti_backup_summary_unsupported)
+            }
             pref.isEnabled = false
             pref.summary = ctx.getString(R.string.bank_noti_backup_summary_unsupported)
             return
@@ -311,6 +345,11 @@ class LocalReviewSettingsFragment : PreferenceFragmentCompat() {
             GenAiAvailability.Status.DOWNLOADING ->
                 parts.add(ctx.getString(R.string.bank_noti_local_review_downloading_summary))
             else -> Unit
+        }
+        // On, but the system grant was revoked (or never landed): nothing arrives, and the
+        // toggle alone wouldn't say why.
+        if (toggle.isChecked && !BankNotificationListener.isNotificationAccessGranted(ctx)) {
+            parts.add(ctx.getString(R.string.bank_noti_local_review_no_access_summary))
         }
         toggle.summary = parts.joinToString("\n")
         wireToggleHandler(ctx, prefs, toggle)

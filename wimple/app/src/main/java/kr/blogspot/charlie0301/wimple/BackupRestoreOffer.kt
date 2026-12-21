@@ -15,13 +15,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kr.blogspot.charlie0301.wimple.impl.ClassificationBackupManager
-import kr.blogspot.charlie0301.wimple.impl.db.ExtractionExampleDBHandler
-import kr.blogspot.charlie0301.wimple.impl.db.MerchantMappingDBHandler
+import kr.blogspot.charlie0301.wimple.impl.WimpleImpl
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Restoring classification data when automatic notification entry is turned on.
+ * Restoring classification data: on the first launch after an install (once logged in) and
+ * when automatic notification entry is turned on.
  *
  * After a reinstall the app no longer owns the backup file it wrote to Documents/Wimple, and
  * without storage permission MediaStore doesn't list it, so [ClassificationBackupManager]
@@ -30,10 +30,81 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object BackupRestoreOffer {
 
-    /** Set once the offer has been made, so turning the feature off and on doesn't repeat it. */
+    /** Set once the offer has been answered, so turning the feature off and on doesn't repeat it. */
     private const val KEY_OFFERED = "pref_classificationBackupRestoreOffered"
 
+    /**
+     * Once per install (kept in the auth prefs, which a logout leaves alone): the first-run
+     * check for a backup left behind by a previous install.
+     */
+    private const val KEY_FIRST_RUN_CHECKED = "backup_first_run_checked"
+
     private val pickerSeq = AtomicInteger()
+
+    /** A backup this user may restore: its file and what it holds. */
+    private class Found(val uri: Uri, val rows: Int)
+
+    /**
+     * The backup found by name, if it is worth offering: readable, a backup, with rows, and
+     * written for this user or before the owner was recorded. Another account's file is not
+     * offered at all, rather than offered and then refused.
+     */
+    private fun findRestorable(ctx: Context): Found? {
+        val uri = ClassificationBackupManager.findExistingBackupUri(ctx) ?: return null
+        val json = ClassificationBackupManager.readBackupJsonBlocking(ctx, uri) ?: return null
+        if (!isBackupJson(json)) return null
+        val rows = ClassificationBackupManager.rowCount(json)
+        if (rows == 0) return null
+        val owner = ClassificationBackupManager.backupUserId(json)
+        val me = ClassificationBackupManager.currentUserId()
+        if (owner != null && me != null && owner != me) return null
+        return Found(uri, rows)
+    }
+
+    /**
+     * First launch after an install, once the user is logged in (so the backup's owner can be
+     * checked): offers to restore a backup a previous install left behind. Skipped when the
+     * install already has learned data, which is the case for every update. [then] runs when
+     * the offer is settled or not needed.
+     */
+    fun offerOnFirstRun(activity: AppCompatActivity, then: () -> Unit) {
+        val settings = activity.getSharedPreferences(WimpleImpl.settingsKey, Context.MODE_PRIVATE)
+        if (settings.getBoolean(KEY_FIRST_RUN_CHECKED, false)) {
+            then()
+            return
+        }
+        settings.edit().putBoolean(KEY_FIRST_RUN_CHECKED, true).apply()
+        if (ClassificationBackupManager.storageSupport() != ClassificationBackupManager.StorageSupport.SUPPORTED) {
+            then()
+            return
+        }
+        activity.lifecycleScope.launch {
+            val ctx = activity.applicationContext
+            val found = withContext(Dispatchers.IO) {
+                if (ClassificationBackupManager.hasLearnedData(ctx)) null else findRestorable(ctx)
+            }
+            if (activity.isFinishing || activity.isDestroyed) return@launch
+            if (found == null) {
+                then()
+                return@launch
+            }
+            val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+            AlertDialog.Builder(activity)
+                .setTitle(R.string.backup_restore_prompt_title)
+                .setMessage(R.string.backup_restore_prompt_message)
+                .setCancelable(false)
+                .setPositiveButton(R.string.backup_restore_prompt_restore) { _, _ ->
+                    prefs.edit().putBoolean(KEY_OFFERED, true).apply()
+                    restoreFrom(activity, found.uri, then)
+                }
+                .setNegativeButton(R.string.backup_restore_prompt_skip) { _, _ ->
+                    // Answered here; the enable flow doesn't ask about the same file again.
+                    prefs.edit().putBoolean(KEY_OFFERED, true).apply()
+                    then()
+                }
+                .show()
+        }
+    }
 
     /**
      * Called as automatic entry is turned on. When nothing has been learned yet, offers a
@@ -49,38 +120,49 @@ object BackupRestoreOffer {
         activity.lifecycleScope.launch {
             val ctx = activity.applicationContext
             val (hasData, found) = withContext(Dispatchers.IO) {
-                val learned = MerchantMappingDBHandler(ctx).findAll().isNotEmpty() ||
-                    ExtractionExampleDBHandler(ctx).findAll().isNotEmpty()
-                learned to (if (learned) null else ClassificationBackupManager.findExistingBackupUri(ctx))
+                val learned = ClassificationBackupManager.hasLearnedData(ctx)
+                learned to (if (learned) null else findRestorable(ctx))
             }
             if (activity.isFinishing || activity.isDestroyed) return@launch
             if (hasData) {
                 then()
                 return@launch
             }
-            prefs.edit().putBoolean(KEY_OFFERED, true).apply()
+            // Marked when the user answers, not before: a dialog lost to a recreation is
+            // offered again the next time the feature is turned on.
+            val settle = { prefs.edit().putBoolean(KEY_OFFERED, true).apply() }
             if (found != null) {
                 AlertDialog.Builder(activity)
                     .setTitle(R.string.backup_restore_prompt_title)
                     .setMessage(R.string.backup_restore_prompt_message)
                     .setCancelable(false)
                     .setPositiveButton(R.string.backup_restore_prompt_restore) { _, _ ->
-                        restoreFrom(activity, found, then)
+                        settle()
+                        restoreFrom(activity, found.uri, then)
                     }
-                    .setNegativeButton(R.string.backup_restore_prompt_skip) { _, _ -> then() }
+                    .setNegativeButton(R.string.backup_restore_prompt_skip) { _, _ -> settle(); then() }
                     .show()
             } else {
-                AlertDialog.Builder(activity)
-                    .setTitle(R.string.backup_pick_prompt_title)
-                    .setMessage(R.string.backup_pick_prompt_message)
-                    .setCancelable(false)
-                    .setPositiveButton(R.string.backup_pick_prompt_pick) { _, _ ->
-                        pickAndRestore(activity, then)
-                    }
-                    .setNegativeButton(R.string.backup_restore_prompt_skip) { _, _ -> then() }
-                    .show()
+                promptPick(activity, onPick = { settle() }, then = { settle(); then() })
             }
         }
+    }
+
+    /**
+     * Explains that a backup can be chosen by hand, then opens the picker. [onPick] runs when
+     * the user chooses to pick; [then] runs when the prompt is skipped or the pick is over.
+     */
+    fun promptPick(activity: AppCompatActivity, onPick: () -> Unit = {}, then: () -> Unit = {}) {
+        AlertDialog.Builder(activity)
+            .setTitle(R.string.backup_pick_prompt_title)
+            .setMessage(R.string.backup_pick_prompt_message)
+            .setCancelable(false)
+            .setPositiveButton(R.string.backup_pick_prompt_pick) { _, _ ->
+                onPick()
+                pickAndRestore(activity, then)
+            }
+            .setNegativeButton(R.string.backup_restore_prompt_skip) { _, _ -> then() }
+            .show()
     }
 
     /**

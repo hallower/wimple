@@ -74,8 +74,11 @@ class BankNotificationListener : NotificationListenerService() {
         // The classifier's prefilter is the authoritative non-transaction list (e.g. "결제 금액
         // 할인(예정)" benefit notices); applying it here keeps those out of the queue instead of
         // leaving them as UNPARSED cards the user has to dismiss one by one.
-        if (localReviewOn && (!looksLikeTransaction(title, text) ||
-                BankNotificationClassifier.nonTransactionReason(title, text) != null)) return
+        // Only the review queue is pre-filtered: forwarding keeps capturing everything it did
+        // before the queue existed, so turning review on never changes what is forwarded.
+        val queueIt = localReviewOn && looksLikeTransaction(title, text) &&
+            BankNotificationClassifier.nonTransactionReason(title, text) == null
+        if (!queueIt && !forwardOn) return
 
         // Resolve the source app's user-facing label (e.g. "카카오뱅크") at capture time so the
         // forwarded payload carries it even if the app is later uninstalled. Falls back to the
@@ -91,7 +94,7 @@ class BankNotificationListener : NotificationListenerService() {
         // Independent of forwarding: a user with only AI classification on still gets queued
         // entries; one with only forwarding on gets the outside.json path; both on duplicates
         // (the dual-use warning in settings owns that tradeoff).
-        if (localReviewOn) {
+        if (queueIt) {
             val app = applicationContext
             val pkg = sbn.packageName
             val postTime = sbn.postTime

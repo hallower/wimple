@@ -70,6 +70,10 @@ class GeneralSettingsFragment : PreferenceFragmentCompat(), IWimpleFragment {
         }
 
         findPreference<Preference>("preference_logout")?.onPreferenceClickListener = OnPreferenceClickListener {
+            // The learned classification data is wiped below. Write its backup first (only
+            // when backups are on and there is data), while the user id is still known: a
+            // backup carries its owner, so the next account can't restore it by mistake.
+            context?.let { kr.blogspot.charlie0301.wimple.impl.ClassificationBackupManager.backupBeforeWipe(it) }
             wimple.cleanAuth()
             wimple.clearAllDBRecords()
 

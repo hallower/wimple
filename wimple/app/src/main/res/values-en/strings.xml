@@ -220,7 +220,7 @@
 
     <!-- One-shot suggestion shown at fresh install / post-logout / post-update on AI-capable devices -->
     <string name="local_review_suggestion_title">Try automatic notification entry (beta)</string>
-    <string name="local_review_suggestion_message">Collects bank and card notifications to help you enter transactions.\n\n• Learns from the entries you confirm, so notifications from the same merchant or counterparty are classified automatically\n• On devices with on-device AI (Gemini Nano), new notifications are classified too\n　→ %1$s\n• Beta — notifications that can\'t be classified go to manual entry\n• Runs on the device only; nothing is sent out. Everything is wiped on logout or uninstall\n• Gets more accurate as you use it\n\nWould you like to set it up now?</string>
+    <string name="local_review_suggestion_message">Collects bank and card notifications to help you enter transactions.\n\n• Learns from the entries you confirm, so notifications from the same merchant or counterparty are classified automatically\n• On devices with on-device AI (Gemini Nano), new notifications are classified too\n　→ %1$s\n• Beta — notifications that can\'t be classified go to manual entry\n• Runs on the device only; nothing is sent out. Wiped on logout or uninstall (with automatic backup on, the backup file in Documents/Wimple remains)\n• Gets more accurate as you use it\n\nWould you like to set it up now?</string>
     <string name="local_review_suggestion_enable">Get started</string>
     <string name="local_review_suggestion_skip">Later</string>
     <string name="local_review_suggestion_enabled">Automatic notification entry (beta) enabled.</string>
@@ -244,7 +244,7 @@
     <string name="backup_restore_prompt_restore">Restore</string>
     <string name="backup_restore_prompt_skip">Skip</string>
     <string name="backup_pick_prompt_title">Choose a backup file</string>
-    <string name="backup_pick_prompt_message">If you backed up your classification data before, choose the backup file to restore it.\n\nAfter the app is reinstalled it can\'t find the old backup by itself, so you need to choose it. The file is usually wimple_classification_backup.json in the Documents/Wimple folder.</string>
+    <string name="backup_pick_prompt_message">If you backed up your classification data before, choose the backup file to restore it.\n\nAfter the app is reinstalled it can\'t find the old backup by itself, so you need to choose it. The file is usually in the Documents/Wimple folder and its name starts with wimple_classification_backup.</string>
     <string name="backup_pick_prompt_pick">Choose file</string>
     <string name="backup_pick_not_a_backup">The chosen file isn\'t a classification data backup</string>
     <string name="backup_pick_no_picker">Couldn\'t open the file picker</string>
@@ -294,7 +294,7 @@
 
     <!-- One-shot data-handling notice shown the first time the user enables AI classification -->
     <string name="bank_noti_local_review_info_title">Automatic notification entry (beta)</string>
-    <string name="bank_noti_local_review_info_message">Automatic notification entry works as follows:\n\n• Learns from the entries you confirm, so notifications from the same merchant or counterparty are classified automatically.\n\n• On devices with on-device AI (Gemini Nano), new notifications are classified too.\n　→ %1$s\n\n• Beta — notifications that can\'t be classified go to manual entry.\n\n• Your data is never sent out. Everything is wiped on logout or app uninstall.</string>
+    <string name="bank_noti_local_review_info_message">Automatic notification entry works as follows:\n\n• Learns from the entries you confirm, so notifications from the same merchant or counterparty are classified automatically.\n\n• On devices with on-device AI (Gemini Nano), new notifications are classified too.\n　→ %1$s\n\n• Beta — notifications that can\'t be classified go to manual entry.\n\n• Your data is never sent out. It is wiped on logout or app uninstall; with automatic backup on, the backup file in Documents/Wimple remains.</string>
 
     <!-- Local review queue activity (Phase 2) -->
     <string name="bank_noti_review_title">Notification review</string>
@@ -324,13 +324,18 @@
 
     <string name="bank_noti_backup_category_title">Classification learning data backup</string>
     <string name="bank_noti_backup_enable_title">Enable automatic backup</string>
-    <string name="bank_noti_backup_enable_summary">When on, backs up once a day automatically and unlocks the backup/restore actions below. Off by default.</string>
+    <string name="bank_noti_backup_enable_summary">When on, the learned data is backed up to Documents/Wimple once a day as you open the app, and before a logout. Backups are kept per Whooing account. Off by default.</string>
     <string name="bank_noti_backup_now_title">Back up now</string>
     <string name="bank_noti_backup_summary_never">Never backed up · tap to back up now</string>
     <string name="bank_noti_backup_summary_last">Last backup: %1$s · tap to back up again</string>
     <string name="bank_noti_backup_summary_unsupported">Not supported on this device (requires Android 10+)</string>
     <string name="bank_noti_backup_now_success">Backup saved</string>
     <string name="bank_noti_backup_now_failed">Backup failed</string>
+    <string name="bank_noti_backup_now_empty">No learned data to back up</string>
+    <string name="bank_noti_backup_restore_pick_other">Choose another file</string>
+    <string name="bank_noti_local_review_no_access_summary">Notification access is off, so no notifications are collected. Allow it again in the system settings.</string>
+    <string name="bank_noti_review_empty_no_access">Notification access is off, so no notifications are collected.\nTap to open the system settings and allow it.</string>
+    <string name="bank_noti_review_merge_same_account">A transfer needs two different accounts</string>
     <string name="bank_noti_backup_restore_title">Restore from backup</string>
     <string name="bank_noti_backup_restore_none_found">No backup found</string>
     <string name="bank_noti_backup_restore_confirm_title">Restore backup</string>
@@ -384,7 +389,7 @@
     <string name="bank_noti_review_confirm_as_is">Confirm as is</string>
     <string name="bank_noti_review_confirm_as_is_title">Confirm as is?</string>
     <string name="bank_noti_review_confirm_as_is_msg">%1$s %2$s\n%3$s ← %4$s</string>
-    <string name="bank_noti_review_confirm_all">Confirm all READY</string>
+    <string name="bank_noti_review_confirm_all">Confirm all auto-classified</string>
     <string name="bank_noti_review_confirm_busy">A previous confirmation is still in flight.</string>
     <string name="bank_noti_review_confirm_failed">Send failed. Check network or login state.</string>
     <string name="bank_noti_review_confirm_skip_invalid">Skipped — account info missing. Use manual entry.</string>
@@ -426,14 +431,14 @@
     <string name="tutorial_title">How automatic classification works</string>
     <string name="tutorial_page1_title">Bank notifications read automatically</string>
     <string name="tutorial_page1_desc">When a bank app notification arrives, automatic classification works out the type (expense/income/transfer), the amount and the counterparty.\n\nOn this screen you check the result and book it in Whooing.</string>
-    <string name="tutorial_page2_title">READY — confirm at once</string>
-    <string name="tutorial_page2_desc">Green READY means the transaction was recognized with high confidence.\n\nPress [Confirm] to book it in Whooing right away. Check the account pair and the amount first.</string>
-    <string name="tutorial_page3_title">AMBIGUOUS — check, then enter</string>
-    <string name="tutorial_page3_desc">Orange AMBIGUOUS means a suggestion was made but needs checking.\n\n[Enter] opens the transaction form with the suggestion filled in, so you can review, correct and book it.</string>
+    <string name="tutorial_page2_title">Auto-classified — confirm at once</string>
+    <string name="tutorial_page2_desc">A green \'Auto-classified\' badge means the transaction was recognized with high confidence.\n\nPress [Confirm] to book it in Whooing right away, dated when the notification arrived. Check the account pair and the amount first.</string>
+    <string name="tutorial_page3_title">Needs review — check, then enter</string>
+    <string name="tutorial_page3_desc">An orange \'Needs review\' badge means a suggestion was made but needs checking.\n\n[Enter manually] opens the transaction form with the suggestion filled in, so you can review, correct and book it; if the suggestion is right, [Confirm as is] books it at once.</string>
     <string name="tutorial_page4_title">Link to monthly items</string>
-    <string name="tutorial_page4_desc">[Monthly] links the notification to a recurring item (maintenance fee, subscription, loan interest …).\n\nOnce linked, the same notification each month is recognized as that item automatically.</string>
+    <string name="tutorial_page4_desc">[Monthly] links the notification to a recurring item (maintenance fee, subscription, loan interest …).\n\nThe notification is then booked with that item\'s account pair, and recurring items whose name appears in the notification can be recognized automatically from then on.</string>
     <string name="tutorial_page5_title">When recognition goes wrong</string>
-    <string name="tutorial_page5_desc">If recognition fails or is wrong, use [Retry] or [Enter].\n\nThe more you confirm, the more notifications from the same merchant are classified automatically.</string>
+    <string name="tutorial_page5_desc">If recognition fails or is wrong, use [Retry] or [Enter manually].\n\nThe more you confirm, the more notifications from the same merchant are classified automatically.</string>
     <string name="ai_log_consent_title">Sending the classification log</string>
     <string name="ai_log_consent_message">To improve classification accuracy you can send the log to the developer.\n\nThe log contains bank notification texts and the classification steps.\nIt is deleted within 30 days of receipt and not shared with third parties.\n\n[Preview]\n%1$s</string>
     <string name="ai_log_consent_agree">Agree and send</string>

@@ -40,6 +40,7 @@ class BankAppPickerActivity : AppCompatActivity() {
     companion object {
         /** Intent extra: if true, open with the finance-app pre-filter active. */
         const val EXTRA_FINANCE_FILTER = "extra_finance_filter"
+        private const val STATE_SELECTION = "state_selection"
 
         // Keywords used by the optional finance-app pre-filter. Matched case-insensitively against
         // both the app's user-facing label AND the package name (label is primary — package names
@@ -81,7 +82,9 @@ class BankAppPickerActivity : AppCompatActivity() {
         BankNotifications.migrateLegacyMonitoredApps(this)
         BankNotifications.pruneUninstalledApps(this)
         initialSelection.addAll(prefs.getStringSet(BankNotificationListener.KEY_BANK_NOTI_APPS, emptySet()) ?: emptySet())
-        currentSelection.addAll(initialSelection)
+        // Ticks made before a rotation or a process restart come back from the saved state.
+        val savedSelection = savedInstanceState?.getStringArrayList(STATE_SELECTION)
+        currentSelection.addAll(savedSelection ?: initialSelection)
 
         val financeFilterInitial = intent.getBooleanExtra(EXTRA_FINANCE_FILTER, false)
         adapter = AppAdapter()
@@ -197,6 +200,11 @@ class BankAppPickerActivity : AppCompatActivity() {
             .putStringSet(BankNotificationListener.KEY_BANK_NOTI_APPS, monitored)
             .apply()
         BankNotifications.setCustomApps(this, existingOrder)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putStringArrayList(STATE_SELECTION, ArrayList(currentSelection))
     }
 
     override fun onStop() {

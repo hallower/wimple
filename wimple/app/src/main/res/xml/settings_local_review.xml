@@ -59,7 +59,6 @@
 
         <Preference
             app:iconSpaceReserved="false"
-            android:dependency="pref_classificationBackupEnabled"
             android:key="pref_bankNotiBackupRestore"
             android:title="@string/bank_noti_backup_restore_title" />
 
