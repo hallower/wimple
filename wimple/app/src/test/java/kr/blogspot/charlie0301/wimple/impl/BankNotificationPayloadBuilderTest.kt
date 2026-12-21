@@ -22,6 +22,31 @@ class BankNotificationPayloadBuilderTest {
         TimeZone.setDefault(originalTimeZone)
     }
 
+    /**
+     * The time is for Whooing's parser, not for the user's eyes: on a phone set to Arabic or
+     * Persian it used to be written in that language's digits, which no parser reads.
+     */
+    @Test
+    fun theTime_isWrittenInPlainDigits_whateverThePhonesLanguage() {
+        val original = java.util.Locale.getDefault()
+        java.util.Locale.setDefault(java.util.Locale.forLanguageTag("ar-EG"))
+        try {
+            val rows = listOf(notification(
+                label = "MG새마을금고",
+                title = "MG새마을금고",
+                text = "[입금] 김김김 잔액 1,000원",
+                time = millisInSeoul(2024, Calendar.JANUARY, 2, 3, 4)
+            ))
+
+            assertEquals(
+                "MG새마을금고 [입금] 김김김 잔액 1,000원 01/02 03:04\n",
+                BankNotificationPayloadBuilder.build(rows)
+            )
+        } finally {
+            java.util.Locale.setDefault(original)
+        }
+    }
+
     @Test
     fun buildFromArray_dropsDuplicateBankTitleAndNormalizesWhitespace() {
         val rows = listOf(notification(

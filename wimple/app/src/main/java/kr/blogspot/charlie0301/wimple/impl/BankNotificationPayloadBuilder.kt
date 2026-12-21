@@ -32,7 +32,8 @@ internal object BankNotificationPayloadBuilder {
 
     fun build(notifications: List<PayloadNotification>): String {
         val sb = StringBuilder()
-        val fmt = SimpleDateFormat("MM/dd HH:mm", Locale.getDefault())
+        // Read by Whooing's parser: plain digits whatever the phone's language is.
+        val fmt = SimpleDateFormat("MM/dd HH:mm", Locale.US)
         for (notification in notifications) {
             val label = notification.label.trim()
             val rawTitle = notification.title.trim()
