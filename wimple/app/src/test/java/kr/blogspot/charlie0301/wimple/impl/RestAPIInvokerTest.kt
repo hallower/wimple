@@ -181,8 +181,9 @@ class RestAPIInvokerTest {
     }
 
     @Test
-    fun httpErrorStatusCodes_returnNull() {
-        val errorCodes = listOf(400, 401, 403, 404, 500)
+    fun httpErrorStatus_withAnApiCodeInTheBody_returnsThatBody() {
+        // The caller sees the API's own code (402 quota, 405 revoked token) and can act on it.
+        val errorCodes = listOf(400, 401, 402, 405, 500)
         for (code in errorCodes) {
             server.enqueue(
                 MockResponse()
@@ -192,8 +193,22 @@ class RestAPIInvokerTest {
             )
 
             val json = invoker.invokeRESTAPI(RestAPIInvoker.HTTPMethod.GET, "api/error_$code", "")
-            assertNull("Status $code must return null", json)
+            assertNotNull("Status $code must hand the body back", json)
+            assertEquals(code, json!!.getInt("code"))
         }
+    }
+
+    @Test
+    fun httpErrorStatus_withoutAnApiCode_returnsNull() {
+        server.enqueue(
+            MockResponse().setResponseCode(500).setHeader("Content-Type", "text/html").setBody("<html>down</html>")
+        )
+        assertNull(invoker.invokeRESTAPI(RestAPIInvoker.HTTPMethod.GET, "api/down", ""))
+
+        server.enqueue(
+            MockResponse().setResponseCode(404).setHeader("Content-Type", "application/json").setBody("""{"error":"no code"}""")
+        )
+        assertNull(invoker.invokeRESTAPI(RestAPIInvoker.HTTPMethod.GET, "api/nocode", ""))
     }
 
     @Test

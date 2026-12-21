@@ -23,7 +23,11 @@ class DatabaseHandler {
     private static final boolean NEEDTOREMOVEALLTABLES = false;
     private static final boolean DEBUGALLDATAS = false;
 
+    // One helper for the whole app: every handler is a table of the same database file. A
+    // helper per handler left a trail of open connections, and the dropped ones closed the
+    // live database from their finalizer (see below), which broke cursors in use elsewhere.
     private static PromiseDatabase dbms = null;
+    private static Context dbmsContext = null;
     private final String createSchema;
     private final String tableName;
 
@@ -69,7 +73,13 @@ class DatabaseHandler {
     }
 
     DatabaseHandler(Context context, String createSchema, String tableName) {
-        dbms = new PromiseDatabase(context, SQLQueries.dbName, SQLQueries.DB_VERSION);
+        synchronized (DatabaseHandler.class) {
+            Context app = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+            if (dbms == null || dbmsContext != app) {
+                dbms = new PromiseDatabase(app, SQLQueries.dbName, SQLQueries.DB_VERSION);
+                dbmsContext = app;
+            }
+        }
         this.createSchema = createSchema;
         this.tableName = tableName;
 
@@ -86,13 +96,6 @@ class DatabaseHandler {
         } catch (Exception e) {
             e.printStackTrace();
         }
-    }
-
-    @Override
-    protected void finalize() throws Throwable {
-        SQLiteDatabase db = dbms.getWritableDatabase();
-        db.close();
-        super.finalize();
     }
 
     public SparseArray<String> getColumns() {

@@ -47,6 +47,11 @@ internal class RestResponseHandler {
                 }
             }
             405 -> {
+                // Several requests may fail with the same revoked token; clear and restart once.
+                if (!WimpleImpl.getInstance().isAuthed()) {
+                    Log.e(kr.blogspot.charlie0301.wimple.impl.RestResponseHandler.LOG_TAG, "Reauthentication(405) already under way")
+                    return
+                }
                 Log.e(kr.blogspot.charlie0301.wimple.impl.RestResponseHandler.LOG_TAG, "Server requests reauthentication(405), restarting this app!!!")
                 WimpleImpl.getInstance().cleanAuth()
 

@@ -75,7 +75,10 @@ internal class RestAPIInvoker(private val wimple: IWimpleImpl) {
 
                 if (response.code != 200 && response.code != 201) {
                     Log.w(LOG_TAG, "Failed : HTTP error code : ${response.code}")
-                    return null
+                    // Whooing's own code (402 quota, 405 invalid token) may ride on an HTTP
+                    // error status; hand that body back so the caller can act on it. The
+                    // caller treats any code outside 2xx as a failure either way.
+                    return runCatching { JSONObject(output) }.getOrNull()?.takeIf { it.has("code") }
                 }
 
                 return JSONObject(output)
@@ -90,6 +93,10 @@ internal class RestAPIInvoker(private val wimple: IWimpleImpl) {
     fun invokeRESTAPIForMap(path: String, params: String): Map<String, String> {
         val list = HashMap<String, String>()
         val `object` = invokeRESTAPI(HTTPMethod.POST, path, params) ?: return list
+        // An error body (see invokeRESTAPI) is a failure here: the auth callers read the map
+        // as "the token fields" and treat an empty one as a failed exchange.
+        val code = `object`.optString("code")
+        if (code.isNotEmpty() && !code.startsWith("2")) return list
 
         try {
             val iterator = `object`.keys()

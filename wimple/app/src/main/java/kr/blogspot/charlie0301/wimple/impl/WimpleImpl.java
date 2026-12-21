@@ -54,7 +54,7 @@ public class WimpleImpl implements IWimpleImpl {
     private static final WimpleImpl INSTANCE = new WimpleImpl();
 
     private static WeakReference<Context> context;
-    private final MainHandler mainHandler;
+    private MainHandler mainHandler;
 
     // subsystems
     private final EntryManager em = new EntryManager(this);
@@ -205,6 +205,53 @@ public class WimpleImpl implements IWimpleImpl {
         return INSTANCE;
     }
 
+    // -------------------- test seams --------------------
+
+    /** Tests: route every API call to a local server. */
+    @androidx.annotation.VisibleForTesting
+    static void setServiceHostForTest(String host) {
+        serviceHost = host;
+    }
+
+    /** Tests: the looper that delivers responses to the listeners, so they can drain it. */
+    @androidx.annotation.VisibleForTesting
+    Looper dispatchLooperForTest() {
+        return mainHandler.getLooper();
+    }
+
+    /**
+     * Tests: back to the state of a process that has not called setApplicationContext yet.
+     * The singleton outlives a Robolectric test, so each test starts from here.
+     */
+    @androidx.annotation.VisibleForTesting
+    void resetForTest() {
+        // Robolectric retires background loopers after each test: deliver on a fresh one.
+        Looper old = mainHandler.getLooper();
+        HandlerThread dispatchHandlerThread = new HandlerThread("Dispatching");
+        dispatchHandlerThread.start();
+        mainHandler = new MainHandler(dispatchHandlerThread.getLooper());
+        old.quitSafely();
+        WimpleImpl.context = null;
+        token = "";
+        tokenSecret = "";
+        userID = "";
+        defaultSectionID = "";
+        defaultSectionName = "";
+        isAuthed = false;
+        isInitializedFinished = false;
+        authStore = null;
+        profileStore = null;
+        uidbh = null;
+        adbh = null;
+        lidbh = null;
+        sdbh = null;
+        edbh = null;
+        midbh = null;
+        asdbh = null;
+        iedbh = null;
+        bddbh = null;
+    }
+
     public void setApplicationContext(Context context) {
         if(WimpleImpl.context != null)
             return;
@@ -303,7 +350,9 @@ public class WimpleImpl implements IWimpleImpl {
     }
 
     public String getDefaultSectionName() {
-        return defaultSectionName + " " + context.get().getResources().getString(R.string.section);
+        Context ctx = context != null ? context.get() : null;
+        if (ctx == null) return defaultSectionName;
+        return defaultSectionName + " " + ctx.getResources().getString(R.string.section);
     }
 
     public void setDefaultSectionName(String defaultSectionName) {
@@ -315,25 +364,26 @@ public class WimpleImpl implements IWimpleImpl {
 
     private static final String LOG_TAG = "Wimple";
 
-    private static final String serviceHost = "https://whooing.com/";
+    // Not final: tests point it at a local server (see setServiceHostForTest).
+    private static String serviceHost = "https://whooing.com/";
     private static final String appID = "140";
     // Injected from local.properties / WIMPLE_APP_SECRET env via BuildConfig
     // so the Whooing app secret never lives in tracked source.
     private static final String vo42iw5me4vxz = BuildConfig.WIMPLE_APP_SECRET;
 
     //private final Semaphore authInProgress = new Semaphore(0);
-    private static Integer sequence = 10000;
+    private static final java.util.concurrent.atomic.AtomicInteger sequence = new java.util.concurrent.atomic.AtomicInteger(10000);
 
-    private String token = "";
-    private String tokenSecret = "";
-    private String userID = "";
+    private volatile String token = "";
+    private volatile String tokenSecret = "";
+    private volatile String userID = "";
 
     /*
      *  Login success = isAuthed(true) >> success getting section, account = isInitializedFinished(true)
      *  In case of isAuthed(true), token & tokenSecret & userID are all filled(!isEmpty())
      */
-    private boolean isAuthed = false;
-    private boolean isInitializedFinished = false;
+    private volatile boolean isAuthed = false;
+    private volatile boolean isInitializedFinished = false;
 
     static final class Path {
 
@@ -404,7 +454,8 @@ public class WimpleImpl implements IWimpleImpl {
     }
 
     public Integer getSequence() {
-        return sequence++;
+        // Every request carries a nonce; requests run on their own threads at once.
+        return sequence.getAndIncrement();
     }
 
 
@@ -412,7 +463,14 @@ public class WimpleImpl implements IWimpleImpl {
      * Utils
      */
     public JSONObject invokeRESTAPI(HTTPMethod method, String path, String params) {
-        return rai.invokeRESTAPI(method, path, params);
+        JSONObject json = rai.invokeRESTAPI(method, path, params);
+        // The token can be revoked at any time, on any call. Handle it here so no caller
+        // can forget: the session is cleared and the splash restarted (once, see the
+        // response handler). Other codes stay with the callers that already check them.
+        if (json != null && "405".equals(json.optString("code"))) {
+            handleRESTErrorResponse(405);
+        }
+        return json;
     }
 
     public void handleRESTErrorResponse(int code) {
@@ -502,21 +560,17 @@ public class WimpleImpl implements IWimpleImpl {
                     if (list == null) {
                         return;
                     }
-                    token = list.get("token");
-                    tokenSecret = list.get("token_secret");
-                    userID = list.get("user_id");
-
-                    // TODO : Have to store userID
-                    if (null == context.get()) {
-                        Log.e(LOG_TAG, "Application Context is not set!!!");
-                        //throw new Exception("Application Context is not set!!!");
-                    }
-
-                    authStore.saveAuth(token, tokenSecret, userID);
-
-                    if (booleanStatus) {
+                    String newToken = list.get("token");
+                    String newSecret = list.get("token_secret");
+                    if (booleanStatus && newToken != null && newSecret != null) {
                         Log.d(LOG_TAG, "CMD_GET_ACCESS_TOKEN is succeed!!!");
+                        token = newToken;
+                        tokenSecret = newSecret;
+                        userID = list.get("user_id") != null ? list.get("user_id") : "";
+                        authStore.saveAuth(token, tokenSecret, userID);
                     } else {
+                        // A failed exchange leaves whatever session there was: nulls here
+                        // used to reach every later request as "token=null".
                         Log.d(LOG_TAG, "CMD_GET_ACCESS_TOKEN is failed!!!");
                     }
                     responseListener.onGetAuthAccessToken(booleanStatus, list);
@@ -661,7 +715,8 @@ public class WimpleImpl implements IWimpleImpl {
                 String params = "app_id=" + appID + "&app_secret=" + vo42iw5me4vxz;
                 Map<String, String> list = rai.invokeRESTAPIForMap(Path.AUTH_REQUEST_TOKEN, params);
 
-                if (null == list) {
+                // The invoker answers an empty map on failure, never null.
+                if (null == list || null == list.get("token")) {
                     Log.e(LOG_TAG, "[getTempToken] failed.");
                     sm(CommandID.CMD_GET_TEMP_TOKEN, 0, 0, new HashMap<String, String>());
                     return;
@@ -674,15 +729,15 @@ public class WimpleImpl implements IWimpleImpl {
     }
 
     public void clearAllDBRecords() {
-        uidbh.clean();
-        adbh.clean();
-        lidbh.clean();
-        sdbh.clean();
-        edbh.clean();
-        midbh.clean();
-        asdbh.clean();
-        iedbh.clean();
-        bddbh.clean();
+        if (uidbh != null) uidbh.clean();
+        if (adbh != null) adbh.clean();
+        if (lidbh != null) lidbh.clean();
+        if (sdbh != null) sdbh.clean();
+        if (edbh != null) edbh.clean();
+        if (midbh != null) midbh.clean();
+        if (asdbh != null) asdbh.clean();
+        if (iedbh != null) iedbh.clean();
+        if (bddbh != null) bddbh.clean();
 
         Context ctx = context != null ? context.get() : null;
         if (ctx != null) {
@@ -732,7 +787,8 @@ public class WimpleImpl implements IWimpleImpl {
             //Log.d(LOG_TAG, "[GetAccessTokenTaskThread] PARAMS : " + params);
             Map<String, String> list = rai.invokeRESTAPIForMap(Path.AUTH_ACCESS_TOKEN, params);
 
-            if (null == list) {
+            // The invoker answers an empty map on failure, never null.
+            if (null == list || null == list.get("token_secret")) {
                 Log.e(LOG_TAG, "[GetAccessTokenTaskThread] failed.");
                 sm(CommandID.CMD_GET_ACCESS_TOKEN, 0, 0, new HashMap<String, String>());
                 return;
@@ -751,7 +807,7 @@ public class WimpleImpl implements IWimpleImpl {
     public boolean getAllSections(Boolean forceUpdate) {
 
         if (!isAuthed()) {
-            Log.e(LOG_TAG, "[getAllSections] Already authenticated.");
+            Log.e(LOG_TAG, "[getAllSections] Not authenticated.");
             return false;
         }
 
