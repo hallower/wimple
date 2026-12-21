@@ -36,7 +36,14 @@ object LocalReviewQueue {
          * `BankNotificationClassifier` — null until classification has run, blank string if
          * classification was attempted but produced an unparseable result.
          */
-        val classificationJson: String? = null
+        val classificationJson: String? = null,
+        /**
+         * Set while a one-tap confirm for this row is being sent to Whooing (epoch millis of
+         * the request). Cleared on a failed response; the row is removed on success. A row
+         * that still carries it after the process died, or long after the request, may or
+         * may not have been booked — see [ConfirmBookings.stateOf].
+         */
+        val bookingAt: Long? = null
     )
 
     /** Result of [add]: queue size after the call + whether this call actually persisted a new entry. */
@@ -143,6 +150,24 @@ object LocalReviewQueue {
         return changed
     }
 
+    /** Mark [id] as being booked (at [at]) or, with null, clear the mark. */
+    @Synchronized
+    fun setBooking(ctx: Context, id: String, at: Long?): Boolean {
+        val prefs = prefs(ctx)
+        val arr = loadArray(prefs)
+        var changed = false
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("id") == id) {
+                if (at != null) o.put("booking", at) else o.remove("booking")
+                changed = true
+                break
+            }
+        }
+        if (changed) prefs.edit().putString(KEY_QUEUE_JSON, arr.toString()).apply()
+        return changed
+    }
+
     @Synchronized
     fun removeById(ctx: Context, id: String): Boolean {
         val prefs = prefs(ctx)
@@ -197,7 +222,8 @@ object LocalReviewQueue {
                     appLabel = o.optString("label"),
                     title = o.optString("title"),
                     text = o.optString("text"),
-                    classificationJson = classification
+                    classificationJson = classification,
+                    bookingAt = if (o.has("booking")) o.optLong("booking") else null
                 )
             )
         }

@@ -170,6 +170,16 @@
         android:maxLines="2"
         android:ellipsize="end" />
 
+    <!-- Shown while a one-tap confirm for this row is being sent / when its answer was lost. -->
+    <TextView
+        android:id="@+id/booking_hint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:textSize="12sp"
+        android:textColor="@color/md_theme_on_surface_variant"
+        android:visibility="gone" />
+
     <!-- Action buttons row -->
     <LinearLayout
         android:layout_width="match_parent"

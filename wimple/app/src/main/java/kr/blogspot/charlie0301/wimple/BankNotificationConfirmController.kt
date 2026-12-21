@@ -1,63 +1,38 @@
 package kr.blogspot.charlie0301.wimple
 
-import android.os.Handler
-import android.os.Looper
-import android.util.Log
 import android.widget.Toast
 import kr.blogspot.charlie0301.wimple.impl.BankNotificationClassifier
-import kr.blogspot.charlie0301.wimple.impl.ClassifierEngine
-import kr.blogspot.charlie0301.wimple.impl.OwnerNames
-import kr.blogspot.charlie0301.wimple.impl.IWimpleResponseListener
+import kr.blogspot.charlie0301.wimple.impl.ConfirmBookings
 import kr.blogspot.charlie0301.wimple.impl.LocalReviewQueue
-import kr.blogspot.charlie0301.wimple.impl.ShadowMode
 import kr.blogspot.charlie0301.wimple.impl.WimpleImpl
-import kr.blogspot.charlie0301.wimple.impl.db.ExtractionExampleDBHandler
-import kr.blogspot.charlie0301.wimple.impl.db.MerchantMappingDBHandler
 import kr.blogspot.charlie0301.wimple.model.Account
-import java.util.Calendar
 
 /**
- * Drives one-tap [확정] and bulk-confirm from the review queue. The form-driven path
- * (TransactionInsertFragment) handles its own makeEntry response via the message handler;
- * we don't have that route here because we don't show the form, so this proxies
- * [WimpleImpl.setResponseListener] for the duration of a confirm round (or batch) and
- * restores the original when done. A single proxy is installed once per batch — the
- * controller tracks "currently confirming" externally so we don't have to swap listeners
- * between rows.
+ * Drives one-tap [확정], [이체 합치기] and bulk-confirm from the review queue. The requests
+ * themselves live in [ConfirmBookings], which outlives this screen: a booking started here
+ * finishes (learning, queue removal) even if the user leaves before Whooing answers. This
+ * controller only sequences a batch and shows the outcomes while the screen is in front.
  *
  * Caller responsibilities:
  *  - Run on the main thread.
- *  - Call [release] in the activity's onPause / onDestroy so a stale proxy doesn't
- *    outlive the surface that owns it.
+ *  - Call [attach] in onResume and [release] in onPause.
  */
 class BankNotificationConfirmController(
     private val activity: BankNotificationReviewActivity,
     private val onComplete: () -> Unit
-) {
+) : ConfirmBookings.Listener {
 
-    private val mainHandler = Handler(Looper.getMainLooper())
     private val pending = ArrayDeque<Pair<LocalReviewQueue.ReviewItem, BankNotificationClassifier.Result>>()
-    private var current: PendingConfirm? = null
-    private var savedListener: IWimpleResponseListener? = null
-    /** Outstanding makeEntry didn't respond fast enough — bail out so the proxy gets restored. */
-    private val timeoutRunnable = Runnable { onResponse(false, "<timeout>") }
+    /** Queue id of the booking this batch is waiting on. */
+    private var active: String? = null
 
-    private data class PendingConfirm(
-        val item: LocalReviewQueue.ReviewItem,
-        val result: BankNotificationClassifier.Result,
-        val lAcc: Account,
-        val rAcc: Account,
-        val partnerItem: LocalReviewQueue.ReviewItem? = null
-    )
-
-    /** Confirm a single READY row; subsequent rows added via [confirmBatch] will be ignored if a confirm is already running. */
+    /** Confirm a single READY row. */
     fun confirmOne(item: LocalReviewQueue.ReviewItem, result: BankNotificationClassifier.Result) {
-        if (current != null || pending.isNotEmpty()) {
+        if (busy()) {
             toast(activity.getString(R.string.bank_noti_review_confirm_busy))
             return
         }
         pending.addLast(item to result)
-        ensureProxyInstalled()
         startNext()
     }
 
@@ -72,15 +47,10 @@ class BankNotificationConfirmController(
         outflowAcc: Account,
         amount: Double
     ) {
-        if (current != null || pending.isNotEmpty()) {
+        if (busy() || ConfirmBookings.isInFlight(inflowItem.id) || ConfirmBookings.isInFlight(outflowItem.id)) {
             toast(activity.getString(R.string.bank_noti_review_confirm_busy))
             return
         }
-        val wimple = WimpleImpl.getInstance() ?: run {
-            toast(activity.getString(R.string.bank_noti_review_confirm_failed))
-            return
-        }
-        ensureProxyInstalled()
         val result = BankNotificationClassifier.Result(
             state = BankNotificationClassifier.State.READY,
             kind = "transfer",
@@ -93,63 +63,46 @@ class BankNotificationConfirmController(
             source = BankNotificationClassifier.Source.TRANSFER,
             confidence = 1.0
         )
-        current = PendingConfirm(inflowItem, result, inflowAcc, outflowAcc, partnerItem = outflowItem)
-        val today = Calendar.getInstance().timeInMillis
-        val ok = wimple.makeEntry(today, inflowAcc, outflowAcc, "계좌이체", amount, "")
-        if (!ok) {
-            current = null
-            restoreListener()
+        if (ConfirmBookings.submit(activity, inflowItem, result, inflowAcc, outflowAcc, partnerItem = outflowItem)) {
+            active = inflowItem.id
+            onComplete()
+        } else {
             toast(activity.getString(R.string.bank_noti_review_confirm_failed))
-            return
         }
-        mainHandler.postDelayed(timeoutRunnable, RESPONSE_TIMEOUT_MS)
     }
 
     /** Process a list of (item, result) sequentially; prior queue is replaced. */
     fun confirmBatch(items: List<Pair<LocalReviewQueue.ReviewItem, BankNotificationClassifier.Result>>) {
-        if (current != null || pending.isNotEmpty()) {
+        if (busy()) {
             toast(activity.getString(R.string.bank_noti_review_confirm_busy))
             return
         }
         if (items.isEmpty()) return
         pending.addAll(items)
-        ensureProxyInstalled()
         startNext()
     }
 
+    /** The screen is in front: receive outcomes. */
+    fun attach() {
+        ConfirmBookings.listener = this
+    }
+
+    /**
+     * The screen is leaving. Rows not yet sent are dropped (nothing was booked for them);
+     * the request in flight, if any, completes on its own in [ConfirmBookings].
+     */
     fun release() {
-        mainHandler.removeCallbacks(timeoutRunnable)
-        restoreListener()
         pending.clear()
-        current = null
+        active = null
+        if (ConfirmBookings.listener === this) ConfirmBookings.listener = null
     }
 
     // -------------------- internals --------------------
 
-    private fun ensureProxyInstalled() {
-        if (savedListener != null) return
-        val original = WimpleImpl.getResponseListener() ?: run {
-            Log.w(LOG_TAG, "no upstream listener registered; aborting")
-            toast(activity.getString(R.string.bank_noti_review_confirm_failed))
-            return
-        }
-        savedListener = original
-        WimpleImpl.getInstance()?.setResponseListener(MakeEntryProxy(original) { status, entryDate ->
-            // Hop to main and let the controller dispatch — proxy callback runs on whatever
-            // thread WimpleImpl's handler thread happens to be on.
-            mainHandler.post { onResponse(status, entryDate) }
-        })
-    }
-
-    private fun restoreListener() {
-        val saved = savedListener ?: return
-        WimpleImpl.getInstance()?.setResponseListener(saved)
-        savedListener = null
-    }
+    private fun busy() = active != null || pending.isNotEmpty()
 
     private fun startNext() {
         if (pending.isEmpty()) {
-            restoreListener()
             onComplete()
             return
         }
@@ -167,14 +120,14 @@ class BankNotificationConfirmController(
             startNext()
             return
         }
-
-        val wimple = WimpleImpl.getInstance() ?: run {
-            toast(activity.getString(R.string.bank_noti_review_confirm_failed))
-            release()
-            onComplete()
+        if (ConfirmBookings.isInFlight(item.id) || item.bookingAt != null) {
+            // Already sent (possibly from a previous visit); never book a row twice.
+            toast(activity.getString(R.string.bank_noti_review_confirm_busy))
+            startNext()
             return
         }
-        val accounts = wimple.cachedAccounts
+
+        val accounts = WimpleImpl.getInstance()?.cachedAccounts.orEmpty()
         val lAcc = accounts.firstOrNull { it.id == lId }
         val rAcc = accounts.firstOrNull { it.id == rId }
         if (lAcc == null || rAcc == null) {
@@ -185,76 +138,24 @@ class BankNotificationConfirmController(
             return
         }
 
-        current = PendingConfirm(item, result, lAcc, rAcc)
-        // Use today as the entry date — the bank notification timestamp is "when the message
-        // arrived", which can differ from the actual transaction date for delayed pushes.
-        // Keeping it simple matches the existing manual-entry default.
-        val today = Calendar.getInstance().timeInMillis
-        val ok = wimple.makeEntry(today, lAcc, rAcc, merchant, amount, "")
-        if (!ok) {
-            current = null
+        if (ConfirmBookings.submit(activity, item, result, lAcc, rAcc)) {
+            active = item.id
+            // Show the row as "booking" right away.
+            onComplete()
+        } else {
             toast(activity.getString(R.string.bank_noti_review_confirm_failed))
-            startNext()
-            return
+            pending.clear()
+            onComplete()
         }
-        // Belt-and-suspenders: if the response never lands (lost listener, server hang) we'd
-        // be stuck in-flight forever. Posted timeout fires the same path as a real failure.
-        mainHandler.postDelayed(timeoutRunnable, RESPONSE_TIMEOUT_MS)
     }
 
-    private fun onResponse(status: Boolean, entryDate: String) {
-        mainHandler.removeCallbacks(timeoutRunnable)
-        val ctx = current ?: return
-        current = null
-
-        if (status) {
-            val merchant = ctx.result.merchant.orEmpty()
-            val kind = ctx.result.kind.orEmpty()
-            // Cancellations carry reversed accounts, and bank/account names ("MG새마을금고",
-            // "계좌이체") aren't merchants — learning either poisons every later notification.
-            // The rule engine also refuses the user's own name (issue #26 stage 4).
-            val engine = ClassifierEngine.fromWire(ctx.result.engine) ?: ClassifierEngine.AI
-            val learnable = !ctx.result.refund && BankNotificationClassifier.isLearnable(
-                activity, merchant, ctx.item.appLabel,
-                WimpleImpl.getInstance()?.cachedAccounts.orEmpty(), engine
-            )
-            if (learnable && merchant.isNotBlank() && kind.isNotBlank()) {
-                MerchantMappingDBHandler(activity).upsert(
-                    merchant, kind,
-                    ctx.lAcc.what, ctx.lAcc.id,
-                    ctx.rAcc.what, ctx.rAcc.id
-                )
-                // Snapshot the (notification body → confirmed extraction) pair so future
-                // extractFields() prompts can ground the model in the user's own bank-app
-                // formats. One-tap confirms imply the AI's extraction was accepted as-is,
-                // so the result fields are de-facto labels.
-                val amount = ctx.result.amount?.takeIf { it > 0.0 }?.toLong() ?: 0L
-                if (amount > 0L && ctx.item.text.isNotBlank()) {
-                    ExtractionExampleDBHandler(activity).upsert(
-                        ctx.item.text, kind, merchant, amount
-                    )
-                }
-            }
-            // Issue #26 shadow mode (debug, dev toggle): score the rule engine against this booking.
-            // A merged own-account transfer names the user on both legs: remember the name.
-            if (ctx.partnerItem != null) {
-                OwnerNames.learnFromMergedTransfer(activity, listOf(ctx.item, ctx.partnerItem))
-            }
-            if (ctx.partnerItem != null) {
-                ShadowMode.onMerged(activity, listOf(ctx.item.id, ctx.partnerItem.id),
-                    ctx.result.amount ?: 0.0, ctx.lAcc, ctx.rAcc)
+    override fun onOutcome(outcome: ConfirmBookings.Outcome) {
+        val booking = outcome.booking
+        if (outcome.success) {
+            if (booking.partnerItem != null) {
+                toast(activity.getString(R.string.bank_noti_review_merge_transfer_success, booking.rAcc.title, booking.lAcc.title))
             } else {
-                ShadowMode.onBooked(activity, ctx.item.id, ShadowMode.VIA_CONFIRM,
-                    kind, merchant, ctx.result.amount, ctx.lAcc, ctx.rAcc)
-            }
-            LocalReviewQueue.removeById(activity, ctx.item.id)
-            ctx.partnerItem?.let {
-                LocalReviewQueue.removeById(activity, it.id)
-            }
-            if (ctx.partnerItem != null) {
-                toast(activity.getString(R.string.bank_noti_review_merge_transfer_success, ctx.rAcc.title, ctx.lAcc.title))
-            } else {
-                toast(activity.getString(R.string.bank_noti_review_confirm_success_format, merchant))
+                toast(activity.getString(R.string.bank_noti_review_confirm_success_format, booking.result.merchant.orEmpty()))
             }
         } else {
             toast(activity.getString(R.string.bank_noti_review_confirm_failed))
@@ -264,33 +165,13 @@ class BankNotificationConfirmController(
         // batch. The activity's adapter pulls from the queue store, so this is enough.
         onComplete()
 
-        if (pending.isNotEmpty()) {
-            startNext()
-        } else {
-            restoreListener()
+        if (booking.item.id == active) {
+            active = null
+            if (pending.isNotEmpty()) startNext()
         }
     }
 
     private fun toast(msg: String) {
         Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
-    }
-
-    /** Wraps the upstream response listener and intercepts only the makeEntry callback. */
-    private class MakeEntryProxy(
-        delegate: IWimpleResponseListener,
-        private val onMakeEntry: (Boolean, String) -> Unit
-    ) : IWimpleResponseListener by delegate {
-        override fun onMakeEntryResponseReceived(status: Boolean, entryDate: String) {
-            // Don't forward — the upstream listener was set up for whichever fragment hosts
-            // the manual-entry form, and none of the other listeners care about a makeEntry
-            // initiated from the review activity. Forwarding would surface the success toast
-            // twice and re-clear forms that aren't the active surface.
-            onMakeEntry(status, entryDate)
-        }
-    }
-
-    companion object {
-        private const val LOG_TAG = "ConfirmController"
-        private const val RESPONSE_TIMEOUT_MS = 30_000L
     }
 }

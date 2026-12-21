@@ -1,0 +1,167 @@
+package kr.blogspot.charlie0301.wimple.impl
+
+import android.content.Context
+import android.os.Looper
+import kr.blogspot.charlie0301.wimple.impl.db.MerchantMappingDBHandler
+import kr.blogspot.charlie0301.wimple.model.Account
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+
+/**
+ * A one-tap confirm must finish (or be visibly unresolved) even when the screen that started
+ * it is gone, and a row must never be bookable twice while its request is out.
+ */
+@RunWith(RobolectricTestRunner::class)
+class ConfirmBookingsTest {
+
+    private val ctx: Context get() = RuntimeEnvironment.getApplication()
+
+    private val card = Account("liabilities", "x34", "account", "하나카드", "", "", "", "")
+    private val food = Account("expenses", "x41", "account", "식비", "", "", "", "")
+
+    private var t = 1_797_814_800_000L
+    private var sendCount = 0
+    private var pendingDone: ((Boolean) -> Unit)? = null
+    private var sendResult = true
+    private val outcomes = mutableListOf<ConfirmBookings.Outcome>()
+
+    @Before
+    fun setUp() {
+        ConfirmBookings.resetForTest()
+        ConfirmBookings.clock = { t }
+        ConfirmBookings.accountsProvider = { listOf(card, food) }
+        ConfirmBookings.sender = { _, done ->
+            sendCount++
+            pendingDone = done
+            sendResult
+        }
+        ConfirmBookings.listener = object : ConfirmBookings.Listener {
+            override fun onOutcome(outcome: ConfirmBookings.Outcome) { outcomes += outcome }
+        }
+        LocalReviewQueue.clear(ctx)
+        MerchantMappingDBHandler(ctx).clear()
+    }
+
+    @After
+    fun tearDown() {
+        ConfirmBookings.resetForTest()
+        ConfirmBookings.clock = { System.currentTimeMillis() }
+        ConfirmBookings.accountsProvider = { WimpleImpl.getInstance()?.cachedAccounts.orEmpty() }
+    }
+
+    private fun queued(): LocalReviewQueue.ReviewItem {
+        LocalReviewQueue.add(ctx, "com.hanaskcard.paycla", "하나카드", "(결제) 3,500원",
+            "편의점알파 / 신용(일시불,1*2*) / 12.21 07:36 / 누적이용금액 1,234,567원", t)
+        return LocalReviewQueue.getAll(ctx).last()
+    }
+
+    private val result = BankNotificationClassifier.Result(
+        state = BankNotificationClassifier.State.READY, kind = "expense", merchant = "편의점알파",
+        amount = 3500.0, leftAccountId = food.id, leftAccountTitle = food.title,
+        rightAccountId = card.id, rightAccountTitle = card.title,
+        source = BankNotificationClassifier.Source.MAPPING, confidence = 1.0
+    )
+
+    private fun answer(status: Boolean) {
+        pendingDone!!(status)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun row(id: String) = LocalReviewQueue.getAll(ctx).firstOrNull { it.id == id }
+
+    @Test
+    fun submit_marksRow_andSuccessRemovesItAndLearns() {
+        val item = queued()
+        assertTrue(ConfirmBookings.submit(ctx, item, result, food, card))
+        assertEquals(1, sendCount)
+        assertTrue(ConfirmBookings.isInFlight(item.id))
+        val marked = row(item.id)!!
+        assertEquals(t, marked.bookingAt)
+        assertEquals(ConfirmBookings.State.IN_FLIGHT, ConfirmBookings.stateOf(marked))
+
+        answer(true)
+        assertNull("booked row leaves the queue", row(item.id))
+        assertFalse(ConfirmBookings.isInFlight(item.id))
+        assertNotNull("mapping learned", MerchantMappingDBHandler(ctx).find("편의점알파", "expense"))
+        assertEquals(listOf(true), outcomes.map { it.success })
+    }
+
+    @Test
+    fun failure_clearsMark_keepsRow() {
+        val item = queued()
+        assertTrue(ConfirmBookings.submit(ctx, item, result, food, card))
+        answer(false)
+        val kept = row(item.id)!!
+        assertNull(kept.bookingAt)
+        assertEquals(ConfirmBookings.State.NONE, ConfirmBookings.stateOf(kept))
+        assertNull(MerchantMappingDBHandler(ctx).find("편의점알파", "expense"))
+        assertEquals(listOf(false), outcomes.map { it.success })
+    }
+
+    @Test
+    fun secondSubmitWhileInFlight_isRefused() {
+        val item = queued()
+        assertTrue(ConfirmBookings.submit(ctx, item, result, food, card))
+        assertFalse(ConfirmBookings.submit(ctx, item, result, food, card))
+        assertEquals("only one request left the device", 1, sendCount)
+        answer(true)
+        assertNull(row(item.id))
+    }
+
+    @Test
+    fun notSent_leavesNoMark() {
+        sendResult = false
+        val item = queued()
+        assertFalse(ConfirmBookings.submit(ctx, item, result, food, card))
+        assertNull(row(item.id)!!.bookingAt)
+        assertFalse(ConfirmBookings.isInFlight(item.id))
+    }
+
+    @Test
+    fun outcomeStillHandled_afterListenerLeft() {
+        val item = queued()
+        assertTrue(ConfirmBookings.submit(ctx, item, result, food, card))
+        ConfirmBookings.listener = null   // the screen paused
+        answer(true)
+        assertNull("row removed without a screen", row(item.id))
+        assertNotNull(MerchantMappingDBHandler(ctx).find("편의점알파", "expense"))
+    }
+
+    @Test
+    fun markWithoutRequest_isUnknown_asAfterProcessDeath() {
+        val item = queued()
+        LocalReviewQueue.setBooking(ctx, item.id, t - 1000)
+        assertEquals(ConfirmBookings.State.UNKNOWN, ConfirmBookings.stateOf(row(item.id)!!))
+    }
+
+    @Test
+    fun staleRequest_isUnknown() {
+        val item = queued()
+        assertTrue(ConfirmBookings.submit(ctx, item, result, food, card))
+        t += ConfirmBookings.STALE_MS + 1
+        assertEquals(ConfirmBookings.State.UNKNOWN, ConfirmBookings.stateOf(row(item.id)!!))
+    }
+
+    @Test
+    fun mergedTransfer_marksAndRemovesBothLegs() {
+        val inflow = queued()
+        LocalReviewQueue.add(ctx, "com.smg.spbs", "MG새마을금고", "", "[출금] 3,500원 잔액 1,000원 홍길동", t + 1)
+        val outflow = LocalReviewQueue.getAll(ctx).last()
+        val transfer = result.copy(kind = "transfer", merchant = "계좌이체",
+            source = BankNotificationClassifier.Source.TRANSFER)
+        assertTrue(ConfirmBookings.submit(ctx, inflow, transfer, food, card, partnerItem = outflow))
+        assertNotNull(row(outflow.id)!!.bookingAt)
+        answer(true)
+        assertNull(row(inflow.id)); assertNull(row(outflow.id))
+    }
+}

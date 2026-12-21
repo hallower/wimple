@@ -322,6 +322,10 @@
     <string name="bank_noti_review_state_ambiguous">선택 필요</string>
     <string name="bank_noti_review_state_unparsed">수동 입력</string>
     <string name="bank_noti_review_state_error">분류 실패</string>
+    <string name="bank_noti_review_state_booking">기록 중…</string>
+    <string name="bank_noti_review_state_booking_unknown">기록 확인 필요</string>
+    <string name="bank_noti_review_booking_hint">후잉에 기록 요청을 보냈습니다. 응답을 기다리는 중입니다.</string>
+    <string name="bank_noti_review_booking_unknown_hint">확정 요청의 응답을 받지 못했습니다. 후잉에서 기록됐는지 확인한 뒤, 기록됐으면 닫기를, 아니면 다시 확정을 누르세요.</string>
     <string name="bank_noti_review_classification_progress">분류 중 %1$d/%2$d</string>
     <!-- "%1$s원" — ICU plural left out, Korean doesn't pluralize -->
     <string name="bank_noti_review_amount_format">%1$,d원</string>

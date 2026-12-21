@@ -26,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kr.blogspot.charlie0301.wimple.impl.BankNotificationClassifier
+import kr.blogspot.charlie0301.wimple.impl.ConfirmBookings
 import kr.blogspot.charlie0301.wimple.impl.LearningDataCleanup
 import kr.blogspot.charlie0301.wimple.impl.LocalReviewQueue
 import kr.blogspot.charlie0301.wimple.impl.ShadowMode
@@ -127,6 +128,7 @@ class BankNotificationReviewActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        confirmController.attach()
         refreshDualUseBanner()
         refresh()
         startClassificationPass()
@@ -283,8 +285,7 @@ class BankNotificationReviewActivity : AppCompatActivity() {
         // after the user has moved on. The coroutine itself ends once it sees the cancel.
         classifyJob?.cancel()
         classifyJob = null
-        // Drop our listener proxy so the next foreground surface (likely WimpleActivity) sees
-        // its original response routing. release() is a no-op if no confirm round was active.
+        // Stop sequencing the batch; a request already sent completes in ConfirmBookings.
         if (::confirmController.isInitialized) confirmController.release()
     }
 
@@ -317,7 +318,7 @@ class BankNotificationReviewActivity : AppCompatActivity() {
             if (r?.state == BankNotificationClassifier.State.READY && isBookable(item, r)) item to r else null
         }
         if (readyItems.isEmpty()) return
-        confirmController.confirmBatch(readyItems)
+        confirmController.confirmBatch(readyItems.filter { it.first.bookingAt == null })
     }
 
     private fun confirmRow(item: LocalReviewQueue.ReviewItem, result: BankNotificationClassifier.Result) {
@@ -904,6 +905,39 @@ class BankNotificationReviewActivity : AppCompatActivity() {
             applyRetryButton(view, item)
             applyPairedTransferHint(view, item)
             applyCardDuplicateHint(view, item)
+            applyBookingState(view, item)
+        }
+
+        /**
+         * A row whose one-tap confirm is in flight shows "기록 중" and no buttons, so it can't
+         * be booked twice. A row whose answer was lost (process died, timeout) says so and
+         * keeps its buttons: the user checks Whooing, then dismisses or confirms again.
+         */
+        private fun applyBookingState(view: View, item: LocalReviewQueue.ReviewItem) {
+            val hint = view.findViewById<TextView>(R.id.booking_hint)
+            val badge = view.findViewById<TextView>(R.id.state_badge)
+            val buttons = listOf(
+                R.id.btn_dismiss, R.id.btn_retry, R.id.btn_monthly_link, R.id.btn_manual_entry,
+                R.id.btn_confirm_as_is, R.id.btn_confirm
+            )
+            when (ConfirmBookings.stateOf(item)) {
+                ConfirmBookings.State.NONE -> hint.visibility = View.GONE
+                ConfirmBookings.State.IN_FLIGHT -> {
+                    badge.text = getString(R.string.bank_noti_review_state_booking)
+                    setBadgePill(badge, STATE_COLOR_NEUTRAL)
+                    hint.text = getString(R.string.bank_noti_review_booking_hint)
+                    hint.visibility = View.VISIBLE
+                    buttons.forEach { view.findViewById<View>(it).visibility = View.GONE }
+                    view.findViewById<View>(R.id.layout_paired_transfer)?.visibility = View.GONE
+                    view.findViewById<View>(R.id.layout_card_duplicate)?.visibility = View.GONE
+                }
+                ConfirmBookings.State.UNKNOWN -> {
+                    badge.text = getString(R.string.bank_noti_review_state_booking_unknown)
+                    setBadgePill(badge, STATE_COLOR_AMBIGUOUS)
+                    hint.text = getString(R.string.bank_noti_review_booking_unknown_hint)
+                    hint.visibility = View.VISIBLE
+                }
+            }
         }
 
         /**

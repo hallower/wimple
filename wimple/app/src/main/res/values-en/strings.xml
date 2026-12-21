@@ -309,6 +309,10 @@
     <string name="bank_noti_review_state_ambiguous">Needs review</string>
     <string name="bank_noti_review_state_unparsed">Manual entry</string>
     <string name="bank_noti_review_state_error">Classification failed</string>
+    <string name="bank_noti_review_state_booking">Booking…</string>
+    <string name="bank_noti_review_state_booking_unknown">Check booking</string>
+    <string name="bank_noti_review_booking_hint">The entry was sent to Whooing; waiting for the answer.</string>
+    <string name="bank_noti_review_booking_unknown_hint">No answer came back for this confirmation. Check in Whooing whether the entry exists: if it does, dismiss this row; if not, confirm again.</string>
     <string name="bank_noti_review_classification_progress">Classifying %1$d/%2$d</string>
     <string name="bank_noti_review_amount_format">%1$,d KRW</string>
     <string name="bank_noti_review_account_pair">%1$s ← %2$s</string>

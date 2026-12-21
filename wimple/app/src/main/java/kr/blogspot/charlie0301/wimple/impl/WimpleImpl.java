@@ -1216,12 +1216,27 @@ public class WimpleImpl implements IWimpleImpl {
 
     public boolean makeEntry(Long date, Account left, Account right,
                              String title, Double amount, String memo) {
+        return makeEntry(date, left, right, title, amount, memo, null);
+    }
+
+    /** Result of one {@link #makeEntry(Long, Account, Account, String, Double, String, MakeEntryCallback)} call. */
+    public interface MakeEntryCallback {
+        /** Called on the request's background thread. */
+        void onResult(boolean status, String entryDate);
+    }
+
+    /**
+     * makeEntry whose result goes to {@code callback} instead of the global response listener,
+     * so a caller that outlives the screen it started on (review-queue confirm) still hears back.
+     */
+    public boolean makeEntry(Long date, Account left, Account right,
+                             String title, Double amount, String memo, MakeEntryCallback callback) {
         if (!isInitializedFinished()) {
             Log.e(LOG_TAG, "[makeEntry] Initialization is on progressing.");
             return false;
         }
 
-        return em.makeEntry(defaultSectionID, date, left, right, title, amount, memo);
+        return em.makeEntry(defaultSectionID, date, left, right, title, amount, memo, callback);
     }
 
     public boolean modifyEntry(String entryID, String date, Account left, Account right,

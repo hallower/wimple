@@ -183,10 +183,16 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
         return true
     }
 
+    /**
+     * With [callback], the result goes to that callback only (on the request thread) and not
+     * to the global response listener — for callers that outlive the screen that started the
+     * request (the review queue's one-tap confirm).
+     */
     fun makeEntry(sectionID: String, date: Long?, left: Account, right: Account,
-                  title: String, amount: Double?, memo: String): Boolean {
+                  title: String, amount: Double?, memo: String,
+                  callback: WimpleImpl.MakeEntryCallback? = null): Boolean {
 
-        PostEntryTaskThread(sectionID, date, left, right, title, amount, memo).start()
+        PostEntryTaskThread(sectionID, date, left, right, title, amount, memo, callback).start()
         return true
     }
 
@@ -311,7 +317,13 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
     }
 
     private inner class PostEntryTaskThread(val sectionID: String, val date: Long?, val left: Account, val right: Account,
-                                            val title: String, val amount: Double?, val memo: String) : Thread() {
+                                            val title: String, val amount: Double?, val memo: String,
+                                            val callback: WimpleImpl.MakeEntryCallback?) : Thread() {
+
+        private fun report(status: Boolean, entryDate: String) {
+            if (callback != null) callback.onResult(status, entryDate)
+            else wimpl.sm(CommandID.CMD_POST_ENTRY, if (status) 1 else 0, 0, entryDate)
+        }
 
         override fun run() {
 
@@ -322,14 +334,14 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
             val json = wimpl.invokeRESTAPI(HTTPMethod.POST, Path.ENTRIES_LATEST, path)
             if (null == json) {
                 Log.e(LOG_TAG, "[PostEntry] Error response - null returned")
-                wimpl.sm(CommandID.CMD_POST_ENTRY, 0, 0, "")
+                report(false, "")
                 return
             }
 
             try {
                 if (!json.optString("code").startsWith("2")) {
                     Log.e(LOG_TAG, "[PostEntry] Error response - " + json.getString("message"))
-                    wimpl.sm(CommandID.CMD_POST_ENTRY, 0, 0, "")
+                    report(false, "")
                     return
                 }
 
@@ -338,11 +350,15 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
                 val row = results.getJSONObject(0)
 
                 Log.d(LOG_TAG, "[PostEntry] Providing response")
-                wimpl.sm(CommandID.CMD_POST_ENTRY, 1, 0, row.getString("entry_date"))
+                report(true, row.getString("entry_date"))
 
             } catch (e: JSONException) {
                 Log.e(LOG_TAG, "[PostEntry] Error response - null returned")
-                wimpl.sm(CommandID.CMD_POST_ENTRY, 0, 0, "")
+                report(false, "")
+            } catch (t: Throwable) {
+                // A callback caller must always hear back, or its row stays "booking" forever.
+                Log.e(LOG_TAG, "[PostEntry] unexpected failure", t)
+                report(false, "")
             }
 
         }
