@@ -7,6 +7,7 @@ import android.widget.Toast
 import kr.blogspot.charlie0301.wimple.impl.BankNotificationClassifier
 import kr.blogspot.charlie0301.wimple.impl.IWimpleResponseListener
 import kr.blogspot.charlie0301.wimple.impl.LocalReviewQueue
+import kr.blogspot.charlie0301.wimple.impl.ShadowMode
 import kr.blogspot.charlie0301.wimple.impl.WimpleImpl
 import kr.blogspot.charlie0301.wimple.impl.db.ExtractionExampleDBHandler
 import kr.blogspot.charlie0301.wimple.impl.db.MerchantMappingDBHandler
@@ -228,6 +229,14 @@ class BankNotificationConfirmController(
                         ctx.item.text, kind, merchant, amount
                     )
                 }
+            }
+            // Issue #26 shadow mode (debug, dev toggle): score the rule engine against this booking.
+            if (ctx.partnerItem != null) {
+                ShadowMode.onMerged(activity, listOf(ctx.item.id, ctx.partnerItem.id),
+                    ctx.result.amount ?: 0.0, ctx.lAcc, ctx.rAcc)
+            } else {
+                ShadowMode.onBooked(activity, ctx.item.id, ShadowMode.VIA_CONFIRM,
+                    kind, merchant, ctx.result.amount, ctx.lAcc, ctx.rAcc)
             }
             LocalReviewQueue.removeById(activity, ctx.item.id)
             ctx.partnerItem?.let {

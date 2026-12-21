@@ -1271,6 +1271,12 @@ object BankNotificationClassifier {
             Log.w(LOG_TAG, "classify failed for ${item.id}", t)
             Result(state = State.ERROR, engine = engine.wire)
         }
+        // Issue #26 shadow mode (debug builds, dev toggle): classify the same notification
+        // with the rule engine afterwards, on its own coroutine, so it can't delay or change
+        // this result. Only the main pass — the manual-entry re-run is not a new prediction.
+        if (engine == ClassifierEngine.AI && !skipMonthly && ShadowMode.isEnabled(ctx)) {
+            ShadowMode.launch(ctx, item, result)
+        }
         // Persist the run for the dev log regardless of outcome — the failure cases
         // (UNPARSED / ERROR) are exactly what we'd want to inspect to tune prompts.
         AiClassificationLog.record(
@@ -1294,7 +1300,8 @@ object BankNotificationClassifier {
         item: LocalReviewQueue.ReviewItem,
         stages: MutableList<AiClassificationLog.Stage>,
         skipMonthly: Boolean = false,
-        engine: ClassifierEngine = ClassifierEngine.AI
+        engine: ClassifierEngine = ClassifierEngine.AI,
+        mappingHandler: MerchantMappingDBHandler = MerchantMappingDBHandler(ctx)
     ): Result = withContext(Dispatchers.IO) {
         // Pre-filter: skip notifications that aren't transactions before any AI call.
         // The monitored bank apps interleave real transaction alerts with marketing,
@@ -1366,7 +1373,6 @@ object BankNotificationClassifier {
             ?.let { return@withContext it }
 
         // Step 2: mapping lookup.
-        val mappingHandler = MerchantMappingDBHandler(ctx)
         // RULE: exact → kind fallback → mapping key printed in the body (see ruleMappingLookup).
         val ruleHit = if (engine == ClassifierEngine.RULE) {
             ruleMappingLookup(mappingHandler, item, extracted, accounts)
@@ -1614,6 +1620,35 @@ object BankNotificationClassifier {
     }
 
     // -------------------- RULE engine (issue #26) --------------------
+
+    /**
+     * Shadow mode: the rule-engine cascade against [mappingHandler] (the shadow DB), with no
+     * dev-log record and no model call. Returns the result and the stages it logged.
+     */
+    /** The account list the cascade sees (shadow-mode learning checks merchants against it). */
+    internal fun currentAccounts(): Collection<Account> = environment.accounts()
+
+    internal suspend fun classifyShadow(
+        ctx: Context,
+        item: LocalReviewQueue.ReviewItem,
+        mappingHandler: MerchantMappingDBHandler
+    ): Pair<Result, List<AiClassificationLog.Stage>> {
+        val stages = mutableListOf<AiClassificationLog.Stage>()
+        val result = try {
+            applyCancellation(
+                item,
+                doClassify(ctx, item, stages, skipMonthly = false, engine = ClassifierEngine.RULE,
+                    mappingHandler = mappingHandler),
+                stages
+            ).copy(engine = ClassifierEngine.RULE.wire)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            Log.w(LOG_TAG, "shadow classify failed for ${item.id}", t)
+            Result(state = State.ERROR, engine = ClassifierEngine.RULE.wire)
+        }
+        return result to stages
+    }
 
     const val REASON_PREFILTER = "prefilter"
     const val REASON_EXTRACT_FAILED = "extract_failed"

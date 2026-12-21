@@ -1,6 +1,7 @@
 package kr.blogspot.charlie0301.wimple
 
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -9,6 +10,7 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceManager
 import kr.blogspot.charlie0301.wimple.impl.ClassifierEngineSelector
+import kr.blogspot.charlie0301.wimple.impl.ShadowMode
 
 class AboutSettingsFragment : PreferenceFragmentCompat() {
 
@@ -51,6 +53,12 @@ class AboutSettingsFragment : PreferenceFragmentCompat() {
 
         findPreference<Preference>(KEY_DEV_AI_LOG)?.setOnPreferenceClickListener {
             startActivity(Intent(context, AiClassificationLogActivity::class.java))
+            true
+        }
+
+        // Refresh the tally line after the toggle lands (the listener runs before the save).
+        findPreference<Preference>(ShadowMode.KEY_DEV_SHADOW)?.setOnPreferenceChangeListener { _, _ ->
+            view?.post { applyDevLogVisibility() }
             true
         }
 
@@ -99,7 +107,19 @@ class AboutSettingsFragment : PreferenceFragmentCompat() {
         // release builds never show it.
         findPreference<Preference>(ClassifierEngineSelector.KEY_DEV_FORCED_ENGINE)?.isVisible =
             flag && BuildConfig.DEBUG
+        // Shadow mode (issue #26): same rule. The summary shows the running tally.
+        findPreference<Preference>(ShadowMode.KEY_DEV_SHADOW)?.apply {
+            isVisible = flag && BuildConfig.DEBUG
+            if (isVisible) summary = shadowSummary(ctx)
+        }
     }
+
+    private fun shadowSummary(ctx: Context): String =
+        if (!ShadowMode.isEnabled(ctx) && ShadowMode.summary(ctx) == null) {
+            ctx.getString(R.string.dev_shadow_summary_off)
+        } else {
+            ShadowMode.summary(ctx) ?: ctx.getString(R.string.dev_shadow_summary_empty)
+        }
 
     companion object {
         const val KEY_DEV_AI_LOG = "pref_devAiLog"

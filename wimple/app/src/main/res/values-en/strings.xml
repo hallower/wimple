@@ -332,6 +332,10 @@
     <string name="dev_ai_log_title">AI classification log (dev)</string>
     <string name="dev_ai_log_summary">Recent bank-notification classifications with prompts and responses.</string>
     <string name="dev_classifier_engine_title">Classifier engine (dev)</string>
+    <string name="dev_shadow_title">History-based shadow test (dev)</string>
+    <string name="dev_shadow_summary_off">Records a history-based classification next to the AI one. The screen and learning are not affected.</string>
+    <string name="dev_shadow_summary_empty">Nothing recorded</string>
+    <string name="dev_shadow_summary_format">Recorded: %1$d, booked: %2$d · amount %3$s · auto %4$s · wrong %5$s · wrong when ready %6$s</string>
     <string name="dev_ai_log_unlock_remaining">%1$d more taps to unlock developer menu</string>
     <string name="dev_ai_log_unlock_done">Developer log menu unlocked.</string>
     <string name="dev_ai_log_activity_title">AI classification log</string>

@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 import kr.blogspot.charlie0301.wimple.impl.BankNotificationClassifier
 import kr.blogspot.charlie0301.wimple.impl.LearningDataCleanup
 import kr.blogspot.charlie0301.wimple.impl.LocalReviewQueue
+import kr.blogspot.charlie0301.wimple.impl.ShadowMode
 import kr.blogspot.charlie0301.wimple.impl.WimpleImpl
 import kr.blogspot.charlie0301.wimple.impl.util.DateFormatUtils
 import kr.blogspot.charlie0301.wimple.model.Item
@@ -107,6 +108,7 @@ class BankNotificationReviewActivity : AppCompatActivity() {
             AlertDialog.Builder(this)
                 .setMessage(R.string.bank_noti_review_delete_confirm)
                 .setPositiveButton(android.R.string.ok) { _, _ ->
+                    ShadowMode.onIgnored(this, item.id, ShadowMode.VIA_DELETE)
                     LocalReviewQueue.removeById(this, item.id)
                     refresh()
                 }
@@ -883,6 +885,7 @@ class BankNotificationReviewActivity : AppCompatActivity() {
             view.findViewById<Button>(R.id.btn_dismiss).setOnClickListener {
                 kr.blogspot.charlie0301.wimple.impl.AiLogConsentManager
                     .recordDismissal(this@BankNotificationReviewActivity)
+                ShadowMode.onIgnored(this@BankNotificationReviewActivity, item.id, ShadowMode.VIA_DISMISS)
                 LocalReviewQueue.removeById(this@BankNotificationReviewActivity, item.id)
                 refresh()
             }
@@ -924,6 +927,7 @@ class BankNotificationReviewActivity : AppCompatActivity() {
             }
             layout.visibility = View.VISIBLE
             dropBtn?.setOnClickListener {
+                ShadowMode.onIgnored(this@BankNotificationReviewActivity, item.id, ShadowMode.VIA_DROP_DUPLICATE)
                 LocalReviewQueue.removeById(this@BankNotificationReviewActivity, item.id)
                 refresh()
             }

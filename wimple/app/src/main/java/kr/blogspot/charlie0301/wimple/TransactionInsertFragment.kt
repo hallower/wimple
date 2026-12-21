@@ -24,6 +24,7 @@ import android.widget.TextView
 import kr.blogspot.charlie0301.wimple.databinding.FragmentTransactionInsertTabBinding
 import kr.blogspot.charlie0301.wimple.impl.BankNotificationClassifier
 import kr.blogspot.charlie0301.wimple.impl.LocalReviewQueue
+import kr.blogspot.charlie0301.wimple.impl.ShadowMode
 import kr.blogspot.charlie0301.wimple.impl.WimpleImpl
 import kr.blogspot.charlie0301.wimple.impl.db.ExtractionExampleDBHandler
 import kr.blogspot.charlie0301.wimple.impl.db.MerchantMappingDBHandler
@@ -374,6 +375,15 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
                     notiText, kind, finalMerchant, finalAmount,
                     notificationTitle = activeReviewNotificationTitle.orEmpty()
                 )
+            }
+            // Issue #26 shadow mode (debug, dev toggle): score the rule engine against this booking.
+            if (::leftAccountListAdapter.isInitialized && ::rightAccountListAdapter.isInitialized) {
+                val left = leftAccountListAdapter.selected
+                val right = rightAccountListAdapter.selected
+                if (left != null && right != null) {
+                    ShadowMode.onBooked(ctx, itemId, ShadowMode.VIA_MANUAL, kind, finalMerchant,
+                        amountValue.takeIf { it > 0.0 }, left, right, activeReviewPartnerItemId)
+                }
             }
             LocalReviewQueue.removeById(ctx, itemId)
             activeReviewPartnerItemId?.let {

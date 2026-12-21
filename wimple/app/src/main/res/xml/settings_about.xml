@@ -35,4 +35,13 @@
         android:title="@string/dev_classifier_engine_title"
         app:useSimpleSummaryProvider="true" />
 
+    <!-- Issue #26 shadow mode: debug builds only. Also classifies each notification with the
+         rule engine and scores it against the booking (wimple_shadow.db); no effect on the
+         AI result. The summary is filled in by AboutSettingsFragment. -->
+    <CheckBoxPreference
+        app:iconSpaceReserved="false"
+        android:defaultValue="false"
+        android:key="pref_devShadowRule"
+        android:title="@string/dev_shadow_title" />
+
 </PreferenceScreen>

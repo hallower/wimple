@@ -350,6 +350,10 @@
     <string name="dev_ai_log_title">AI 인식 로그 (개발용)</string>
     <string name="dev_ai_log_summary">최근 은행 알림 분류 결과와 프롬프트/응답을 표시합니다.</string>
     <string name="dev_classifier_engine_title">분류 엔진 (개발용)</string>
+    <string name="dev_shadow_title">확정 기반 섀도 테스트 (개발용)</string>
+    <string name="dev_shadow_summary_off">AI 분류와 함께 확정 내역 기반 분류를 기록만 합니다. 화면과 학습에는 영향이 없습니다.</string>
+    <string name="dev_shadow_summary_empty">기록 없음</string>
+    <string name="dev_shadow_summary_format">기록 %1$d건, 입력 %2$d건 · 금액 정확도 %3$s · 자동 분류 %4$s · 오분류 %5$s · 준비됨 오분류 %6$s</string>
     <string name="dev_ai_log_unlock_remaining">개발자 모드 활성화까지 %1$d번</string>
     <string name="dev_ai_log_unlock_done">AI 인식 로그 메뉴를 활성화했습니다.</string>
     <string name="dev_ai_log_activity_title">AI 인식 로그</string>

@@ -1,6 +1,7 @@
 package kr.blogspot.charlie0301.wimple.impl
 
 import android.content.Context
+import androidx.preference.PreferenceManager
 import kotlinx.coroutines.runBlocking
 import kr.blogspot.charlie0301.wimple.impl.db.ExtractionExampleDBHandler
 import kr.blogspot.charlie0301.wimple.impl.db.MerchantMappingDBHandler
@@ -48,7 +49,12 @@ class GoldenReplayTest {
         BankNotificationClassifier.environment = BankNotificationClassifier.WimpleEnvironment
         BankNotificationClassifier.modelGateway = { null }
         BankNotificationClassifier.clock = { System.currentTimeMillis() }
+        setShadow(false)
     }
+
+    private fun setShadow(on: Boolean) =
+        PreferenceManager.getDefaultSharedPreferences(ctx).edit()
+            .putBoolean(ShadowMode.KEY_DEV_SHADOW, on).commit()
 
     @Test
     fun curatedDataset_aiResultsAndPromptsUnchanged() {
@@ -63,11 +69,32 @@ class GoldenReplayTest {
         replay(fixture, File("src/test/golden-local/ai_replay.expected.json"))
     }
 
+    // Issue #26 stage 2: the shadow rule-engine pass, run inline right after each AI pass,
+    // must change neither the AI result nor the prompts (any model call it made would show up
+    // in the recorded prompt list).
+
+    @Test
+    fun curatedDataset_withShadowMode_aiResultsAndPromptsUnchanged() {
+        replay(File("src/test/resources/golden/ai_replay.json"),
+            File("src/test/resources/golden/ai_replay.expected.json"), shadow = true)
+    }
+
+    @Test
+    fun localDeviceDataset_withShadowMode_aiResultsAndPromptsUnchanged() {
+        val fixture = File("src/test/golden-local/ai_replay.json")
+        assumeTrue("no local golden dataset", fixture.exists())
+        replay(fixture, File("src/test/golden-local/ai_replay.expected.json"), shadow = true)
+    }
+
     // -------------------- harness --------------------
 
-    private fun replay(fixtureFile: File, expectedFile: File) {
+    private fun replay(fixtureFile: File, expectedFile: File, shadow: Boolean = false) {
         val fixture = JSONObject(fixtureFile.readText(Charsets.UTF_8))
         seed(fixture)
+        ShadowMode.mappings(ctx).clear()
+        ShadowMode.evals(ctx).clear()
+        ShadowMode.launcher = { block -> runBlocking { block() } }
+        setShadow(shadow)
 
         val actual = JSONObject()
         val cases = fixture.getJSONArray("cases")
@@ -76,7 +103,13 @@ class GoldenReplayTest {
             actual.put(c.getString("name"), runCase(c))
         }
 
+        // With shadow on, every case left a rule-engine prediction; with it off, none.
+        val predictions = ShadowMode.evals(ctx).findAll().size
+        if (shadow) assertTrue("no shadow predictions recorded", predictions > 0)
+        else assertEquals(0, predictions)
+
         if (System.getenv("GOLDEN_RECORD") == "1") {
+            if (shadow) return
             expectedFile.parentFile?.mkdirs()
             expectedFile.writeText(actual.toString(2), Charsets.UTF_8)
             return

@@ -110,6 +110,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat(), IWimpleFragment {
                 kr.blogspot.charlie0301.wimple.impl.AiClassificationLog.clear(ctx)
                 kr.blogspot.charlie0301.wimple.impl.db.MerchantMappingDBHandler(ctx).clear()
                 kr.blogspot.charlie0301.wimple.impl.db.ExtractionExampleDBHandler(ctx).clear()
+                kr.blogspot.charlie0301.wimple.impl.ShadowMode.clear(ctx)
             }
 
             val intent = Intent(context, SplashScreenActivity::class.java)

@@ -22,7 +22,7 @@ import java.text.Normalizer
  * `INSERT OR REPLACE` would reset hit_count, so [upsert] does an UPDATE-then-INSERT inside a
  * transaction. SQLite's `INSERT ... ON CONFLICT DO UPDATE` is API 28+ only and minSdk is 26.
  */
-class MerchantMappingDBHandler(context: Context) {
+class MerchantMappingDBHandler(context: Context, dbName: String = DB_NAME) {
 
     data class Mapping(
         val merchantNorm: String,
@@ -35,7 +35,9 @@ class MerchantMappingDBHandler(context: Context) {
         val hitCount: Int
     )
 
-    private val helper = Helper(context.applicationContext)
+    // dbName: issue #26 shadow mode keeps its own mapping table in ShadowEvalDBHandler.DB_NAME
+    // so rule-engine learning on an AI phone never touches the real mappings.
+    private val helper = Helper(context.applicationContext, dbName)
 
     /**
      * Insert a new mapping or, if (merchantNorm, kind) already exists, overwrite the account
@@ -183,9 +185,15 @@ class MerchantMappingDBHandler(context: Context) {
         hitCount = c.getInt(c.getColumnIndexOrThrow(COL_HIT_COUNT))
     )
 
-    private class Helper(ctx: Context) : SQLiteOpenHelper(ctx, DB_NAME, null, DB_VERSION) {
+    private class Helper(ctx: Context, name: String) : SQLiteOpenHelper(ctx, name, null, DB_VERSION) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(CREATE_TABLE)
+        }
+
+        // The shadow DB file is shared with ShadowEvalDBHandler: whichever helper opens it
+        // first runs onCreate, so each one also creates its own table on open.
+        override fun onOpen(db: SQLiteDatabase) {
+            if (!db.isReadOnly) db.execSQL(CREATE_TABLE)
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
