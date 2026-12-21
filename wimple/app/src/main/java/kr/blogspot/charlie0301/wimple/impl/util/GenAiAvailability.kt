@@ -93,6 +93,9 @@ object GenAiAvailability {
         FeatureStatus.DOWNLOADABLE -> Status.DOWNLOADABLE
         FeatureStatus.DOWNLOADING -> Status.DOWNLOADING
         FeatureStatus.UNAVAILABLE -> Status.UNAVAILABLE
-        else -> Status.UNKNOWN
+        // An answer this build doesn't know can't be used: treat it as no AI (issue #26: the
+        // device then classifies from confirmed entries) instead of leaving the status
+        // "not checked yet", which would keep the AI engine on a phone that can't run it.
+        else -> Status.UNAVAILABLE
     }
 }

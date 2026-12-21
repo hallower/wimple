@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import kr.blogspot.charlie0301.wimple.impl.db.ExtractionExampleDBHandler
 import kr.blogspot.charlie0301.wimple.impl.db.MerchantMappingDBHandler
 import kr.blogspot.charlie0301.wimple.impl.util.DateFormatUtils
+import kr.blogspot.charlie0301.wimple.impl.util.GenAiAvailability
 import kr.blogspot.charlie0301.wimple.model.Account
 import kr.blogspot.charlie0301.wimple.model.Entry
 import kr.blogspot.charlie0301.wimple.model.Item
@@ -1287,9 +1288,9 @@ object BankNotificationClassifier {
     ): Result {
         val started = System.currentTimeMillis()
         val stages = mutableListOf<AiClassificationLog.Stage>()
-        val result = try {
-            applyCancellation(item, doClassify(ctx, item, stages, skipMonthly, engine), stages)
-                .copy(engine = engine.wire)
+        suspend fun runWith(e: ClassifierEngine): Result = try {
+            applyCancellation(item, doClassify(ctx, item, stages, skipMonthly, e), stages)
+                .copy(engine = e.wire)
         } catch (c: CancellationException) {
             // The review screen cancels the in-flight pass on pause / retry. A cancelled run
             // is NOT a failure — rethrow so it isn't recorded as a State.ERROR log entry. (This
@@ -1299,12 +1300,26 @@ object BankNotificationClassifier {
             throw c
         } catch (t: Throwable) {
             Log.w(LOG_TAG, "classify failed for ${item.id}", t)
-            Result(state = State.ERROR, engine = engine.wire)
+            Result(state = State.ERROR, engine = e.wire)
+        }
+        var result = runWith(engine)
+        // Issue #26: a phone whose model is still downloading (or never finishes) gets no
+        // answer from the AI engine. Classify that row from confirmed entries instead of
+        // leaving it failed. Phones with the model ready (AVAILABLE) never take this path.
+        if (engine == ClassifierEngine.AI && aiModelNotReady(ctx, stages)) {
+            stages.add(
+                AiClassificationLog.Stage(
+                    "engine_fallback",
+                    "status=${GenAiAvailability.check(ctx)}",
+                    "model gave no answer; classified with the rule engine"
+                )
+            )
+            result = runWith(ClassifierEngine.RULE)
         }
         // Issue #26 shadow mode (debug builds, dev toggle): classify the same notification
         // with the rule engine afterwards, on its own coroutine, so it can't delay or change
         // this result. Only the main pass — the manual-entry re-run is not a new prediction.
-        if (engine == ClassifierEngine.AI && !skipMonthly && ShadowMode.isEnabled(ctx)) {
+        if (result.engine == ClassifierEngine.AI.wire && !skipMonthly && ShadowMode.isEnabled(ctx)) {
             ShadowMode.launch(ctx, item, result)
         }
         // Persist the run for the dev log regardless of outcome — the failure cases
@@ -1323,6 +1338,17 @@ object BankNotificationClassifier {
             )
         )
         return result
+    }
+
+    /**
+     * The AI run got no answer from the model (extraction response null) on a phone whose
+     * model is not ready yet. Not used on AVAILABLE phones, so their results never change.
+     */
+    private fun aiModelNotReady(ctx: Context, stages: List<AiClassificationLog.Stage>): Boolean {
+        val status = GenAiAvailability.check(ctx)
+        if (status != GenAiAvailability.Status.DOWNLOADABLE &&
+            status != GenAiAvailability.Status.DOWNLOADING) return false
+        return stages.any { it.label == "extract" && it.response == null }
     }
 
     private suspend fun doClassify(

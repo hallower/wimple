@@ -43,11 +43,19 @@ object LocalReviewSuggestion {
      */
     private const val KEY_PENDING_ENABLE = "local_review_suggestion_pending_enable"
 
+    /** Issue #26: set once the suggestion has been settled under the rule-engine rules. */
+    private const val KEY_RULE_PITCHED = "local_review_suggestion_rule_pitched"
+
     fun showIfNeeded(activity: AppCompatActivity) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
         val currentVersion = BuildConfig.VERSION_CODE
         val lastShownVersion = prefs.getInt(KEY_LAST_VERSION, 0)
-        if (lastShownVersion >= currentVersion) return
+        val status = GenAiAvailability.check(activity)
+        // Issue #26: builds before the rule engine marked the version as shown on phones
+        // without AI without asking. Pitch those phones once, even within the same version.
+        val rulePitchPending = !prefs.getBoolean(KEY_RULE_PITCHED, false) &&
+            (status == GenAiAvailability.Status.UNAVAILABLE || status == GenAiAvailability.Status.UNKNOWN)
+        if (lastShownVersion >= currentVersion && !rulePitchPending) return
 
         // Already on? Mark the version so we don't repeatedly re-evaluate, then bail.
         if (prefs.getBoolean(BankNotificationListener.KEY_BANK_NOTI_LOCAL_REVIEW, false)) {
@@ -55,7 +63,7 @@ object LocalReviewSuggestion {
             return
         }
 
-        when (GenAiAvailability.check(activity)) {
+        when (status) {
             GenAiAvailability.Status.UNKNOWN -> {
                 // First-time launch with no cached availability yet. Kick off a refresh and
                 // re-enter once it lands. Refresh's onComplete fires on Main; activity may
@@ -70,6 +78,8 @@ object LocalReviewSuggestion {
             }
             // Issue #26: every device gets the pitch — AI phones classify with Gemini Nano, the
             // rest from confirmed entries. The dialog's "이 기기" line says which.
+            // Past the version gate only for a new version or the one-time pitch on a phone
+            // without AI (rulePitchPending), so showing here is right in both cases.
             else -> showDialog(activity, prefs, currentVersion)
         }
     }
@@ -195,6 +205,6 @@ object LocalReviewSuggestion {
     }
 
     private fun markShown(prefs: SharedPreferences, version: Int) {
-        prefs.edit().putInt(KEY_LAST_VERSION, version).apply()
+        prefs.edit().putInt(KEY_LAST_VERSION, version).putBoolean(KEY_RULE_PITCHED, true).apply()
     }
 }
