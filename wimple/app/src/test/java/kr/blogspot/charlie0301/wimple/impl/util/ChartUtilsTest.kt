@@ -24,6 +24,26 @@ class ChartUtilsTest {
         assertEquals(1600.0, s.sumOf { it.second }, 0.0)
     }
 
+    /**
+     * Seventeen spending items of about the same size: none was a tenth of the largest or
+     * less, so all seventeen were drawn and their names lay on top of each other.
+     */
+    @Test
+    fun manySlicesOfAboutTheSameSize_areCutDownToTheLargest_andNothingGoesMissing() {
+        val s = slices("가" to 150.0, "나" to 70.0, "다" to 140.0, "라" to 60.0, "마" to 120.0, "바" to 50.0,
+            "사" to 110.0, "아" to 40.0, "자" to 75.0, "차" to 74.0, "카" to 30.0)
+        assertEquals(listOf("가" to 150.0, "다" to 140.0, "마" to 120.0, "사" to 110.0, "자" to 75.0, "차" to 74.0,
+            "기타" to 250.0), s)
+        assertEquals(919.0, s.sumOf { it.second }, 0.0)
+    }
+
+    @Test
+    fun oneSliceTooMany_keepsItsOwnName() {
+        val s = slices("가" to 7.0, "나" to 6.0, "다" to 5.0, "라" to 4.0, "마" to 3.0, "바" to 2.0, "사" to 1.5)
+        assertEquals(7, s.size)
+        assertEquals("사" to 1.5, s.last())
+    }
+
     @Test
     fun aSingleSmallSlice_keepsItsOwnName() {
         // Saving against debt: a small debt is still the debt, not "other".
