@@ -6,6 +6,9 @@ import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
+import android.widget.TextView;
+
+import androidx.core.view.ViewCompat;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -26,8 +29,48 @@ public class EntryItemListAdapter extends BaseAdapter {
 
     private List<Item> items = new ArrayList<>();
 
+    /**
+     * What the list shows of {@link #items}, as of the last notifyDataSetChanged(). With the
+     * monthly items folded, one of them stands for all: its row is their heading alone.
+     */
+    private List<Item> shown = new ArrayList<>();
+    private boolean monthlyFolded = false;
+    private Runnable onMonthlyHeading = null;
+
     public EntryItemListAdapter(Context context) {
         mContext = context;
+    }
+
+    /** Takes effect with the next notifyDataSetChanged(). */
+    public void setMonthlyFolded(boolean folded) {
+        monthlyFolded = folded;
+    }
+
+    public boolean isMonthlyFolded() {
+        return monthlyFolded;
+    }
+
+    /** A tap on the heading of the monthly items. */
+    public void setOnMonthlyHeading(Runnable listener) {
+        onMonthlyHeading = listener;
+    }
+
+    /** The row is the heading of the folded monthly items, and no item to open or delete. */
+    public boolean isFoldedHeading(int position) {
+        return monthlyFolded && !(shown.get(position) instanceof Entry);
+    }
+
+    @Override
+    public void notifyDataSetChanged() {
+        shown = new ArrayList<>(items.size());
+        for (int i = 0; i < items.size(); i++) {
+            Item item = items.get(i);
+            // The last, nearest one: paging back starts from the day of the last row.
+            boolean folded = monthlyFolded && !(item instanceof Entry)
+                    && i + 1 < items.size() && !(items.get(i + 1) instanceof Entry);
+            if (!folded) shown.add(item);
+        }
+        super.notifyDataSetChanged();
     }
 
     public void addItem(Item it) {
@@ -142,7 +185,8 @@ public class EntryItemListAdapter extends BaseAdapter {
         }
     }
 
-    public List<Item> getRows() {
+    /** Everything the list holds, the folded items too. */
+    public List<Item> getAllItems() {
         return new ArrayList<>(items);
     }
 
@@ -151,11 +195,19 @@ public class EntryItemListAdapter extends BaseAdapter {
     }
 
     public int getCount() {
-        return items.size();
+        return shown.size();
     }
 
     public Object getItem(int position) {
-        return items.get(position);
+        return shown.get(position);
+    }
+
+    /** Where the list shows an entry, -1 when it does not. */
+    public int positionOf(String entryId) {
+        for (int i = 0; i < shown.size(); i++) {
+            if (shown.get(i) instanceof Entry && shown.get(i).getId().equals(entryId)) return i;
+        }
+        return -1;
     }
 
     public long getItemId(int position) {
@@ -164,29 +216,53 @@ public class EntryItemListAdapter extends BaseAdapter {
 
     public View getView(int position, View convertView, ViewGroup parent) {
 
-        Item item = items.get(position);
-        String heading = startsGroup(position) ? headingOf(position) : null;
+        Item item = shown.get(position);
+        boolean hasHeading = startsGroup(position);
 
-        if (null == convertView) {
-
-            return new EntryItemView(mContext, item, heading);
-        } else {
-
-            EntryItemView itemView = (EntryItemView) convertView;
-            if (!itemView.setData(item, heading))
-                itemView = new EntryItemView(mContext, item, heading);
-            return itemView;
+        EntryItemView itemView = (EntryItemView) convertView;
+        if (null == itemView || !itemView.setData(item, hasHeading, isFoldedHeading(position))) {
+            itemView = new EntryItemView(mContext);
+            itemView.setData(item, hasHeading, isFoldedHeading(position));
         }
+        if (hasHeading) bindHeading(itemView.getHeading(), position);
+        return itemView;
+    }
+
+    /** Makes [view] the heading of the group the row belongs to. */
+    public void bindHeading(TextView view, int position) {
+        Item item = shown.get(position);
+        boolean monthly = !(item instanceof Entry);
+        long now = System.currentTimeMillis();
+        String text = monthly ? monthlyHeading(now) : heading(mContext, item, now);
+        if (!text.contentEquals(view.getText())) view.setText(text);
+
+        // The heading of the monthly items folds and unfolds them, and is as tall as a button.
+        int icon = !monthly ? 0 : monthlyFolded ? R.drawable.ic_expand_more : R.drawable.ic_expand_less;
+        view.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, icon, 0);
+        view.setMinimumHeight(monthly ? mContext.getResources().getDimensionPixelSize(R.dimen.list_heading_button) : 0);
+        view.setOnClickListener(monthly ? v -> { if (onMonthlyHeading != null) onMonthlyHeading.run(); } : null);
+        // Without a listener too: the tap must not open the entry under it.
+        view.setClickable(true);
+        ViewCompat.setStateDescription(view, !monthly ? null
+                : mContext.getString(monthlyFolded ? R.string.list_monthly_folded : R.string.list_monthly_unfolded));
+    }
+
+    /** How many there are, and how many are due by today: folded, those would go unseen. */
+    private String monthlyHeading(long now) {
+        int count = 0;
+        int due = 0;
+        for (Item item : items) {
+            if (item instanceof Entry) continue;
+            count++;
+            if (item.getDate() < now) due++;
+        }
+        return due == 0 ? mContext.getString(R.string.list_heading_monthly, count)
+                : mContext.getString(R.string.list_heading_monthly_due, count, due);
     }
 
     /** Whether the row is the first of its group, the one that carries the heading. */
     public boolean startsGroup(int position) {
-        return 0 == position || !groupOf(items.get(position)).equals(groupOf(items.get(position - 1)));
-    }
-
-    /** The heading of the group the row belongs to. */
-    public String headingOf(int position) {
-        return heading(mContext, items.get(position), System.currentTimeMillis());
+        return 0 == position || !groupOf(shown.get(position)).equals(groupOf(shown.get(position - 1)));
     }
 
     /** Rows of one group stand under one heading: an entry's day, or all monthly items. */
@@ -198,9 +274,7 @@ public class EntryItemListAdapter extends BaseAdapter {
         return dot < 0 ? day : day.substring(0, dot);
     }
 
-    static String heading(Context context, Item item, long now) {
-        if (!(item instanceof Entry)) return context.getString(R.string.list_heading_monthly);
-
+    private static String heading(Context context, Item item, long now) {
         Calendar day = Calendar.getInstance();
         day.setTimeInMillis(item.getDate());
         Calendar today = Calendar.getInstance();

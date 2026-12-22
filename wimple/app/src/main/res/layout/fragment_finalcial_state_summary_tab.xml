@@ -51,13 +51,24 @@
                 android:padding="8dp">
 
                 <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="60dp"
+                    android:layout_alignParentStart="true"
+                    android:layout_marginStart="4dp"
+                    android:gravity="center"
+                    android:text="@string/title_net_worth"
+                    android:textColor="@color/md_theme_on_surface_variant"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
                     android:id="@+id/as_sum_value"
                     android:gravity="end|center_vertical"
                     android:layout_width="match_parent"
                     android:layout_height="60dp"
                     android:layout_alignParentEnd="true"
                     android:layout_centerVertical="true"
-                    android:layout_marginStart="32dp"
+                    android:layout_marginStart="88dp"
                     android:text="..."
                     android:textAlignment="textEnd"
                     android:textColor="@color/md_theme_on_surface"

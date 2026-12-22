@@ -114,6 +114,7 @@
         <item name="android:textColor">@color/md_theme_on_surface_variant</item>
         <item name="android:textSize">13sp</item>
         <item name="android:textStyle">bold</item>
+        <item name="android:gravity">center_vertical</item>
     </style>
 
 </resources>

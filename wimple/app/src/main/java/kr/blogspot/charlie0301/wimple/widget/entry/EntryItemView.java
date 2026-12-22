@@ -32,6 +32,8 @@ public class EntryItemView extends LinearLayout {
     private TextView right = null;
     private TextView heading = null;
     private View dateSpace = null;
+    private View content = null;
+    private View headingLine = null;
 
     public EntryItemView(Context context) {
         super(context);
@@ -51,22 +53,24 @@ public class EntryItemView extends LinearLayout {
         right = (TextView) findViewById(R.id.entry_item_right);
         heading = (TextView) findViewById(R.id.entry_item_heading);
         dateSpace = findViewById(R.id.entry_item_date_space);
+        content = findViewById(R.id.entry_background);
+        headingLine = findViewById(R.id.entry_item_heading_line);
     }
 
-    public EntryItemView(Context context, Item item, String heading) {
-        this(context);
-        setData(item, heading);
+    /** What the rows from this one on have in common; filled in by the list. */
+    public TextView getHeading() {
+        return heading;
     }
 
-
-    /** [headingText]: what the rows from this one on have in common, null inside a group. */
-    public boolean setData(Item item, String headingText) {
+    /** [hasHeading]: the row is the first of its group. [headingOnly]: the group is folded. */
+    public boolean setData(Item item, boolean hasHeading, boolean headingOnly) {
 
         if (null == date)
             return false;
 
-        heading.setVisibility(null == headingText ? View.GONE : View.VISIBLE);
-        heading.setText(headingText);
+        heading.setVisibility(hasHeading ? View.VISIBLE : View.GONE);
+        content.setVisibility(headingOnly ? View.GONE : View.VISIBLE);
+        headingLine.setVisibility(headingOnly ? View.VISIBLE : View.GONE);
 
         // An entry has its day in the heading; monthly items come under one, each with its own.
         int dateShown = item instanceof Entry ? View.GONE : View.VISIBLE;

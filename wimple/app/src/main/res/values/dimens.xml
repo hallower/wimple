@@ -30,4 +30,5 @@
     <!-- Inner chip / title-pill height inside a list-item row (asset name pill, transaction
          L/R account chips). Smaller than the row itself so the row keeps top/bottom padding. -->
     <dimen name="list_item_chip_height">32dp</dimen>
+    <dimen name="list_heading_button">48dp</dimen>
 </resources>

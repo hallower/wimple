@@ -60,13 +60,13 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
 
     internal fun place(): Place? {
         val list = _binding?.entryListView ?: return null
-        val rows = entryAdapter.rows
         val first = list.firstVisiblePosition
         // Rows that are no entries come anew with every answer and are no place to hold on to.
         val visible = (0 until list.childCount).mapNotNull { i ->
-            (rows.getOrNull(first + i) as? Entry)?.let { it.id to list.getChildAt(i).top }
+            if (first + i >= entryAdapter.count) null
+            else (entryAdapter.getItem(first + i) as? Entry)?.let { it.id to list.getChildAt(i).top }
         }
-        return Place(rows, if (first == 0 && (list.getChildAt(0)?.top ?: 0) >= 0) emptyList() else visible)
+        return Place(entryAdapter.allItems, if (first == 0 && (list.getChildAt(0)?.top ?: 0) >= 0) emptyList() else visible)
     }
 
     private fun resume(place: Place) {
@@ -77,10 +77,20 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
         place.changedDays.forEach { refreshRange(it, DateFormatUtils.getServerDateString(it, -1)) }
     }
 
+    private fun foldMonthly(folded: Boolean) {
+        PreferenceManager.getDefaultSharedPreferences(requireContext()).edit()
+            .putBoolean(KEY_MONTHLY_FOLDED, folded).apply()
+        entryAdapter.isMonthlyFolded = folded
+        heldEntry = null
+        showRows()
+        // Folded from among them, by the heading that stays in view.
+        if (folded) binding.entryListView.setSelection(0)
+    }
+
     private fun showRows() {
         entryAdapter.notifyDataSetChanged()
         val (id, top) = heldEntry ?: return
-        val position = entryAdapter.rows.indexOfFirst { it is Entry && it.id == id }
+        val position = entryAdapter.positionOf(id)
         if (position >= 0) _binding?.entryListView?.setSelectionFromTop(position, top)
     }
 
@@ -97,8 +107,7 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
             pinned.visibility = View.INVISIBLE
             return
         }
-        val text = entryAdapter.headingOf(first)
-        if (pinned.text.toString() != text) pinned.text = text
+        entryAdapter.bindHeading(pinned, first)
         pinned.visibility = View.VISIBLE
         val next = binding.entryListView.getChildAt(1)
         val room = if (next != null && first + 1 < entryAdapter.count && entryAdapter.startsGroup(first + 1)) next.top else Int.MAX_VALUE
@@ -203,6 +212,10 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
 
         entryAdapter = EntryItemListAdapter(context)
+        val prefs = PreferenceManager.getDefaultSharedPreferences(requireContext())
+        // Folded at first: they filled the screen, and what was just booked was below it.
+        entryAdapter.isMonthlyFolded = prefs.getBoolean(KEY_MONTHLY_FOLDED, true)
+        entryAdapter.setOnMonthlyHeading { foldMonthly(!entryAdapter.isMonthlyFolded) }
         // A new, empty list: paging starts again from the newest month.
         isAllOldActivityFetched = false
         emptyBelow = ""
@@ -240,6 +253,10 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
         })
 
         binding.entryListView.setOnDataSelectionListener { _, _, position, _ ->
+            if (entryAdapter.isFoldedHeading(position)) {
+                foldMonthly(false)
+                return@setOnDataSelectionListener
+            }
             val item = entryAdapter.getItem(position) as Item
             if(item is Entry){
                 WimpleActivity.sm(CommandID.MODIFY_ENTRY, item)
@@ -523,6 +540,7 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
         if (v.id == R.id.entry_list_view) {
             val lv = v as ItemListView
             val acmi = menuInfo as AdapterContextMenuInfo
+            if (entryAdapter.isFoldedHeading(acmi.position)) return
             val item = lv.getItemAtPosition(acmi.position) as Item
             // The row pressed, kept as it is: the list can be refilled while the menu is open
             // (the server's answer, monthly items), and the position then names another row.
@@ -587,6 +605,8 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
     companion object {
 
         private const val LOG_TAG = "TransactionFragment"
+
+        private const val KEY_MONTHLY_FOLDED = "list_monthly_folded"
 
         /** Empty months in a row, going back, before the list counts as complete. */
         private const val MAX_EMPTY_MONTHS = 6

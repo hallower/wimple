@@ -115,6 +115,8 @@
     <string name="title_saving">자산</string>
     <string name="title_debt">부채</string>
     <string name="title_income">수익</string>
+    <string name="title_net_worth">순자산</string>
+    <string name="title_net_income">순수익</string>
     <string name="title_expense">지출</string>
     <string name="title_adjust">조정</string>
     <string name="title_group">그룹</string>
@@ -135,7 +137,10 @@
     <string name="update_old_items">이전 거래내역을 가져옵니다.</string>
     <string name="update_as_date">최신 데이터로 업데이트 합니다.</string>
     <!-- Headings in the list of entries. -->
-    <string name="list_heading_monthly">예정된 월별 거래</string>
+    <string name="list_heading_monthly">예정된 월별 거래 %1$d건</string>
+    <string name="list_heading_monthly_due">예정된 월별 거래 %1$d건 · 오늘까지 %2$d건</string>
+    <string name="list_monthly_folded">접힘</string>
+    <string name="list_monthly_unfolded">펼쳐짐</string>
     <string name="list_heading_today">%1$s · 오늘</string>
     <string name="list_heading_yesterday">%1$s · 어제</string>
     <!-- Column titles of the income and expense tables. -->

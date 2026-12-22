@@ -388,9 +388,26 @@ class TransactionScreensTest {
         assertTrue(body, body.contains("entry_date=$yesterday"))
         assertFalse(fake.requested("POST", "api/entries/latest.json_array"))
 
+        // Changed, the entry is seen in the list it was opened from, not an empty form.
         drainUntil { activity.snackbarText() == app.getString(R.string.modify_success) }
+        idleMain()
+        drainUntil { activity.listFragment().isAdded && activity.entryList().adapter.count > 0 }
+        go(activity, R.id.menu_transaction_insert)
         assertEquals("", activity.title().text.toString())
         assertEquals(app.getString(R.string.mode_entry_insert), activity.submit().text.toString())
+    }
+
+    /** The day of an old entry read as one of this year. */
+    @Test
+    fun aDayOfAnotherYear_isShownWithItsYear() {
+        val activity = openForm()
+        val shown = { activity.findViewById<TextView>(R.id.insert_date).text.toString() }
+        val year = Calendar.getInstance().get(Calendar.YEAR)
+        assertFalse(shown(), shown().contains("$year"))
+
+        WimpleActivity.sm(CommandID.MODIFY_ENTRY, Entry(JSONObject(entryRow("e1", "${year - 1}1010", "옷"))))
+        idleMain()
+        assertTrue(shown(), shown().startsWith("${year - 1}\n10-10"))
     }
 
     @Test
@@ -1051,7 +1068,6 @@ class TransactionScreensTest {
         serveEntries((0 until 90).map { entryRow("d$it", daysAgo(it), if (it == 80) "고친 거래" else "거래$it") })
         WimpleActivity.sm(CommandID.GET_MODIFY_ENTRY_RESPONSE_RECEIVED, 1, 0, Entry(JSONObject(entryRow("d80", daysAgo(80), "고친 거래"))))
         idleMain()
-        activity.onBackPressedDispatcher.onBackPressed()
         idleMain()
         drainUntil { activity.entryList().adapter.count == rows }
         settle(300)
@@ -1227,11 +1243,54 @@ class TransactionScreensTest {
         val activity = launch(R.id.menu_transaction_list).get()
 
         drainUntil { activity.entryList().adapter.count == 3 }
+        unfoldMonthly(activity)
+        assertEquals(3, activity.entryList().adapter.count)
 
         val first = activity.entryList().adapter.getItem(0) as Item
         assertEquals("월세", first.item)
         assertTrue(first.dateValue.startsWith("9"))
         assertEquals("점심", (activity.entryList().adapter.getItem(1) as Item).item)
+    }
+
+    private fun unfoldMonthly(activity: WimpleActivity) {
+        activity.row(0).findViewById<View>(R.id.entry_item_heading).performClick()
+        idleMain()
+    }
+
+    /** Several of them filled the screen, and what was just booked was somewhere below it. */
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "ko")
+    fun monthlyItems_areFolded_untilTheirHeadingIsTapped() {
+        val lastYear = Calendar.getInstance().get(Calendar.YEAR) - 1
+        fun monthly(id: String, name: String, day: String) = "{\"item_id\":\"$id\",\"l_account\":\"expenses\",\"l_account_id\":\"x41\"," +
+            "\"r_account\":\"assets\",\"r_account_id\":\"x1\",\"item\":\"$name\",\"money\":\"500000\",\"due_date\":\"$day\"}"
+        fake.monthlyItems = "{\"code\":200,\"rest_of_api\":\"192\",\"results\":{\"slot1\":[" +
+            "${monthly("m1", "월세", "${lastYear + 2}0105")},${monthly("m2", "보험", "${lastYear + 2}0320")},${monthly("m3", "회비", "${lastYear}0320")}]}}"
+        val controller = launch(R.id.menu_transaction_list)
+        var activity = controller.get()
+        drainUntil { activity.entryList().adapter.count == 3 && activity.row(0).heading().orEmpty().startsWith("예정된") }
+
+        // One row stands for them, and says that one is due.
+        assertEquals("예정된 월별 거래 3건 · 오늘까지 1건", activity.row(0).heading())
+        assertEquals(View.GONE, activity.row(0).findViewById<View>(R.id.entry_background).visibility)
+        assertEquals("점심", (activity.entryList().adapter.getItem(1) as Item).item)
+        // It is no item: nothing is opened or deleted by it, a tap beside the heading unfolds.
+        activity.entryList().performItemClick(activity.row(0), 0, 0L)
+        idleMain()
+        assertEquals(5, activity.entryList().adapter.count)
+        assertEquals("보험", (activity.entryList().adapter.getItem(0) as Item).item)
+        assertEquals(View.VISIBLE, activity.row(0).findViewById<View>(R.id.entry_background).visibility)
+        assertEquals(null, activity.row(1).heading())
+        // A row that was the heading alone shows an entry again.
+        val reused = activity.row(0)
+        unfoldMonthly(activity)
+        assertEquals(3, activity.entryList().adapter.count)
+        assertEquals(View.VISIBLE, activity.row(1, activity.row(0, reused)).findViewById<View>(R.id.entry_background).visibility)
+
+        // The choice is kept.
+        unfoldMonthly(activity)
+        activity = controller.recreate().get()
+        drainUntil { activity.entryList().adapter.count == 5 }
     }
 
     @Test

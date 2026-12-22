@@ -1024,7 +1024,11 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
                     CommandID.GET_MODIFY_ENTRY_RESPONSE_RECEIVED, CommandID.GET_MAKE_ENTRY_RESPONSE_RECEIVED -> {
                         // The list these were opened from is not there to take the change in.
                         if (msg.arg1 == 1) listPlace?.noteChange(msg.obj)
+                        val changed = msg.what == CommandID.GET_MODIFY_ENTRY_RESPONSE_RECEIVED && msg.arg1 == 1 &&
+                            (this@WimpleActivity.currentFragment as? TransactionInsertFragment)?.isEditing == true
                         (this@WimpleActivity.currentFragment as? IWimpleFragment)?.handleMessage(msg)
+                        // Changed, the entry is seen where it was opened, not an empty form.
+                        if (changed && editOpenedFrom != 0) replaceWimpleFragment(editOpenedFrom)
                     }
 
                     // to all

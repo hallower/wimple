@@ -10,6 +10,7 @@ import android.text.SpannableStringBuilder
 import android.text.style.StyleSpan
 import android.widget.DatePicker
 import android.widget.TextView
+import kr.blogspot.charlie0301.wimple.R
 import java.lang.ref.WeakReference
 import java.text.SimpleDateFormat
 import java.util.*
@@ -92,22 +93,33 @@ class DatePickerFragment : androidx.fragment.app.DialogFragment(), DatePickerDia
 
     private fun setWidgetText(isBold: Boolean) {
         if (null != tv) {
+            // Beside the list on a large screen the field is too narrow for the day and its
+            // weekday on one line: under a year, the weekday was cut off.
+            val otherYear = year != Calendar.getInstance().get(Calendar.YEAR)
+            val lines = if (otherYear && tv!!.get()!!.resources.getBoolean(R.bool.isLargeScreen)) 3 else 2
+            tv!!.get()!!.maxLines = lines
             if (isBold) {
                 val sb = SpannableStringBuilder()
-                val str = sdf.format(selectedDate)
+                val str = shownDate(otherYear, lines)
                 sb.append(str)
                 sb.setSpan(StyleSpan(Typeface.BOLD), 0, str.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
                 tv!!.get()!!.text = sb
             } else {
-                tv!!.get()!!.text = sdf.format(selectedDate)
+                tv!!.get()!!.text = shownDate(otherYear, lines)
             }
         }
     }
+
+    /** With the year where it is not this one: an old entry's day read as one of this year. */
+    private fun shownDate(withYear: Boolean, lines: Int): String =
+        (if (!withYear) sdf else if (lines == 3) sdfOnThreeLines else sdfWithYear).format(selectedDate)
 
     companion object {
         @Suppress("DEPRECATION")
         private val locale = Resources.getSystem().configuration.locale
         private val sdf = SimpleDateFormat("MM-dd E", locale)
+        private val sdfWithYear = SimpleDateFormat("yyyy\nMM-dd E", locale)
+        private val sdfOnThreeLines = SimpleDateFormat("yyyy\nMM-dd\nE", locale)
     }
 
 }

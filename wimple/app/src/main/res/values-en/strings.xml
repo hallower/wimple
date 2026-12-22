@@ -115,6 +115,8 @@
     <string name="title_saving">Asset</string>
     <string name="title_debt">Liability</string>
     <string name="title_income">Income</string>
+    <string name="title_net_worth">Net worth</string>
+    <string name="title_net_income">Net income</string>
     <string name="title_expense">Expense</string>
     <string name="title_adjust">Capital</string>
     <string name="title_group">Group</string>
@@ -134,7 +136,10 @@
     <string name="update_latest_items">Updating trsanction history.</string>
     <string name="update_old_items">Updating trsanction history.</string>
     <string name="update_as_date">Update with latest information.</string>
-    <string name="list_heading_monthly">Upcoming monthly entries</string>
+    <string name="list_heading_monthly">Upcoming monthly entries (%1$d)</string>
+    <string name="list_heading_monthly_due">Upcoming monthly entries (%1$d) · due by today (%2$d)</string>
+    <string name="list_monthly_folded">Folded</string>
+    <string name="list_monthly_unfolded">Unfolded</string>
     <string name="list_heading_today">%1$s · Today</string>
     <string name="list_heading_yesterday">%1$s · Yesterday</string>
     <string name="column_account">Item</string>
