@@ -10,33 +10,6 @@ import kr.blogspot.charlie0301.wimple.impl.db.IDatabaseRecord;
 public class UserInfo implements IDatabaseRecord {
 
     private static String LOG_TAG = "UserInfo";
-    /*
-	 *  [results] => Array
-        (
-            [user_id] => 0
-            [username] => Hallo
-            [email] => user@example.com
-            [new_email] => 
-            [level] => 1
-            [last_ip] => 0.0.0.0
-            [last_login_timestamp] => 1391738068
-            [created_timestamp] => 1386322731
-            [modified_timestamp] => 1388400755
-            [language] => ko
-            [expire] => 0
-            [timezone] => Asia/Seoul
-            [currency] => KRW
-            [country] => KR
-            [image] => 0
-            [twitter_id] => 
-            [mileage] => 1085
-            [money] => 0
-            [adv] => n
-            [rmail] => y
-            [sound] => y
-            [image_url] => https://s3-ap-northeast-1.amazonaws.com/whooingprofile/p0.jpg
-        )
-	 */
 
     private String id;
     private String name;

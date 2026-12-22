@@ -25,3 +25,4 @@ tasks.xml
 wimple/.settings/org.eclipse.buildship.core.prefs
 wimple/bin/
 .codex
+.claude/settings.local.json

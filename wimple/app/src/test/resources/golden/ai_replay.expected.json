@@ -24,7 +24,7 @@
       "engine": "ai"
     },
     "prompts": [
-      "extract:20a9d86f00a5709e"
+      "extract:dfe95c17a0bfa8a7"
     ]
   },
   "card_similarity_high": {
@@ -42,7 +42,7 @@
       "engine": "ai"
     },
     "prompts": [
-      "extract:25a4e604a97f92ee",
+      "extract:cc995a48d9658571",
       "similarity:30cc9b8cd5f69910"
     ]
   },
@@ -61,7 +61,7 @@
       "engine": "ai"
     },
     "prompts": [
-      "extract:4e2275d466850f9e",
+      "extract:10a682914be9c77e",
       "similarity:06b63047f07b95e8"
     ]
   },
@@ -78,7 +78,7 @@
       "engine": "ai"
     },
     "prompts": [
-      "extract:b5069a436d9427b4",
+      "extract:8663882326aa281c",
       "similarity:a025a2fce8cc7ca5",
       "similarity:2c837c9510329c02"
     ]
@@ -92,7 +92,7 @@
       "reason": "extract_failed"
     },
     "prompts": [
-      "extract:743cecab8c54bcc6"
+      "extract:ab65d6cb338c4704"
     ]
   },
   "extract_no_response": {
@@ -104,7 +104,7 @@
       "reason": "extract_failed"
     },
     "prompts": [
-      "extract:779e33e9433dee5f"
+      "extract:27ab79c39e1dd791"
     ]
   },
   "sc_kind_fallback_underscore": {
@@ -120,9 +120,9 @@
       "engine": "ai"
     },
     "prompts": [
-      "extract:238c1b4eb9e2ca41",
-      "similarity:f86d0de8d5d0a720",
-      "similarity:41f9ed0091408cdc"
+      "extract:d97a84e8f26144dc",
+      "similarity:5a3288942d4cda49",
+      "similarity:69c7f15870276b16"
     ]
   },
   "paired_transfer_mg_side": {
@@ -140,7 +140,7 @@
       "engine": "ai"
     },
     "prompts": [
-      "extract:a325187c5013b65e"
+      "extract:b541c2bf0e07bf73"
     ]
   },
   "paired_transfer_sc_side": {
@@ -158,7 +158,7 @@
       "engine": "ai"
     },
     "prompts": [
-      "extract:7170acaa81f08c7e"
+      "extract:50de36a095bad0d9"
     ]
   },
   "paired_transfer_hana_old_account_number": {
@@ -176,7 +176,7 @@
       "engine": "ai"
     },
     "prompts": [
-      "extract:97e4ee330c24816e"
+      "extract:2e9b3cbd9c9e68a1"
     ]
   },
   "bank_name_merchant_replaced_then_mapping": {
@@ -194,7 +194,7 @@
       "engine": "ai"
     },
     "prompts": [
-      "extract:2961665b5e3a8905"
+      "extract:8813dcced900dd9c"
     ]
   },
   "monthly_item_match": {
@@ -212,7 +212,7 @@
       "engine": "ai"
     },
     "prompts": [
-      "extract:7e74a6083565ad15"
+      "extract:a511f2e670d7328d"
     ]
   },
   "kakao_own_account_arrow": {
@@ -230,7 +230,7 @@
       "engine": "ai"
     },
     "prompts": [
-      "extract:5fc67aed8bade700"
+      "extract:11502c6e7c04421a"
     ]
   },
   "card_cancellation": {
@@ -249,7 +249,7 @@
       "engine": "ai"
     },
     "prompts": [
-      "extract:061a2834beb77646"
+      "extract:ef3972d13bc0caac"
     ]
   },
   "direction_conflict_corrected": {
@@ -267,7 +267,7 @@
       "engine": "ai"
     },
     "prompts": [
-      "extract:668ec5bbd48f6e34",
+      "extract:97320cd871057d65",
       "similarity:c698545550799d36"
     ]
   },
@@ -286,7 +286,7 @@
       "engine": "ai"
     },
     "prompts": [
-      "extract:531d7b7d116bb408"
+      "extract:fe7a2a17beae6390"
     ]
   },
   "bank_debit_card_mapping_account_check": {
@@ -304,7 +304,7 @@
       "engine": "ai"
     },
     "prompts": [
-      "extract:08e80b6083444aa1"
+      "extract:8a71fc43f86671f1"
     ]
   },
   "easy_pay_notification": {
@@ -323,7 +323,7 @@
       "engine": "ai"
     },
     "prompts": [
-      "extract:eec977b2109ea0df",
+      "extract:f45ceea1cfb3efc2",
       "similarity:1f4ad64b0f946547"
     ]
   },
@@ -341,7 +341,7 @@
       "engine": "ai"
     },
     "prompts": [
-      "extract:8db5808bfca32ddd",
+      "extract:12ce3e399a178c74",
       "similarity:c24a4776f9c12405"
     ]
   },
@@ -354,7 +354,7 @@
       "reason": "extract_failed"
     },
     "prompts": [
-      "extract:21900a1caac3bd2b"
+      "extract:bc69434e95882bf8"
     ]
   }
 }

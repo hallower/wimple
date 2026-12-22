@@ -63,5 +63,5 @@ ViewBinding, MPAndroidChart, and Jersey 1.x for the Whooing REST client.
 
 ## License
 
-MIT — see [license.txt](license.txt). Some icons are sourced under the
+MIT — see [license.txt](license.txt). One icon is sourced under the
 [graphicloads](http://graphicloads.com/license/) license.
