@@ -30,9 +30,11 @@ class MonthlySummaryWidgetService : RemoteViewsService() {
         private val widgetId: Int
     ) : RemoteViewsFactory {
 
-        // 7 columns × 6 rows always — months never need more, and a fixed
-        // grid keeps cell sizing stable across month changes.
-        private val gridSize = 42
+        // 7 columns × the weeks of the month. Six rows were always drawn: the text was
+        // sized for six, or the last one fell off the widget.
+        private var gridSize = 42
+        private var cellWidthDp: Float = 40f
+        private var fontScale: Float = 1f
 
         private var leadingEmpty: Int = 0
         private var daysInMonth: Int = 0
@@ -76,6 +78,9 @@ class MonthlySummaryWidgetService : RemoteViewsService() {
             // Sunday-first grid: SUNDAY=1 → 0 leading cells, MONDAY=2 → 1, …
             leadingEmpty = firstOfMonth.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY
             daysInMonth = firstOfMonth.getActualMaximum(Calendar.DAY_OF_MONTH)
+            gridSize = MonthlySummaryWidgetProvider.rowsOf(year, month) * 7
+            cellWidthDp = MonthlySummaryWidgetProvider.cellWidth(ctx, widgetId)
+            fontScale = ctx.resources.configuration.fontScale
 
             val cache = MonthlySummaryWidgetProvider.readCache(ctx, widgetId, year, month)
             perDay = cache?.perDay ?: emptyMap()
@@ -92,6 +97,13 @@ class MonthlySummaryWidgetService : RemoteViewsService() {
             val views = RemoteViews(ctx.packageName, R.layout.widget_day_cell)
             val cellDay = position - leadingEmpty + 1
 
+            // Every cell gets the sizes, the blank ones too: at the layout's own sizes
+            // they were lower than the rest of their row.
+            views.setTextViewTextSize(R.id.widget_cell_day, TypedValue.COMPLEX_UNIT_SP, daySizeSp)
+            for (id in intArrayOf(R.id.widget_cell_income, R.id.widget_cell_expense, R.id.widget_cell_net)) {
+                views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_SP, amountSizeSp)
+            }
+
             // Out-of-range cells (before day 1 or after last day) render blank.
             if (cellDay < 1 || cellDay > daysInMonth) {
                 views.setTextViewText(R.id.widget_cell_day, "")
@@ -102,10 +114,6 @@ class MonthlySummaryWidgetService : RemoteViewsService() {
             }
 
             views.setTextViewText(R.id.widget_cell_day, cellDay.toString())
-            views.setTextViewTextSize(R.id.widget_cell_day, TypedValue.COMPLEX_UNIT_SP, daySizeSp)
-            views.setTextViewTextSize(R.id.widget_cell_income, TypedValue.COMPLEX_UNIT_SP, amountSizeSp)
-            views.setTextViewTextSize(R.id.widget_cell_expense, TypedValue.COMPLEX_UNIT_SP, amountSizeSp)
-            views.setTextViewTextSize(R.id.widget_cell_net, TypedValue.COMPLEX_UNIT_SP, amountSizeSp)
             // Korean calendar convention: Sunday red, Saturday blue.
             when (position % 7) {
                 0 -> views.setTextColor(R.id.widget_cell_day, COLOR_SUNDAY)
@@ -123,10 +131,7 @@ class MonthlySummaryWidgetService : RemoteViewsService() {
                 views.setTextViewText(R.id.widget_cell_net, "")
             } else {
                 if (income != 0L) {
-                    views.setTextViewText(
-                        R.id.widget_cell_income,
-                        MonthlySummaryWidgetProvider.signedCompact(income)
-                    )
+                    setAmount(views, R.id.widget_cell_income, MonthlySummaryWidgetProvider.signedCompact(income))
                     views.setTextColor(
                         R.id.widget_cell_income,
                         MonthlySummaryWidgetProvider.incomeColorFor(income)
@@ -136,10 +141,7 @@ class MonthlySummaryWidgetService : RemoteViewsService() {
                 }
 
                 if (expense != 0L) {
-                    views.setTextViewText(
-                        R.id.widget_cell_expense,
-                        MonthlySummaryWidgetProvider.signedCompact(-expense)
-                    )
+                    setAmount(views, R.id.widget_cell_expense, MonthlySummaryWidgetProvider.signedCompact(-expense))
                     views.setTextColor(
                         R.id.widget_cell_expense,
                         MonthlySummaryWidgetProvider.expenseColorFor(expense)
@@ -148,12 +150,16 @@ class MonthlySummaryWidgetService : RemoteViewsService() {
                     views.setTextViewText(R.id.widget_cell_expense, "")
                 }
 
-                views.setTextViewText(
-                    R.id.widget_cell_net,
-                    MonthlySummaryWidgetProvider.formatCompact(income - expense)
-                )
+                setAmount(views, R.id.widget_cell_net, MonthlySummaryWidgetProvider.formatCompact(income - expense))
             }
             return views
+        }
+
+        /** An amount, in a size at which all of it fits: "+150만" used to end in "…". */
+        private fun setAmount(views: RemoteViews, id: Int, text: String) {
+            views.setTextViewText(id, text)
+            views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_SP,
+                MonthlySummaryWidgetProvider.fitAmountSize(text, amountSizeSp, cellWidthDp, fontScale))
         }
     }
 

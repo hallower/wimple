@@ -16,6 +16,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -249,6 +250,87 @@ class MonthlySummaryWidgetTest {
         settle(600)
 
         assertEquals(before, entryRequests())
+    }
+
+    // --- what was seen on a Galaxy S20+: a 4x4 widget reported as 348 x 494 dp ---
+
+    /** Height of one row as the phone drew it: 83dp with a 13.9sp amount and a 19.5sp day. */
+    private fun drawnRowDp(s: MonthlySummaryWidgetProvider.Companion.WidgetSizes) = (s.day + 3 * s.amount) * 1.263f + 6f
+
+    /**
+     * December 2026 has five weeks. The rows were 83dp high in a grid of 367dp, so the
+     * week of the 27th was cut off below its day numbers.
+     */
+    @Test
+    fun theLastWeekOfTheMonth_fitsIntoTheWidget() {
+        assertEquals(5, MonthlySummaryWidgetProvider.rowsOf(2026, 12))
+        val s = MonthlySummaryWidgetProvider.sizesFor(348f, 494f, 5, 1f)
+        assertTrue("five rows of ${drawnRowDp(s)}dp", 5 * drawnRowDp(s) + 4 <= 367f)
+        assertTrue("still readable: ${s.amount}", s.amount >= 10f)
+    }
+
+    @Test
+    fun aLargerSystemFont_stillFits() {
+        val s = MonthlySummaryWidgetProvider.sizesFor(348f, 494f, 5, 1.3f)
+        val row = (s.day + 3 * s.amount) * 1.3f * 1.263f + 6f
+        assertTrue("five rows of ${row}dp", 5 * row + 4 <= 367f)
+    }
+
+    @Test
+    fun aMonth_takesTheWeeksItNeeds() {
+        assertEquals(4, MonthlySummaryWidgetProvider.rowsOf(2026, 2))   // 28 days from a Sunday
+        assertEquals(6, MonthlySummaryWidgetProvider.rowsOf(2026, 8))   // 31 days from a Saturday
+    }
+
+    /** "+150만" and "+385만" were cut to "+150…": the Korean unit is twice as wide as a digit. */
+    @Test
+    fun anAmount_isNeverCutShort() {
+        val s = MonthlySummaryWidgetProvider.sizesFor(348f, 494f, 5, 1f)
+        val cell = (348f - 18f) / 7f
+        fun widthDp(text: String, sp: Float) = MonthlySummaryWidgetProvider.textEm(text) * sp
+        for (text in listOf("+150만", "+385만", "-1234만", "+9999만", "-0.5만")) {
+            val sp = MonthlySummaryWidgetProvider.fitAmountSize(text, s.amount, cell, 1f)
+            assertTrue("$text at ${sp}sp", widthDp(text, sp) <= cell - 6f)
+        }
+        assertEquals("a short amount keeps the common size",
+            s.amount, MonthlySummaryWidgetProvider.fitAmountSize("-4만", s.amount, cell, 1f), 0f)
+        // Measured on the phone: "+150만" needs 3.2 times its text size.
+        assertTrue(MonthlySummaryWidgetProvider.textEm("+150만") >= 3.2f)
+    }
+
+    /** The arrows and the refresh icon were white on the light widget. */
+    @Test
+    fun theIcons_takeTheColourOfTheText() {
+        val root = android.view.LayoutInflater.from(app).inflate(R.layout.widget_monthly_summary, null)
+        val label = root.findViewById<android.widget.TextView>(R.id.widget_month_label)
+        for (id in listOf(R.id.widget_btn_prev, R.id.widget_btn_next, R.id.widget_btn_refresh)) {
+            val tint = root.findViewById<android.widget.ImageView>(id).imageTintList
+            assertNotNull(tint)
+            assertEquals(label.currentTextColor, tint!!.defaultColor)
+        }
+    }
+
+    /**
+     * The grid always had six rows; the cells without a day were lower than the others,
+     * which left a grey bar under them.
+     */
+    @Test
+    fun theGrid_hasTheWeeksOfTheMonth_andCellsOfOneHeight() {
+        openTheAppOnce()
+        placeWidgetAndLoad()
+        val (year, month) = MonthlySummaryWidgetProvider.computeYearMonth(app, widgetId)
+        val service = Robolectric.setupService(MonthlySummaryWidgetService::class.java)
+        val factory = service.onGetViewFactory(
+            Intent(app, MonthlySummaryWidgetService::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
+        factory.onDataSetChanged()
+
+        assertEquals(MonthlySummaryWidgetProvider.rowsOf(year, month) * 7, factory.count)
+        fun daySize(position: Int): Float {
+            val cell = factory.getViewAt(position).apply(app, android.widget.FrameLayout(app))
+            return cell.findViewById<android.widget.TextView>(R.id.widget_cell_day).textSize
+        }
+        val sizes = (0 until factory.count).map { daySize(it) }.toSet()
+        assertEquals("every cell, with a day or without: $sizes", 1, sizes.size)
     }
 
     /** A day whose refunds exceed its spending used to read "--5만", a reversed income "+-5만". */

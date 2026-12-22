@@ -132,6 +132,7 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
             editor.remove(monthOffsetKey(id))
             editor.remove(daySizeKey(id))
             editor.remove(amountSizeKey(id))
+            editor.remove(cellWidthKey(id))
             editor.remove(statusKey(id))
             // Clear all cached months for this widget id.
             for (key in prefs.all.keys) {
@@ -319,12 +320,7 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
      * cell-level sizes (day / amount) are persisted so [MonthlySummaryWidgetService.Factory]
      * can apply them per cell without re-reading the widget options itself.
      *
-     * Sizing is the smaller of two budgets:
-     *  - **width**: cell must fit ~5 amount characters ("+100만") horizontally.
-     *  - **height**: each cell stacks 4 lines (day + income + expense + net),
-     *    and 6 rows must fit between the header and footer chrome. Without the
-     *    height check, large widgets get text taller than the row, so the
-     *    bottom rows clip outside the widget bounds.
+     * The sizes themselves come from [sizesFor].
      */
     private fun computeAndStoreSizes(ctx: Context, mgr: AppWidgetManager, widgetId: Int): WidgetSizes {
         val opts = mgr.getAppWidgetOptions(widgetId)
@@ -334,46 +330,17 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
         // change.
         val minWidthDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250).toFloat()
         val minHeightDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 250).toFloat()
-
-        // 7 cells + 6×1dp grid gap + ~12dp root padding budget.
-        val cellWidthDp = ((minWidthDp - 18f) / 7f).coerceAtLeast(20f)
-
-        // Chrome budget: header (~36dp), weekday row (~22dp), footer (~22dp),
-        // and a few dp of vertical padding/margins. Generous on purpose so a
-        // narrowly-resized widget still leaves room for the grid.
-        val chromeDp = 86f
-        val gridHeightDp = (minHeightDp - chromeDp).coerceAtLeast(60f)
-        // 5 inter-row 1dp gaps between 6 rows.
-        val rowHeightDp = ((gridHeightDp - 5f) / 6f).coerceAtLeast(20f)
-
-        // Amount text needs to fit ~5 chars worst-case ("+100만"). 0.55 is the
-        // empirical char-width / textSize ratio for default-weight Roboto.
-        val amountByWidth = cellWidthDp / (5f * 0.55f)
-        // Per row stacks day + 3×amount with day at 1.4× = 4.4 amount-units of
-        // text height + ~6dp cell padding. Solve: rowHeight = 4.4*amount + 6.
-        val amountByHeight = (rowHeightDp - 6f) / 4.4f
-        val amount = minOf(amountByWidth, amountByHeight).coerceIn(10f, 26f)
-        // Day number sits alone on its own line; safe to make it ~40% larger
-        // than the amount text without crowding it horizontally.
-        val day = (amount * 1.4f).coerceIn(14f, 36f)
-        // Header / footer are bound by total widget width, not cell width.
-        val monthLabel = (minWidthDp / 18f).coerceIn(14f, 24f)
-        val footer = (minWidthDp / 25f).coerceIn(11f, 18f)
+        val (year, month) = computeYearMonth(ctx, widgetId)
+        val sizes = sizesFor(minWidthDp, minHeightDp, rowsOf(year, month), ctx.resources.configuration.fontScale)
 
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-            .putFloat(daySizeKey(widgetId), day)
-            .putFloat(amountSizeKey(widgetId), amount)
+            .putFloat(daySizeKey(widgetId), sizes.day)
+            .putFloat(amountSizeKey(widgetId), sizes.amount)
+            .putFloat(cellWidthKey(widgetId), cellWidthDp(minWidthDp))
             .apply()
 
-        return WidgetSizes(day = day, amount = amount, monthLabel = monthLabel, footer = footer)
+        return sizes
     }
-
-    private data class WidgetSizes(
-        val day: Float,
-        val amount: Float,
-        val monthLabel: Float,
-        val footer: Float
-    )
 
     private fun broadcastPendingIntent(ctx: Context, widgetId: Int, action: String): PendingIntent {
         val intent = Intent(ctx, MonthlySummaryWidgetProvider::class.java).apply {
@@ -477,6 +444,79 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
         private fun monthOffsetKey(id: Int) = "widget_${id}_month_offset"
         private fun daySizeKey(id: Int) = "widget_${id}_day_size"
         private fun amountSizeKey(id: Int) = "widget_${id}_amount_size"
+        private fun cellWidthKey(id: Int) = "widget_${id}_cell_width"
+
+        data class WidgetSizes(
+            val day: Float,
+            val amount: Float,
+            val monthLabel: Float,
+            val footer: Float
+        )
+
+        /** A line of text is this much higher than its text size (measured: 1.26). */
+        private const val LINE_HEIGHT = 1.3f
+        /** Padding of a day cell, both sides together. */
+        private const val CELL_PADDING_DP = 6f
+        /** Width of a digit, a sign or a point, in text sizes. */
+        private const val NARROW_EM = 0.58f
+        /**
+         * Launchers report more height than they give: a Galaxy S20+ said 494dp for a
+         * widget it drew 464dp high.
+         */
+        private const val HOST_HEIGHT_SHARE = 0.93f
+
+        /** Weeks the month takes in a grid that starts on Sunday: four to six. */
+        fun rowsOf(year: Int, month: Int): Int {
+            val first = Calendar.getInstance().apply { clear(); set(year, month - 1, 1) }
+            val leading = first.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY
+            return (leading + first.getActualMaximum(Calendar.DAY_OF_MONTH) + 6) / 7
+        }
+
+        /** 7 cells + 6×1dp grid gap + 12dp root padding. */
+        fun cellWidthDp(widgetWidthDp: Float): Float = ((widgetWidthDp - 18f) / 7f).coerceAtLeast(20f)
+
+        /** Width of [text] in text sizes: Korean units are about twice as wide as digits. */
+        fun textEm(text: String): Float =
+            text.sumOf { (if (it.code >= 0x2E80) 1.0 else NARROW_EM.toDouble()) }.toFloat()
+
+        /**
+         * Text sizes (sp) for a widget of this size showing a month of [rows] weeks: the
+         * smaller of what the cell's width and the row's height allow.
+         *  - **width**: "+100만" must fit into a cell.
+         *  - **height**: a cell stacks four lines (day, income, expense, net) and all
+         *    [rows] must fit between the header and the footer. The lines were counted
+         *    at their text size, the header at 36dp for 48dp icons, and six rows were
+         *    always drawn: the last week of the month was cut off.
+         */
+        fun sizesFor(widthDp: Float, heightDp: Float, rows: Int, fontScale: Float): WidgetSizes {
+            val scale = fontScale.coerceAtLeast(0.5f)
+            // Header / footer are bound by total widget width, not cell width.
+            val monthLabel = (widthDp / 18f).coerceIn(14f, 24f)
+            val footer = (widthDp / 25f).coerceIn(11f, 18f)
+
+            // Header icons 48dp, weekday row 13sp, footer, 12dp padding and three 2dp margins.
+            val chromeDp = 48f + (13f + footer) * LINE_HEIGHT * scale + 18f
+            val gridHeightDp = (heightDp * HOST_HEIGHT_SHARE - chromeDp).coerceAtLeast(60f)
+            val rowHeightDp = (gridHeightDp - (rows - 1)) / rows
+
+            val amountByWidth = (cellWidthDp(widthDp) - CELL_PADDING_DP) / textEm("+100만") / scale
+            // Day at 1.4× the amount plus three amounts: 4.4 amount lines and the padding.
+            val amountByHeight = (rowHeightDp - CELL_PADDING_DP) / (4.4f * LINE_HEIGHT) / scale
+            val amount = minOf(amountByWidth, amountByHeight).coerceIn(6f, 26f)
+            return WidgetSizes(day = amount * 1.4f, amount = amount, monthLabel = monthLabel, footer = footer)
+        }
+
+        /** The size at which [text] fits into a cell: [baseSp], or less for a long amount. */
+        fun fitAmountSize(text: String, baseSp: Float, cellWidthDp: Float, fontScale: Float): Float {
+            if (text.isEmpty()) return baseSp
+            val fits = (cellWidthDp - CELL_PADDING_DP) / textEm(text) / fontScale.coerceAtLeast(0.5f)
+            return minOf(baseSp, fits).coerceAtLeast(5f)
+        }
+
+        /** Width of a day cell in dp, as last computed for this widget. */
+        fun cellWidth(ctx: Context, widgetId: Int): Float =
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getFloat(cellWidthKey(widgetId), 40f)
 
         fun monthOffset(ctx: Context, widgetId: Int): Int =
             ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

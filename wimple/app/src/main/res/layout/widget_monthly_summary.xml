@@ -20,6 +20,7 @@
             android:contentDescription="@string/widget_action_prev_month"
             android:padding="6dp"
             android:scaleType="fitCenter"
+            android:tint="?android:attr/textColorPrimary"
             android:src="@drawable/ic_chevron_left" />
 
         <TextView
@@ -40,6 +41,7 @@
             android:contentDescription="@string/widget_action_next_month"
             android:padding="6dp"
             android:scaleType="fitCenter"
+            android:tint="?android:attr/textColorPrimary"
             android:src="@drawable/ic_chevron_right" />
 
         <ImageView
@@ -49,6 +51,7 @@
             android:contentDescription="@string/widget_action_refresh"
             android:padding="6dp"
             android:scaleType="fitCenter"
+            android:tint="?android:attr/textColorPrimary"
             android:src="@drawable/ic_refresh" />
     </LinearLayout>
 
@@ -141,7 +144,7 @@
         <GridView
             android:id="@+id/widget_day_grid"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
             android:numColumns="7"
             android:stretchMode="columnWidth"
             android:background="@color/separater"
