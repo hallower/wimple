@@ -13,7 +13,7 @@ Usage (run from the Android project directory, wimple/):
 
 Files used (names as on the device):
     shared_prefs/wimple.ailog.xml    AI classification log: notifications + model answers
-    databases/wimple_main.db         accounts, cached entries, monthly items
+    databases/wimple                 accounts, cached entries, monthly items
     databases/wimple_review.db       merchant mapping
     databases/wimple_extraction.db   extraction examples (prompt shots)
 
@@ -37,7 +37,7 @@ PAIR_WINDOW_MS = 10 * 60 * 1000
 KST = datetime.timezone(datetime.timedelta(hours=9))
 FILES = {
     "wimple.ailog.xml": "shared_prefs/wimple.ailog.xml",
-    "wimple_main.db": "databases/wimple_main.db",
+    "wimple": "databases/wimple",
     "wimple_review.db": "databases/wimple_review.db",
     "wimple_extraction.db": "databases/wimple_extraction.db",
 }
@@ -89,7 +89,7 @@ def responses(e):
 
 def build(src):
     log = load_ailog(os.path.join(src, "wimple.ailog.xml"))
-    main = sqlite3.connect(os.path.join(src, "wimple_main.db"))
+    main = sqlite3.connect(os.path.join(src, "wimple"))
     review = sqlite3.connect(os.path.join(src, "wimple_review.db"))
     extraction = sqlite3.connect(os.path.join(src, "wimple_extraction.db"))
 
