@@ -37,7 +37,7 @@ public class DateFormatUtils {
     }
 
     public static final SimpleDateFormat getGUIDateFormat() {
-        return new SimpleDateFormat("yy-MM-dd E", locale);
+        return new SimpleDateFormat("MM-dd E", locale);
     }
 
     public static final SimpleDateFormat getDBDateFormat() {

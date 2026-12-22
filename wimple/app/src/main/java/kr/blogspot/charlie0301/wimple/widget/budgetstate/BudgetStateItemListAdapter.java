@@ -51,6 +51,16 @@ public class BudgetStateItemListAdapter extends BaseAdapter {
         this.budgets = budgets;
     }
 
+    /** Whether any account in the table has a budget. */
+    public boolean hasBudgets() {
+        if (budgets == null) return false;
+        for (AccountState item : items) {
+            Budget budget = budgets.get(item.getAccountID());
+            if (budget != null && budget.getBudget() != null && budget.getBudget() > 0) return true;
+        }
+        return false;
+    }
+
     public int getCount() {
         return items.size();
     }
@@ -75,15 +85,12 @@ public class BudgetStateItemListAdapter extends BaseAdapter {
             budget = null;
         }
 
-        if (convertView == null) {
-            return new BudgetStateItemView(mContext, accountState, budget);
-        } else {
-
-            BudgetStateItemView BudgetStateItemView = (BudgetStateItemView) convertView;
-            if (!BudgetStateItemView.setData(accountState, budget))
-                BudgetStateItemView = new BudgetStateItemView(mContext, accountState, budget);
-            return BudgetStateItemView;
+        BudgetStateItemView row = (BudgetStateItemView) convertView;
+        if (row == null || !row.setData(accountState, budget)) {
+            row = new BudgetStateItemView(mContext, accountState, budget);
         }
+        row.showBudgetColumns(hasBudgets());
+        return row;
     }
 
     public void clean() {

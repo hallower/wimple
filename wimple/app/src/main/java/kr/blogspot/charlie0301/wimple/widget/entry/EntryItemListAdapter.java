@@ -1,16 +1,21 @@
 package kr.blogspot.charlie0301.wimple.widget.entry;
 
 import android.content.Context;
+import android.text.format.DateFormat;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 
+import kr.blogspot.charlie0301.wimple.R;
 import kr.blogspot.charlie0301.wimple.model.Entry;
 import kr.blogspot.charlie0301.wimple.model.Item;
 
@@ -156,17 +161,53 @@ public class EntryItemListAdapter extends BaseAdapter {
     public View getView(int position, View convertView, ViewGroup parent) {
 
         Item item = items.get(position);
+        String heading = null;
+        if (0 == position || !groupOf(item).equals(groupOf(items.get(position - 1)))) {
+            heading = heading(mContext, item, System.currentTimeMillis());
+        }
 
         if (null == convertView) {
 
-            return new EntryItemView(mContext, item);
+            return new EntryItemView(mContext, item, heading);
         } else {
 
             EntryItemView itemView = (EntryItemView) convertView;
-            if (!itemView.setData(item))
-                itemView = new EntryItemView(mContext, item);
+            if (!itemView.setData(item, heading))
+                itemView = new EntryItemView(mContext, item, heading);
             return itemView;
         }
+    }
+
+    /** Rows of one group stand under one heading: an entry's day, or all monthly items. */
+    private static String groupOf(Item item) {
+        if (!(item instanceof Entry)) return "";
+        // "7yyyyMMdd.sequence"
+        String day = item.getDateValue();
+        int dot = day.indexOf('.');
+        return dot < 0 ? day : day.substring(0, dot);
+    }
+
+    static String heading(Context context, Item item, long now) {
+        if (!(item instanceof Entry)) return context.getString(R.string.list_heading_monthly);
+
+        Calendar day = Calendar.getInstance();
+        day.setTimeInMillis(item.getDate());
+        Calendar today = Calendar.getInstance();
+        today.setTimeInMillis(now);
+        Calendar yesterday = (Calendar) today.clone();
+        yesterday.add(Calendar.DATE, -1);
+
+        Locale locale = context.getResources().getConfiguration().getLocales().get(0);
+        String fields = day.get(Calendar.YEAR) == today.get(Calendar.YEAR) ? "MMMdEEE" : "yMMMdEEE";
+        String name = new SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, fields), locale).format(day.getTime());
+        if (isSameDay(day, today)) return context.getString(R.string.list_heading_today, name);
+        if (isSameDay(day, yesterday)) return context.getString(R.string.list_heading_yesterday, name);
+        return name;
+    }
+
+    private static boolean isSameDay(Calendar a, Calendar b) {
+        return a.get(Calendar.YEAR) == b.get(Calendar.YEAR)
+                && a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR);
     }
 
     public void clean() {

@@ -134,7 +134,14 @@
     <string name="update_latest_items">Updating trsanction history.</string>
     <string name="update_old_items">Updating trsanction history.</string>
     <string name="update_as_date">Update with latest information.</string>
-    <string name="notyet">TBD</string>
+    <string name="list_heading_monthly">Upcoming monthly entries</string>
+    <string name="list_heading_today">%1$s · Today</string>
+    <string name="list_heading_yesterday">%1$s · Yesterday</string>
+    <string name="column_account">Item</string>
+    <string name="column_amount">Amount</string>
+    <string name="column_budget_reached">Reached</string>
+    <string name="column_budget_used">Used</string>
+    <string name="column_budget">Budget</string>
     <string name="context_menu_delete_item">Delete a transaction</string>
     <string name="context_menu_one">one</string>
     <string name="context_menu_two">two</string>

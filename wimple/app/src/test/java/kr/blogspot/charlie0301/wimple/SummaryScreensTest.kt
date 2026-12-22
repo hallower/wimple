@@ -153,6 +153,55 @@ class SummaryScreensTest {
         again.resume()
     }
 
+    private fun WimpleActivity.columnTitles() = findViewById<ViewGroup>(R.id.column_titles)
+
+    private fun shownTexts(row: ViewGroup): List<String> =
+        listOf(R.id.as_item_title, R.id.as_item_amount, R.id.as_item_percentage, R.id.as_item_budget)
+            .map { row.findViewById<TextView>(it) }.filter { it.visibility == android.view.View.VISIBLE }
+            .map { it.text.toString() }
+
+    /** Four columns of figures had no titles; they stand right over their columns. */
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "ko")
+    fun theTables_nameTheirColumns() {
+        val expense = launch(R.id.menu_expense).get()
+        drainUntil { expense.expenseList().adapter.count == 3 && shownTexts(expense.columnTitles()).size == 4 }
+        assertEquals(android.view.View.VISIBLE, expense.columnTitles().visibility)
+        assertEquals(listOf("항목", "금액", "사용률", "예산"), shownTexts(expense.columnTitles()))
+
+        val list = expense.expenseList()
+        val account = (0 until list.adapter.count).first { !(list.adapter.getItem(it) as AccountState).group }
+        val row = list.adapter.getView(account, null, list) as ViewGroup
+        val width = android.view.View.MeasureSpec.makeMeasureSpec(1000, android.view.View.MeasureSpec.EXACTLY)
+        for (r in listOf(row, expense.columnTitles())) {
+            r.measure(width, android.view.View.MeasureSpec.UNSPECIFIED)
+            r.layout(0, 0, r.measuredWidth, r.measuredHeight)
+        }
+        for (id in listOf(R.id.as_item_amount, R.id.as_item_percentage, R.id.as_item_budget)) {
+            assertEquals(row.findViewById<TextView>(id).right, expense.columnTitles().findViewById<TextView>(id).right)
+        }
+
+        val income = launch(R.id.menu_income).get()
+        drainUntil { income.incomeList().adapter.count == 1 && shownTexts(income.columnTitles()).size == 4 }
+        assertEquals(listOf("항목", "금액", "달성률", "예산"), shownTexts(income.columnTitles()))
+    }
+
+    /** Without a budget the two columns about it showed dashes only. */
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "ko")
+    fun aTableWithoutBudgets_leavesTheirColumnsOut() {
+        fake.custom[expenseBudget] = """{"code":200,"rest_of_api":"150","results":{"aggregate":{
+            "total":{"budget":0,"money":150000,"remains":0},
+            "accounts":[{"account_id":"x41","budget":0,"money":100000,"remains":0}]}}}"""
+        val activity = launch(R.id.menu_expense).get()
+        drainUntil { activity.expenseList().adapter.count == 3 && fake.requested("GET", expenseBudget) }
+        AppFlowTestSupport.settle(300)
+
+        assertEquals(listOf("항목", "금액"), shownTexts(activity.columnTitles()))
+        val list = activity.expenseList()
+        assertEquals(2, shownTexts(list.adapter.getView(0, null, list) as ViewGroup).size)
+    }
+
     /** A row without a budget, drawn into a view a budgeted row used, shows no budget. */
     @Test
     fun aRowWithoutABudget_doesNotShowTheBudgetOfTheRowBeforeIt() {

@@ -826,6 +826,47 @@ class TransactionScreensTest {
         assertEquals(2, activity.entryList().adapter.count)
     }
 
+    private fun WimpleActivity.row(position: Int, reuse: View? = null): View =
+        entryList().adapter.getView(position, reuse, entryList())
+
+    private fun View.heading(): String? = findViewById<TextView>(R.id.entry_item_heading)
+        .let { if (it.visibility == View.VISIBLE) it.text.toString() else null }
+
+    /** Each day is named once, over its first entry; the rows themselves no longer say it. */
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "ko")
+    fun entryList_isGroupedByDay_underTheMonthlyItems() {
+        val lastYear = "${Calendar.getInstance().get(Calendar.YEAR) - 1}0305"
+        fake.entries = listOf(
+            entryRow("e1", today, "점심"), entryRow("e2", "$today.0002", "저녁"),
+            entryRow("e3", yesterday, "커피"), entryRow("e4", lastYear, "오래된")
+        ).joinToString(",", """{"code":200,"rest_of_api":"150","results":{"rows":[""", "]}}")
+        val activity = launch(R.id.menu_transaction_list).get()
+        drainUntil { activity.entryList().adapter.count >= 4 }
+        val items = (0 until activity.entryList().adapter.count).map { activity.entryList().adapter.getItem(it) as Item }
+        val entries = items.indices.filter { items[it] is kr.blogspot.charlie0301.wimple.model.Entry }
+
+        val (first, second, third, fourth) = entries.map { activity.row(it) }
+        assertTrue(first.heading(), first.heading()!!.endsWith(" · 오늘"))
+        assertEquals("the same day is not named again", null, second.heading())
+        assertTrue(third.heading(), third.heading()!!.endsWith(" · 어제"))
+        assertTrue(fourth.heading(), fourth.heading()!!.contains("${lastYear.take(4)}년"))
+        assertEquals(View.GONE, first.findViewById<View>(R.id.entry_item_date).visibility)
+
+        // A row is drawn into the view of another: the heading goes and comes with it.
+        assertEquals(null, activity.row(entries[1], first).heading())
+        assertTrue(activity.row(entries[2], second).heading()!!.endsWith(" · 어제"))
+    }
+
+    /** The heading is part of the first row, but a tap on it opens nothing. */
+    @Test
+    fun aHeading_keepsTheTapForItself() {
+        val activity = launch(R.id.menu_transaction_list).get()
+        drainUntil { activity.entryList().adapter.count == 2 }
+        assertTrue(activity.row(0).findViewById<View>(R.id.entry_item_heading).isClickable)
+        assertFalse(activity.row(0).findViewById<View>(R.id.entry_background).isClickable)
+    }
+
     /**
      * Scrolling down asks for one older month at a time. Two months without entries used to
      * end the list there: the same month was asked for again and again, and what came

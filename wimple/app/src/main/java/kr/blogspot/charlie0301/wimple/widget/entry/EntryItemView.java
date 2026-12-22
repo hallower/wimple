@@ -30,7 +30,8 @@ public class EntryItemView extends LinearLayout {
     private TextView total = null;
     private TextView left = null;
     private TextView right = null;
-    private TextView notyet = null;
+    private TextView heading = null;
+    private View dateSpace = null;
 
     public EntryItemView(Context context) {
         super(context);
@@ -48,33 +49,40 @@ public class EntryItemView extends LinearLayout {
         total = (TextView) findViewById(R.id.entry_item_total);
         left = (TextView) findViewById(R.id.entry_item_left);
         right = (TextView) findViewById(R.id.entry_item_right);
-        notyet = (TextView) findViewById(R.id.entry_item_notyet);
+        heading = (TextView) findViewById(R.id.entry_item_heading);
+        dateSpace = findViewById(R.id.entry_item_date_space);
     }
 
-    public EntryItemView(Context context, Item item) {
+    public EntryItemView(Context context, Item item, String heading) {
         this(context);
-        setData(item);
+        setData(item, heading);
     }
 
 
-    public boolean setData(Item item) {
+    /** [headingText]: what the rows from this one on have in common, null inside a group. */
+    public boolean setData(Item item, String headingText) {
 
         if (null == date)
             return false;
 
-        //date.setText(formatter.format(new Date(item.getDate())));
+        heading.setVisibility(null == headingText ? View.GONE : View.VISIBLE);
+        heading.setText(headingText);
+
+        // An entry has its day in the heading; monthly items come under one, each with its own.
+        int dateShown = item instanceof Entry ? View.GONE : View.VISIBLE;
+        date.setVisibility(dateShown);
+        dateSpace.setVisibility(dateShown);
         date.setText(DateFormatUtils.getGUIDateFormat().format(new Date(item.getDate())));
         title.setText(item.getItem());
         amount.setText(DateFormatUtils.getDecimalFormat().format(item.getAmount()));
 
         memo.setVisibility(View.GONE);
-        total.setText("-");
+        total.setText("");
 
         if (item instanceof Entry) {
 
             Entry entry = (Entry) item;
 
-            notyet.setVisibility(View.INVISIBLE);
             if (entry.getMemo().isEmpty()) {
                 memo.setVisibility(View.GONE);
             } else {
@@ -84,7 +92,6 @@ public class EntryItemView extends LinearLayout {
             }
             total.setText(DateFormatUtils.getDecimalFormat().format(entry.getBalance()));
 
-            date.setTextColor(androidx.core.content.ContextCompat.getColor(context, R.color.md_theme_on_surface_variant));
             title.setTextColor(androidx.core.content.ContextCompat.getColor(context, R.color.md_theme_on_surface));
             // Color the amount by transaction type: expense=red, income=green, transfer=blue
             String leftType = item.getLeftAccount();
@@ -105,7 +112,6 @@ public class EntryItemView extends LinearLayout {
 			params.setMargins(Utils.getDPSize(3), Utils.getDPSize(3), Utils.getDPSize(3), Utils.getDPSize(3));
 			background.setLayoutParams(params);
 			*/
-            notyet.setVisibility(View.VISIBLE);
             if (item.getDate() < Calendar.getInstance().getTimeInMillis()) {
                 date.setTextColor(androidx.core.content.ContextCompat.getColor(context, R.color.md_theme_error));
             } else {

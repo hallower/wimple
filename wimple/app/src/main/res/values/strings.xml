@@ -134,7 +134,16 @@
     <string name="update_latest_items">최신 거래내역으로 업데이트 합니다.</string>
     <string name="update_old_items">이전 거래내역을 가져옵니다.</string>
     <string name="update_as_date">최신 데이터로 업데이트 합니다.</string>
-    <string name="notyet">예정</string>
+    <!-- Headings in the list of entries. -->
+    <string name="list_heading_monthly">예정된 월별 거래</string>
+    <string name="list_heading_today">%1$s · 오늘</string>
+    <string name="list_heading_yesterday">%1$s · 어제</string>
+    <!-- Column titles of the income and expense tables. -->
+    <string name="column_account">항목</string>
+    <string name="column_amount">금액</string>
+    <string name="column_budget_reached">달성률</string>
+    <string name="column_budget_used">사용률</string>
+    <string name="column_budget">예산</string>
     <string name="context_menu_delete_item">거래 항목 삭제</string>
     <string name="context_menu_one">one</string>
     <string name="context_menu_two">two</string>

@@ -43,6 +43,7 @@ class ExpenseSummaryFragment : androidx.fragment.app.Fragment(), IWimpleFragment
 
         this.asAdapter = BudgetStateItemListAdapter(this.context)
 
+        binding.columnTitles.showColumnTitles(R.string.column_budget_used)
         binding.debtListView.setAdapter(this.asAdapter)
         binding.debtListView.layoutParams = sessionParams
 
@@ -115,7 +116,7 @@ class ExpenseSummaryFragment : androidx.fragment.app.Fragment(), IWimpleFragment
                         names.add(acs.accountName)
                     }
                 }
-                this.asAdapter.notifyDataSetChanged()
+                showTable()
 
                 if (values.isNotEmpty()) {
                     var maxValue = -99999999.0
@@ -148,9 +149,16 @@ class ExpenseSummaryFragment : androidx.fragment.app.Fragment(), IWimpleFragment
                 }
                 @Suppress("UNCHECKED_CAST") val map = obj as Map<String, Budget>
                 this.asAdapter.setBudgets(map)
-                this.asAdapter.notifyDataSetChanged()
+                showTable()
             }
         }
+    }
+
+    /** Draws the rows, and the titles that go with the columns they have. */
+    private fun showTable() {
+        asAdapter.notifyDataSetChanged()
+        binding.columnTitles.showBudgetColumns(asAdapter.hasBudgets())
+        binding.columnTitles.visibility = if (asAdapter.count > 0) View.VISIBLE else View.GONE
     }
 
     override fun setActivityInstance(instance: WimpleActivity) {

@@ -185,12 +185,16 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:gravity="end"
+        android:gravity="end|center_vertical"
         android:orientation="horizontal">
 
         <Button
             android:id="@+id/btn_dismiss"
             style="?attr/borderlessButtonStyle"
+            android:minWidth="48dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:maxLines="1"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/bank_noti_review_dismiss" />
@@ -199,6 +203,10 @@
         <Button
             android:id="@+id/btn_retry"
             style="?attr/borderlessButtonStyle"
+            android:minWidth="48dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:maxLines="1"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
@@ -209,6 +217,10 @@
         <Button
             android:id="@+id/btn_monthly_link"
             style="?attr/borderlessButtonStyle"
+            android:minWidth="48dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:maxLines="1"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
@@ -217,6 +229,10 @@
         <Button
             android:id="@+id/btn_manual_entry"
             style="?attr/borderlessButtonStyle"
+            android:minWidth="48dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:maxLines="1"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
@@ -225,11 +241,13 @@
         <!-- Visible on AMBIGUOUS rows whose fields are all filled; asks before booking. -->
         <Button
             android:id="@+id/btn_confirm_as_is"
-            style="?attr/borderlessButtonStyle"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:maxLines="1"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
-            android:textStyle="bold"
             android:text="@string/bank_noti_review_confirm_as_is"
             android:visibility="gone" />
 
