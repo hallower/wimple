@@ -8,7 +8,218 @@ SemVer. Dates use ISO 8601 (`YYYY-MM-DD`).
 
 Korean version: [CHANGELOG.ko.md](CHANGELOG.ko.md)
 
-## [1.0.53] — 2026-05-11 (current)
+## [1.0.65] — 2026-12-22 (current)
+
+A redesign, together with fixes from a review of every feature.
+
+### Added
+
+- Dark mode, chosen under Settings → General: follow the system, light, or dark.
+- The app lock also accepts the phone's PIN, pattern, or password.
+- Two notifications of one transfer can be booked as a monthly item.
+
+### Changed
+
+- Entries are grouped by day. Upcoming monthly items are folded under one line
+  at the top of the list.
+- Amounts have more contrast. Charts name at most six slices and combine the
+  rest as "Other".
+- One set of icons across the drawer and the floating button. The button leads
+  to the entry form and the list by default.
+- Back returns to the previous page or the entry form instead of closing the
+  app.
+- A half-filled entry is kept when you change pages or fold the device. After an
+  edit, the list reopens where you left it.
+- Monthly items match notifications up to four days from their due date (was two).
+- Learned accounts are kept separately for each Whooing ledger.
+- Backups hold merchant names and linked accounts only, no longer notification
+  texts. There is one file per Whooing account.
+- The review queue and the forwarding queue each keep up to 300 notifications.
+
+### Fixed
+
+- Entry form: saving with an unfinished sum booked only the last number.
+- Entry form: a notification opened while editing could overwrite the edited
+  entry.
+- Entries are no longer sent again when the server's answer is lost. The app
+  asks you to check instead.
+- Entry list: days with more than 40 entries were cut off, and scrolling stopped
+  at a month without entries.
+- Bank notifications: refunds of every kind are booked as reversals. Reposted
+  notifications are no longer stored twice.
+- Bookings confirmed in the review screen finish even if you leave the screen.
+- Notifications that Whooing accepts but cannot read now appear in the
+  unsupported list instead of disappearing.
+- On-device AI: the model download now starts when the feature is turned on.
+- Widget: the last week was cut off, and a failed refresh cleared the month.
+- Reports: budgets were not shown offline, and closed accounts stayed listed.
+- Amounts and dates are sent correctly on phones set to other languages.
+- Sharing text without a link no longer crashes the app.
+- Several crashes and login loops at start-up.
+
+## [1.0.64] — 2026-12-21
+
+### Added
+
+- Automatic classification of bank notifications on every device. Phones without
+  on-device AI use rules and your confirmed entries.
+- Backups can be restored through the system file picker, for example after a
+  reinstall.
+
+### Changed
+
+- Three months of entries are cached so that classification has more to compare
+  with.
+- If the AI model is not ready, the app uses the rules instead.
+
+### Fixed
+
+- Deposits and withdrawals of one transfer were often not paired.
+- Some notifications were matched to the wrong bank account, for example through
+  an old account number printed in the text.
+- A race in the biometric check at start-up.
+
+## [1.0.63] — 2026-10-25
+
+### Fixed
+
+- Settings crashed when opened. This was caused by the code shrinking introduced
+  in 1.0.62.
+
+## [1.0.62] — 2026-10-17
+
+### Changed
+
+- The REST client moved from Jersey 1.x to OkHttp 4.
+- R8 code and resource shrinking are enabled again.
+
+## [1.0.61] — 2026-10-17
+
+### Added
+
+- Merge transfer: books the withdrawal and deposit notifications of one transfer
+  as a single entry.
+- Overseas card approvals in foreign currencies are recognized.
+
+### Fixed
+
+- Failed payments, upcoming bills, and coupons are no longer queued as
+  transactions.
+- Card payments were sometimes classified as income or as transfers.
+- Balances and cumulative totals from more banks are no longer read as the
+  amount.
+- The classification log stopped recording after 90 entries.
+
+## [1.0.60] — 2026-08-28
+
+### Added
+
+- Backup and restore of the learned classification data. Automatic backup is off
+  by default.
+- Expense and income categories are suggested for merchants not seen before.
+
+### Changed
+
+- Monthly items are sorted by their actual due date.
+- A match by both account number and past entries can be confirmed with one tap.
+- Manual entry on a notification matched to a monthly item suggests accounts from
+  the text again.
+
+### Fixed
+
+- Advertisements that mention a price are no longer read as expenses.
+- Card approvals were sometimes labelled as income.
+
+## [1.0.59] — 2026-07-25
+
+### Changed
+
+- Updated `targetSdk` to 36, as Google Play requires.
+- Added test cases for notification recognition.
+
+### Fixed
+
+- Card and other liability accounts were never matched to notifications.
+- Overseas card amounts written as "KRW" are recognized.
+- The floating button could end up in the system gesture area.
+
+## [1.0.58] — 2026-07-02
+
+### Changed
+
+- Turning on automatic classification opens the app picker when no bank app is
+  selected.
+- New picker for linking a monthly item. Logs are emailed as a zip attachment.
+
+### Fixed
+
+- Order and layout of the tutorial pages.
+
+## [1.0.57] — 2026-07-02
+
+### Added
+
+- A five-page tutorial for the review screen.
+- Accounts and cards are matched by the name or number in the notification.
+- Classification logs can be emailed to the developer, with your consent.
+
+### Changed
+
+- Clearer review cards and entry list.
+- When no merchant can be read, a banking term from the text is used as the title.
+
+## [1.0.56] — 2026-06-29
+
+### Added
+
+- Link monthly item: connects a notification to a monthly item by hand.
+- Matching withdrawal and deposit notifications are pointed out as a possible
+  transfer.
+
+### Changed
+
+- Better matching between the account in a notification and your ledger's
+  accounts.
+
+### Fixed
+
+- Unrelated notifications were matched to monthly items too easily.
+
+## [1.0.55] — 2026-05-30
+
+### Added
+
+- Transfers between your own accounts are suggested as transfers.
+- Notifications are matched to monthly items by date and amount.
+- The manual entry panel shows the notification's title as well as its text.
+
+### Fixed
+
+- Balances and cumulative card totals were read as the transaction amount.
+- A notification whose direction contradicts the suggestion is no longer marked
+  ready to confirm.
+- Leaving the review screen during classification marked items as failed.
+
+## [1.0.54] — 2026-05-20
+
+### Added
+
+- Classification logs can be exported by email from the developer log screen.
+
+### Changed
+
+- Notices that are not transactions are skipped before classification.
+- Picking a frequent item while reviewing a notification no longer replaces the
+  amount.
+
+### Fixed
+
+- Merchants and amounts that do not appear in the notification are rejected
+  instead of being suggested.
+- On large screens, manual entry opened without the notification's details filled
+  in.
+
+## [1.0.53] — 2026-05-11
 
 The largest release in the project's history. Headlined by on-device AI
 classification of bank notifications, a new home-screen widget, a full

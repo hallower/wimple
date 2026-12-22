@@ -38,8 +38,8 @@ Wimple 코드를 이해하려면 [whooing.com](https://whooing.com) 의 데이�
 > 않는다 ([BankNotificationClassifier.kt](../wimple/app/src/main/java/kr/blogspot/charlie0301/wimple/impl/BankNotificationClassifier.kt)
 > 계좌 직접 매칭 로직에서 실제로 발생했던 버그).
 
-> 주의: API 응답은 `incomes` / `expenses` 같은 **복수형**으로 옴. Wimple 코드는
-> `account.getWhat()` (또는 Account 모델 `what` 필드)로 비교.
+Wimple 코드는 `account.getWhat()`을 표의 문자열과 비교함. 수익만 단수형(`income`)인 점에
+주의.
 
 ### 계정 ID 형식
 
@@ -47,7 +47,7 @@ Wimple 코드를 이해하려면 [whooing.com](https://whooing.com) 의 데이�
 
 특수 ID:
 - **`x0`** — 후잉이 deleted entry를 표시할 때 쓰는 tombstone. Wimple은 무시함
-  ([EntryManager.kt:122](../wimple/app/src/main/java/kr/blogspot/charlie0301/wimple/impl/EntryManager.kt#L122)).
+  ([EntryManager.kt](../wimple/app/src/main/java/kr/blogspot/charlie0301/wimple/impl/EntryManager.kt)).
 
 ### 거래(entry) 구조
 
@@ -88,7 +88,7 @@ Wimple 위젯이 일별 수익·지출을 집계할 때 쓰는 룰
 
 ## Wimple이 사용하는 API 엔드포인트
 
-전체 정의는 [WimpleImpl.Path](../wimple/app/src/main/java/kr/blogspot/charlie0301/wimple/impl/WimpleImpl.java) (line 353+).
+전체 정의는 [WimpleImpl.Path](../wimple/app/src/main/java/kr/blogspot/charlie0301/wimple/impl/WimpleImpl.java) 의 상수 참고.
 
 ### 인증
 | 메서드·경로 | 용도 |
@@ -110,19 +110,19 @@ Wimple 위젯이 일별 수익·지출을 집계할 때 쓰는 룰
 |---|---|
 | `GET api/entries.json_array?section_id=…&start_date=…&end_date=…&limit=…` | 거래 목록 |
 | `GET api/entries/latest.json_array` | 최신 거래 (페이징 없이) |
-| `POST api/entries.json` | 새 거래 등록 |
-| `PUT api/entries/{id}` | 거래 수정 |
-| `DELETE api/entries/{id}` | 거래 삭제 |
+| `POST api/entries/latest.json_array` | 새 거래 등록 |
+| `PUT api/entries/{id}.json_array` | 거래 수정 |
+| `DELETE api/entries/{id}/{section_id}.json` | 거래 삭제 |
 
 ### 외부입력 (외부 자동 등록)
 | 메서드·경로 | 용도 |
 |---|---|
 | `POST api/entries/outside.json` | 알림·SMS 같은 외부 텍스트를 후잉 파서에 던짐 |
-| `POST api/entries/outside_report.json` | 파싱 실패 보고 |
+| `POST api/entries/outside_report.json` | 파싱 실패 보고 (`WimpleImpl.postPayments`에만 있고, 지금은 이 메서드를 부르는 곳이 없음) |
 
 후잉이 알림 본문을 자체 룰로 파싱해서 entry로 만들어주는 엔드포인트. Wimple은 이걸
-은행/카드 푸시 알림 자동 기록에 사용
-([BankNotifications.kt:29](../wimple/app/src/main/java/kr/blogspot/charlie0301/wimple/impl/BankNotifications.kt#L29)).
+은행/카드 푸시 알림 전송에 사용
+([BankNotifications.kt](../wimple/app/src/main/java/kr/blogspot/charlie0301/wimple/impl/BankNotifications.kt)).
 
 ### 자주쓰는·최신·매월 item
 | 메서드·경로 | 용도 |
@@ -130,7 +130,7 @@ Wimple 위젯이 일별 수익·지출을 집계할 때 쓰는 룰
 | `GET api/frequent_items.json_array` | 자주 쓰는 거래 |
 | `GET api/entries/latest_items.json_array` | 최근 거래명 |
 | `GET api/monthly_items.json_array` | 매월 자동 등록 거래 |
-| `DELETE api/monthly_items/slot1/{id}` | 매월 거래 삭제 |
+| `DELETE api/monthly_items/{slot}/{id}/{section_id}.json_array` | 매월 거래 삭제 |
 
 ### 자산부채 / 비용수익
 | 메서드·경로 | 용도 |
@@ -177,8 +177,8 @@ X-API-KEY: app_id=<APP_ID>,token=<TOKEN>,nounce=<INC>,timestamp=<MS>,signiture=<
 | code | 의미 | Wimple 처리 |
 |---|---|---|
 | 200 | 성공 | 정상 |
-| 402 | 보고서 조회 횟수 초과 | `PaymentNoticeActivity` 띄워 업그레이드 안내 |
-| 405 | 인증 만료 / 권한 해제 | 로그아웃 처리 + 로그인 화면으로 |
+| 402 | 하루 요청 횟수 초과 | `PaymentNoticeActivity`로 안내. 닫으면 12시간 동안 다시 띄우지 않음 |
+| 405 | 인증 만료 / 권한 해제 | 로그인 정보와 캐시를 지우고 로그인 화면으로. 분류 학습 데이터는 유지 |
 
 응답에 `rest_of_api` 필드가 있어 매 호출마다 잔여 횟수 동기화 → drawer header에 표시.
 
@@ -190,7 +190,7 @@ X-API-KEY: app_id=<APP_ID>,token=<TOKEN>,nounce=<INC>,timestamp=<MS>,signiture=<
 ## 외부입력 페이로드 형식
 
 후잉이 알림 본문을 SMS처럼 파싱하므로 Wimple은 다음 형식으로 가공해서 보냄
-([BankNotifications.buildPayloadFromArray](../wimple/app/src/main/java/kr/blogspot/charlie0301/wimple/impl/BankNotifications.kt)):
+([BankNotificationPayloadBuilder](../wimple/app/src/main/java/kr/blogspot/charlie0301/wimple/impl/BankNotificationPayloadBuilder.kt)):
 
 ```
 {bank} {title?} {text} {MM/dd HH:mm?}\n
@@ -205,7 +205,8 @@ X-API-KEY: app_id=<APP_ID>,token=<TOKEN>,nounce=<INC>,timestamp=<MS>,signiture=<
 
 응답:
 - `code=200, results.cnt = N` → 후잉이 `N`건을 임시저장소에 등록.
-- `code=200, results.cnt = 0` → 받았지만 파싱 실패. Wimple은 warning 로그를 남기고
-  drop (서버 파서 미지원이라 재시도 무의미).
-- `code=400` → 영구 거부. Wimple의 rejected store로 이동. 사용자가 설정에서 확인·재시도·삭제 가능.
-- 기타 (5xx, network) → pending에 남겨 다음 onResume에서 재시도.
+- `code=200, results.cnt = 0` → 받았지만 파싱 실패. rejected store로 이동.
+- `code=400` 등 그 밖의 4xx → 영구 거부. rejected store로 이동. 사용자가 설정의 "인식되지
+  않은 알림 보기"에서 확인·재전송·삭제 가능.
+- `code=401, 402, 403, 405, 429` → 알림 내용의 문제가 아니므로 pending에 남겨 재시도.
+- 기타 (5xx, network) → pending에 남겨 다음 `WimpleActivity.onResume`에서 재시도.

@@ -1,67 +1,91 @@
-# Wimple — Whooing sIMPLE client for Android
+# Wimple: Whooing sIMPLE client for Android
 
 A third-party Android client for [whooing.com](https://whooing.com), a Korean
-personal accounting service. Wimple focuses on fast manual entry on the go and
-automatic capture of bank/card push notifications.
+double-entry personal accounting service. Wimple focuses on quick manual entry
+and on turning bank and card push notifications into ledger entries.
 
 - **Google Play**: <https://play.google.com/store/apps/details?id=com.blogspot.charlie0301>
-- **사용 설명서 (Korean user guide)**: [USAGE.md](USAGE.md)
-- **Feedback / inquiries**: <https://whooing.com/#forum/developer/ko/app_list/0/_/28698>
+- **User guide (Korean)**: [USAGE.md](USAGE.md)
+- **Changelog**: [English](CHANGELOG.md), [한국어](CHANGELOG.ko.md)
+- **Developer docs (Korean)**: [docs/Home.md](docs/Home.md)
+- **Feedback and inquiries**: [Whooing developer forum](https://whooing.com/#forum/developer/ko/app_list/0/_/28698)
 
 ## Features
 
-- **Quick transaction entry** — built-in calculator, recently-used items,
-  monthly recurring items, memo support.
-- **Transaction list** — view, edit, or delete past entries; jump to date.
-- **Financial state (자산부채)** — balance-sheet charts with optional
-  group-level aggregation.
-- **Income / expense (비용수익)** — P&L charts with optional budget overlay.
-- **Bank notification capture (은행 알림 자동 기록)** — listens to push
-  notifications from selected bank or card apps and forwards parsed
-  transactions to Whooing. Unparsed notifications are queued for manual
-  review and resend.
-- **News sharing** — share any web article into Wimple to post it on your
-  Whooing BBS.
-- **Biometric app lock** — optional fingerprint / face unlock at launch.
-- **Two-pane layout** — split view on tablets and unfolded foldables.
-- **Korean and English UI**.
+- **Quick entry**: built-in calculator, suggestions from recent and frequent
+  items (including Korean initial-consonant search), and drafts that survive
+  leaving the page.
+- **Entry list**: entries grouped by day, with editing, deletion, and the
+  upcoming monthly items on top.
+- **Reports**: balance sheet (자산부채) and income and expenses (비용수익) with
+  charts, optional group totals, and budgets.
+- **Automatic classification of bank notifications (beta)**: suggests the title,
+  amount, and both accounts for you to confirm. It uses on-device AI (Gemini
+  Nano) where available, and rules plus your confirmed entries elsewhere.
+- **Forwarding to Whooing**: sends notifications from selected apps to Whooing's
+  own parser (외부입력).
+- **Home-screen widget**: a month calendar with daily income, expense, and net.
+- **News sharing**: posts a shared article to Whooing's money news board.
+- **App lock**: fingerprint, face, or the phone's own screen lock.
+- **Display**: dark mode, two-pane layout on tablets and unfolded foldables,
+  Korean and English UI.
+
+Requires Android 8.0 (API 26) or later and a Whooing account.
 
 ## Building from source
 
-Requirements: Android Studio (Hedgehog or newer recommended), JDK 11+, Android
-SDK with `compileSdk 36`.
+You need:
+
+- a recent Android Studio that supports Android Gradle Plugin 9.1
+- JDK 17 or later to run Gradle (the one bundled with Android Studio works)
+- Android SDK Platform 36
+- a Whooing app secret, which you get by registering your own app at whooing.com
+
+Steps:
 
 1. Clone the repository.
-2. Copy `wimple/local.properties.example` to `wimple/local.properties` and
-   fill in `WIMPLE_APP_SECRET` with a Whooing app secret you obtain by
-   registering your own app at whooing.com. The secret is read at build time
-   and never tracked in git.
-3. Open the `wimple/` directory in Android Studio, or build from CLI:
+2. Copy `wimple/local.properties.example` to `wimple/local.properties` and set
+   `WIMPLE_APP_SECRET`. An environment variable of the same name also works. The
+   file is gitignored; never commit the secret.
+3. Set `appID` in
+   [WimpleImpl.java](wimple/app/src/main/java/kr/blogspot/charlie0301/wimple/impl/WimpleImpl.java)
+   to the ID of your app. The secret only works with the app it was issued for.
+4. Open the `wimple/` directory in Android Studio, or build from the command
+   line:
+
    ```
    cd wimple
    ./gradlew :app:assembleDebug
    ```
 
-The build expects `WIMPLE_APP_SECRET` in either `local.properties` or the
-environment variable of the same name. Without it, the app will compile but
-authentication against Whooing will fail.
+The app compiles without the secret, but logging in to Whooing will fail.
 
-## Permissions
+Run the unit tests, which need neither a device nor a Whooing account:
 
-- **Internet** — required, used only to talk to whooing.com.
-- **Notification access** — optional, only requested when you enable bank
-  notification capture. Wimple reads notifications only from the apps you
-  explicitly select; everything else is ignored.
+```
+./gradlew :app:testDebugUnitTest
+```
 
-Wimple does not collect or transmit data to any server other than Whooing.
-On-device data is cached locally only.
+## Permissions and data
+
+- **Internet**: used to talk to whooing.com. When you share an article, Wimple
+  also fetches the linked page to suggest its title.
+- **Notification access** (optional): requested when you turn on one of the bank
+  notification features. Wimple handles notifications only from the apps you
+  select.
+
+Wimple has no server of its own. Entries go to Whooing, and notifications are
+classified on the device. A classification log can be emailed to the developer,
+but only if you agree and send the message yourself. See
+[USAGE.md, section 12](USAGE.md#12-개인정보와-데이터) for details (Korean).
 
 ## Tech stack
 
-Native Android app written in Kotlin and Java, using AndroidX, Material 3,
-ViewBinding, MPAndroidChart, and Jersey 1.x for the Whooing REST client.
+Kotlin and Java, AndroidX, Material Components, ViewBinding, OkHttp 4,
+MPAndroidChart, ML Kit GenAI Prompt API, and Kotlin coroutines. Tests use JUnit,
+Robolectric, and MockWebServer.
 
 ## License
 
-MIT — see [license.txt](license.txt). One icon is sourced under the
+MIT, see [license.txt](license.txt). One icon is used under the
 [graphicloads](http://graphicloads.com/license/) license.
