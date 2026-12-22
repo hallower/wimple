@@ -231,14 +231,18 @@ class FloatingActionButtonController(
      * `View.doOnLayout`, this never runs synchronously — even if the view is already
      * laid out, we wait for a fresh layout. That's the property we need around
      * config changes where parent bounds are about to update but haven't yet.
+     *
+     * It is the parent's pass that is waited for: the button may be laid out before the
+     * page, whose corner [restorePosition] needs.
      */
     private inline fun runAfterNextLayout(crossinline action: () -> Unit) {
-        fab.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+        val laidOut = fab.parent as? View ?: fab
+        laidOut.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
             override fun onLayoutChange(
                 v: View, left: Int, top: Int, right: Int, bottom: Int,
                 oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int
             ) {
-                fab.removeOnLayoutChangeListener(this)
+                laidOut.removeOnLayoutChangeListener(this)
                 action()
             }
         })
@@ -283,8 +287,19 @@ class FloatingActionButtonController(
      */
     private fun inHomeCorner(x: Float, y: Float, parent: ViewGroup): Boolean {
         val margin = activity.resources.getDimensionPixelSize(R.dimen.fab_margin)
-        return x + fab.width / 2f > parent.width - fab.width - 2 * margin &&
-            y + fab.height > parent.height - fab.height - margin
+        val (right, bottom) = pageCorner(parent)
+        return x + fab.width / 2f > right - fab.width - 2 * margin &&
+            y + fab.height > bottom - fab.height - margin
+    }
+
+    /**
+     * The bottom right corner of the page. Not that of the parent, which on newer Android
+     * goes on behind the navigation bar: the button stood on the bar's edge, with no margin
+     * and lower than "거래 입력".
+     */
+    private fun pageCorner(parent: ViewGroup): Pair<Float, Float> {
+        val page = parent.findViewById<View>(R.id.fragment_container)?.takeIf { it.width > 0 && it.height > 0 }
+        return (page?.right ?: parent.width).toFloat() to (page?.bottom ?: parent.height).toFloat()
     }
 
     private fun restorePosition() {
@@ -330,8 +345,9 @@ class FloatingActionButtonController(
             // gesture / cutout insets, so the default spot is never inside the
             // edge back-gesture zone on large edge-to-edge screens.
             val margin = activity.resources.getDimensionPixelSize(R.dimen.fab_margin).toFloat()
-            fab.x = min(bounds[2], pw - fab.width - margin).coerceAtLeast(bounds[0])
-            fab.y = min(bounds[3], ph - fab.height - margin).coerceAtLeast(bounds[1])
+            val (right, bottom) = pageCorner(parent)
+            fab.x = min(bounds[2], right - fab.width - margin).coerceAtLeast(bounds[0])
+            fab.y = min(bounds[3], bottom - fab.height - margin).coerceAtLeast(bounds[1])
         }
         onPlaced()
     }

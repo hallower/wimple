@@ -152,6 +152,22 @@ class TransactionScreensTest {
         assertFalse(android.graphics.Rect.intersects(activity.findViewById<View>(R.id.fab).box(), activity.submit().box()))
     }
 
+    /** On Android 15 and later the screen goes on behind the navigation bar; the page does not. */
+    @Test
+    fun theFloatingButton_keepsItsMargin_aboveTheNavigationBar() {
+        val activity = openForm()
+        val button = activity.findViewById<View>(R.id.fab)
+        val page = activity.findViewById<View>(R.id.fragment_container)
+        val margin = app.resources.getDimensionPixelSize(R.dimen.fab_margin)
+        (page.layoutParams as android.view.ViewGroup.MarginLayoutParams).bottomMargin = 100
+        page.requestLayout()
+        activity.onConfigurationChanged(app.resources.configuration)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        assertEquals((button.parent as View).height - 100, page.bottom)
+        assertEquals(page.bottom - margin, (button.y + button.height).toInt())
+        assertEquals(page.right - margin, (button.x + button.width).toInt())
+    }
+
     @Test
     fun onceTheButtonIsDraggedElsewhere_submitTakesTheWholeWidth() {
         PreferenceManager.getDefaultSharedPreferences(app).edit()
@@ -1192,9 +1208,9 @@ class TransactionScreensTest {
         repeat(8) { scrollBack(activity) }
         assertEquals(1, activity.entryList().adapter.count)
 
+        // Again and again: a request still out from before is answered with the failure.
         down = false
-        scrollBack(activity)
-        assertEquals(2, activity.entryList().adapter.count)
+        drainUntil { scrollBack(activity); activity.entryList().adapter.count == 2 }
     }
 
     /** The answer to Save comes to the rebuilt screen: the row must not stay to be booked again. */
