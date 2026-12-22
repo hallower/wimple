@@ -9,7 +9,7 @@
 
     <Button
         android:id="@+id/btn_merge_monthly_suggested"
-        style="?android:attr/borderlessButtonStyle"
+        style="?attr/borderlessButtonStyle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:textAllCaps="false"
@@ -17,7 +17,7 @@
 
     <Button
         android:id="@+id/btn_merge_monthly_pick"
-        style="?android:attr/borderlessButtonStyle"
+        style="?attr/borderlessButtonStyle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="@string/bank_noti_review_merge_transfer_monthly_pick"

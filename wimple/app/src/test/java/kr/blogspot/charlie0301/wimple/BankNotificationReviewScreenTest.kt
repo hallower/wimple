@@ -841,6 +841,13 @@ class BankNotificationReviewScreenTest {
         val suggested = latestDialog().findViewById<TextView>(R.id.btn_merge_monthly_suggested)!!
         assertEquals(View.VISIBLE, suggested.visibility)
         assertTrue(suggested.text.toString(), suggested.text.contains("적금"))
+        // They were once drawn white on the white dialog.
+        for (button in listOf(suggested, latestDialog().findViewById<TextView>(R.id.btn_merge_monthly_pick)!!)) {
+            val contrast = androidx.core.graphics.ColorUtils.calculateContrast(
+                androidx.core.graphics.ColorUtils.compositeColors(button.currentTextColor, android.graphics.Color.WHITE),
+                android.graphics.Color.WHITE)
+            assertTrue("readable on the dialog: $contrast", contrast > 4.5)
+        }
         suggested.performClick()
         idleMain()
         assertBookedOnceAsSavings()
