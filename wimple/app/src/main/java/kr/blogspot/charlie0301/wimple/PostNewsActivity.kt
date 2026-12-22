@@ -1,6 +1,6 @@
 package kr.blogspot.charlie0301.wimple
 
-import android.app.AlertDialog
+import androidx.appcompat.app.AlertDialog
 import android.app.ProgressDialog
 import android.content.ClipboardManager
 import android.content.Intent

@@ -59,9 +59,10 @@
          palette without an audit pass. Kept theme-aware via values-night.
          ===================================================================== -->
     <color name="colorPrimary">@color/md_theme_primary</color>
-    <color name="colorPrimaryDark">#2A3D9F</color>
+    <!-- What is behind the status bar: the screen goes on under it. -->
+    <color name="colorPrimaryDark">@color/md_theme_surface</color>
     <color name="colorPrimaryLight">@color/md_theme_primary_container</color>
-    <color name="colorAccent">@color/md_theme_tertiary</color>
+    <color name="colorAccent">@color/md_theme_primary</color>
     <color name="colorPrimaryText">@color/md_theme_on_surface</color>
     <color name="colorSecondaryText">@color/md_theme_on_surface_variant</color>
     <color name="colorIcons">@color/md_theme_on_primary</color>
@@ -93,6 +94,10 @@
 
     <!-- State of a notification that needs the user: white text sits on it. -->
     <color name="state_attention">#B45309</color>
+
+    <!-- Heads of the two account columns of the entry form. -->
+    <color name="header_left">#FCE4E4</color>
+    <color name="header_right">#E3F2FD</color>
 
     <!-- Slices of the pies, in fixed order: neighbours stay apart for colour-blind eyes too
          (the order is part of that, keep it). "Other" is the neutral one. -->

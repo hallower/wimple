@@ -26,6 +26,17 @@
         <item>10</item>
     </string-array>
 
+    <string-array name="theme_mode_names">
+        <item>@string/theme_mode_system</item>
+        <item>@string/theme_mode_light</item>
+        <item>@string/theme_mode_dark</item>
+    </string-array>
+    <string-array name="theme_mode_values">
+        <item>system</item>
+        <item>light</item>
+        <item>dark</item>
+    </string-array>
+
     <string-array name="floating_button_default">
         <item>"1menu_transaction_insert"</item>
         <item>"2menu_transaction_list"</item>

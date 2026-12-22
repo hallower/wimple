@@ -1,12 +1,10 @@
 <resources>
 
-    <!-- Base application theme. Material 3 light-only — the parent is explicitly
-         the .Light.* variant rather than .DayNight.* so the app stays on the
-         light palette regardless of the system dark-mode setting. The explicit
-         `<item>` overrides below wire the named palette colors onto the M3
-         token attrs so they're picked up by every Material 3 component
-         (toolbar, FAB, button, switch, …) consistently. -->
-    <style name="AppTheme" parent="Theme.Material3.Light.NoActionBar">
+    <!-- Base application theme. Light or dark by the system's setting, or by the user's own
+         (ThemeMode). The explicit `<item>` overrides below wire the named palette colors
+         (values/ and values-night/colors.xml) onto the M3 token attrs so they're picked up
+         by every Material 3 component (toolbar, FAB, button, switch, …) consistently. -->
+    <style name="AppTheme" parent="Theme.Material3.DayNight.NoActionBar">
         <!-- M3 brand tokens -->
         <item name="colorPrimary">@color/md_theme_primary</item>
         <item name="colorOnPrimary">@color/md_theme_on_primary</item>
@@ -33,11 +31,21 @@
         <item name="colorSurfaceVariant">@color/md_theme_surface_variant</item>
         <item name="colorOnSurfaceVariant">@color/md_theme_on_surface_variant</item>
         <item name="colorOutline">@color/md_theme_outline</item>
+        <item name="colorOutlineVariant">@color/md_theme_outline_variant</item>
+        <item name="colorSurfaceContainerLow">@color/md_theme_surface_container_low</item>
+        <item name="colorSurfaceContainer">@color/md_theme_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/md_theme_surface_container_high</item>
+        <item name="colorSurfaceContainerHighest">@color/md_theme_surface_container_highest</item>
 
-        <!-- AppCompat compatibility: a few legacy callers still read ?colorAccent
-             (e.g. third-party libs); map it onto the M3 tertiary so it stays
-             visually consistent with the rest of the palette. -->
-        <item name="colorAccent">@color/md_theme_tertiary</item>
+        <!-- The drawer layout paints the status bar's strip in this. -->
+        <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
+        <item name="android:colorPrimaryDark">@color/colorPrimaryDark</item>
+        <item name="android:windowLightStatusBar">@bool/lightStatusBar</item>
+
+        <!-- What AppCompat widgets mark a choice with (the radio buttons of a settings
+             dialog, a progress circle): the same colour as everywhere else. -->
+        <item name="colorAccent">@color/md_theme_primary</item>
+        <item name="alertDialogTheme">@style/AppDialog</item>
 
         <item name="preferenceTheme">@style/PreferenceThemeOverlay</item>
     </style>
@@ -61,13 +69,10 @@
         <item name="android:statusBarColor">@color/colorPrimaryDark</item>
     </style>
 
-    <!-- Toolbar foreground / popup overlays. Material 3 keeps the M2-era overlay
-         names available (the material library still ships them) so existing
-         layouts that reference @style/AppTheme.AppBarOverlay continue to
-         resolve without a layout audit. -->
-    <style name="AppTheme.AppBarOverlay" parent="ThemeOverlay.MaterialComponents.Dark.ActionBar" />
-
-    <style name="AppTheme.PopupOverlay" parent="ThemeOverlay.MaterialComponents.Light" />
+    <!-- Every AlertDialog, those of the settings too. -->
+    <style name="AppDialog" parent="ThemeOverlay.Material3.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/bg_dialog</item>
+    </style>
 
     <style name="Transparent">
         <item name="android:windowIsTranslucent">true</item>

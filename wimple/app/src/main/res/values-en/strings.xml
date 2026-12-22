@@ -160,6 +160,10 @@
     <string name="section">Section</string>
     <string name="entry_lastest_item_added">Latest items are updated.</string>
     <string name="insert_acount_update_retry">Some accounts missing, update accounts inforamtion again</string>
+    <string name="settings_theme_mode">Display mode</string>
+    <string name="theme_mode_system">Follow the system setting</string>
+    <string name="theme_mode_light">Light</string>
+    <string name="theme_mode_dark">Dark</string>
     <string name="settings_floating_button">Select Button Actions</string>
     <string name="settings_summary_floating_button">Select pages will be displayed while pressing the Action Button</string>
     <string name="settings_summary_entry_enable_biometric_sign_in">Asks for your biometrics or the device lock (PIN, pattern or password) when the app opens. You cannot use the app without passing it.</string>

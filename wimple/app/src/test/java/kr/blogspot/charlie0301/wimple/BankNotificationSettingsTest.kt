@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.DialogInterface
 import android.os.Looper
 import android.provider.Settings
+import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.FragmentActivity
 import androidx.preference.CheckBoxPreference
 import androidx.preference.PreferenceManager
@@ -19,7 +20,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.shadows.ShadowAlertDialog
+import org.robolectric.shadows.ShadowDialog
 
 /** Turning bank-notification forwarding on, in its settings. */
 @RunWith(RobolectricTestRunner::class)
@@ -35,7 +36,7 @@ class BankNotificationSettingsTest {
             .commit()
         Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners",
             "${app.packageName}/${BankNotificationListener::class.java.name}")
-        ShadowAlertDialog.reset()
+        ShadowDialog.reset()
     }
 
     @After
@@ -68,10 +69,10 @@ class BankNotificationSettingsTest {
 
         tap(pref)
         assertFalse("not before the user agrees", pref.isChecked)
-        val dialog = ShadowAlertDialog.getLatestAlertDialog()
+        val dialog = ShadowDialog.getLatestDialog()
         assertNotNull(dialog)
 
-        dialog!!.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        (dialog as AlertDialog).getButton(DialogInterface.BUTTON_POSITIVE).performClick()
         idleMain()
         assertTrue(pref.isChecked)
     }
@@ -82,7 +83,7 @@ class BankNotificationSettingsTest {
         val pref = openSettings()
 
         tap(pref)
-        ShadowAlertDialog.getLatestAlertDialog()!!.getButton(DialogInterface.BUTTON_NEGATIVE).performClick()
+        (ShadowDialog.getLatestDialog() as AlertDialog).getButton(DialogInterface.BUTTON_NEGATIVE).performClick()
         idleMain()
         assertFalse(pref.isChecked)
         assertFalse(prefs.getBoolean(BankNotificationListener.KEY_BANK_NOTI_FORWARD, false))
@@ -94,6 +95,6 @@ class BankNotificationSettingsTest {
 
         tap(pref)
         assertTrue(pref.isChecked)
-        assertNull(ShadowAlertDialog.getLatestAlertDialog())
+        assertNull(ShadowDialog.getLatestDialog())
     }
 }

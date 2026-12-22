@@ -1,7 +1,6 @@
 package kr.blogspot.charlie0301.wimple.widget.entry;
 
 import android.content.Context;
-import android.graphics.drawable.Drawable;
 import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -16,6 +15,7 @@ import kr.blogspot.charlie0301.wimple.impl.WimpleImpl;
 import kr.blogspot.charlie0301.wimple.impl.util.DateFormatUtils;
 import kr.blogspot.charlie0301.wimple.model.Entry;
 import kr.blogspot.charlie0301.wimple.model.Item;
+import kr.blogspot.charlie0301.wimple.widget.AccountChip;
 
 @SuppressWarnings("deprecation")
 public class EntryItemView extends LinearLayout {
@@ -124,55 +124,11 @@ public class EntryItemView extends LinearLayout {
 		 * // expenses
 		 */
         left.setText(WimpleImpl.getInstance().getAccountName(item.getLeftAccountID()));
-        setBackgroundAccountWidget(left, item.getLeftAccount());
+        AccountChip.style(left, item.getLeftAccount());
         right.setText(WimpleImpl.getInstance().getAccountName(item.getRightAccountID()));
-        setBackgroundAccountWidget(right, item.getRightAccount());
+        AccountChip.style(right, item.getRightAccount());
 
         return true;
-    }
-
-    public void setBackgroundAccountWidget(TextView tv, String account) {
-
-        if (account.isEmpty()) {
-            Log.e(LOG_TAG, "fatal, account string is empty!!!");
-            return;
-        }
-
-        int bgColorResId;
-        int textColorResId;
-
-        switch (account.charAt(0)) {
-            case 'c': // capital
-                bgColorResId = R.color.md_theme_surface_container_high;
-                textColorResId = R.color.md_theme_on_surface;
-                break;
-            case 'e': // expenses (Yellow)
-                bgColorResId = R.color.md_theme_warning_container;
-                textColorResId = R.color.md_theme_on_warning_container;
-                break;
-            case 'a': // assets
-                bgColorResId = R.color.md_theme_primary_container;
-                textColorResId = R.color.md_theme_on_primary_container;
-                break;
-            case 'l': // liabilities (Red)
-                bgColorResId = R.color.md_theme_liabilities_container;
-                textColorResId = R.color.md_theme_on_liabilities_container;
-                break;
-            case 'i': // income (Green)
-                bgColorResId = R.color.md_theme_success_container;
-                textColorResId = R.color.md_theme_on_success_container;
-                break;
-            default:
-                return;
-        }
-
-        tv.setBackgroundResource(bgColorResId);
-        tv.setTextColor(androidx.core.content.ContextCompat.getColor(context, textColorResId));
-        
-        Drawable background = tv.getBackground();
-        if (background != null) {
-            background.setAlpha(200);
-        }
     }
 
     public void clear() {

@@ -6,4 +6,6 @@
          The values-sw600dp variant flips this on for tablets and unfolded
          foldables. -->
     <bool name="isLargeScreen">false</bool>
+    <!-- Dark icons in the status bar, for the light surface behind it. -->
+    <bool name="lightStatusBar">true</bool>
 </resources>

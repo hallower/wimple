@@ -67,15 +67,15 @@ class FloatingActionButtonController(
 
     private fun setIconForMenu(menuId: Int) {
         val iconRes = when (menuId) {
-            R.id.menu_transaction_insert -> R.drawable.ic_fab_add
-            R.id.menu_transaction_list -> R.drawable.ic_fab_list
-            R.id.menu_financial_overview -> R.drawable.ic_fab_finalcial
-            R.id.menu_saving -> R.drawable.ic_fab_saving
-            R.id.menu_debt -> R.drawable.ic_fab_debt
-            R.id.menu_income_expense_overview -> R.drawable.ic_fab_incexp
-            R.id.menu_income -> R.drawable.ic_fab_inc
-            R.id.menu_expense -> R.drawable.ic_fab_exp
-            else -> R.drawable.ic_fab_add
+            R.id.menu_transaction_insert -> R.drawable.ic_page_insert
+            R.id.menu_transaction_list -> R.drawable.ic_page_list
+            R.id.menu_financial_overview -> R.drawable.ic_page_financial
+            R.id.menu_saving -> R.drawable.ic_page_saving
+            R.id.menu_debt -> R.drawable.ic_page_debt
+            R.id.menu_income_expense_overview -> R.drawable.ic_page_income_expense
+            R.id.menu_income -> R.drawable.ic_page_income
+            R.id.menu_expense -> R.drawable.ic_page_expense
+            else -> R.drawable.ic_page_insert
         }
         fab.setImageResource(iconRes)
     }

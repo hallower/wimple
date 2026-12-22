@@ -8,12 +8,15 @@
     <dimen name="fab_margin">16dp</dimen>
     <!-- Free space under the last row of a list, so it can be scrolled clear of the button. -->
     <dimen name="fab_clearance">88dp</dimen>
-    <!-- Room the button takes beside "거래 입력": its size, its margin and a gap. -->
-    <dimen name="fab_dock_width">80dp</dimen>
+    <!-- Room the button takes beside "거래 입력": its size, its margin and a gap, less
+         the 8dp the form keeps from the edge. -->
+    <dimen name="fab_dock_width">72dp</dimen>
 
     <dimen name="calc_btn_height">56dp</dimen>
     <dimen name="card_corner_radius">12dp</dimen>
-    <dimen name="button_corner_radius">24dp</dimen>
+    <dimen name="button_corner_radius">12dp</dimen>
+    <!-- Chips, bars, keys: whatever sits inside a card or a row. -->
+    <dimen name="small_corner_radius">8dp</dimen>
     <dimen name="spacing_small">4dp</dimen>
     <dimen name="spacing_medium">8dp</dimen>
     <dimen name="spacing_large">16dp</dimen>

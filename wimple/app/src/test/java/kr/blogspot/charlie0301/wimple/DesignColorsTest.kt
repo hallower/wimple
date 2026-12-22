@@ -7,6 +7,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /**
  * Texts can be read on what they stand on (WCAG AA, 4.5:1). The amounts in blue on the
@@ -37,6 +38,8 @@ class DesignColorsTest {
                 R.color.md_theme_on_success_container to R.color.md_theme_success_container,
                 R.color.md_theme_on_warning_container to R.color.md_theme_warning_container,
                 R.color.md_theme_on_liabilities_container to R.color.md_theme_liabilities_container,
+                R.color.text_red to R.color.header_left,
+                R.color.text_blue to R.color.header_right,
                 R.color.md_theme_error to R.color.md_theme_surface,
                 R.color.text_white to R.color.state_attention
             )
@@ -49,4 +52,11 @@ class DesignColorsTest {
 
     @Test
     fun textsAreReadable() = checkAll()
+
+    @Test
+    @Config(qualifiers = "night")
+    fun textsAreReadable_inTheDark() {
+        assertTrue("the dark palette is in use", ColorUtils.calculateLuminance(color(R.color.md_theme_surface)) < 0.05)
+        checkAll()
+    }
 }

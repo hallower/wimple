@@ -1,6 +1,6 @@
 package kr.blogspot.charlie0301.wimple
 
-import android.app.AlertDialog
+import androidx.appcompat.app.AlertDialog
 import android.app.Application
 import android.content.DialogInterface
 import android.content.Intent
@@ -17,7 +17,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.fakes.RoboMenuItem
-import org.robolectric.shadows.ShadowAlertDialog
+import org.robolectric.shadows.ShadowDialog
 
 /** The classification log screen: what it sends out of the phone, and when. */
 @RunWith(RobolectricTestRunner::class)
@@ -33,7 +33,7 @@ class AiClassificationLogActivityTest {
             timestamp = 1_000L, packageName = "com.kbcard", appLabel = "KB카드",
             notiTitle = "[KB카드] 출금", notiText = "홍길동님 스타벅스 4,500원",
             stages = emptyList(), resultJson = null, durationMs = 10L))
-        ShadowAlertDialog.reset()
+        ShadowDialog.reset()
     }
 
     @After
@@ -51,8 +51,8 @@ class AiClassificationLogActivityTest {
 
         activity.onOptionsItemSelected(RoboMenuItem(R.id.menu_export))
         idleMain()
-        val dialog = ShadowAlertDialog.getLatestAlertDialog() as AlertDialog
-        assertEquals(app.getString(R.string.dev_ai_log_export_confirm), shadowOf(dialog).message.toString())
+        val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+        assertEquals(app.getString(R.string.dev_ai_log_export_confirm), dialog.findViewById<android.widget.TextView>(android.R.id.message)!!.text.toString())
         assertNull(shadowOf(activity).nextStartedActivity)
 
         dialog.getButton(DialogInterface.BUTTON_NEGATIVE).performClick()
@@ -61,7 +61,7 @@ class AiClassificationLogActivityTest {
 
         activity.onOptionsItemSelected(RoboMenuItem(R.id.menu_export))
         idleMain()
-        (ShadowAlertDialog.getLatestAlertDialog() as AlertDialog).getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        (ShadowDialog.getLatestDialog() as AlertDialog).getButton(DialogInterface.BUTTON_POSITIVE).performClick()
         idleMain()
         // Agreed: the export runs. Here the share sheet opens; where the file cannot be shared
         // (this test machine's temp folder), the user is told, and the screen stays.

@@ -12,8 +12,7 @@
         android:layout_height="?attr/actionBarSize"
         android:background="@color/md_theme_surface"
         app:titleTextColor="@color/md_theme_on_surface"
-        android:theme="@style/ThemeOverlay.Material3.ActionBar"
-        app:popupTheme="@style/ThemeOverlay.Material3.Dark" />
+        android:theme="@style/ThemeOverlay.Material3.ActionBar" />
 
     <TextView
         android:id="@+id/header_hint"

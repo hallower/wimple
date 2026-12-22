@@ -1303,19 +1303,19 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
 
             CurrentToolMode.INSERT -> {
                 binding.btnSubmit.text = this.resources.getString(R.string.mode_entry_insert)
-                binding.btnSubmit.setBackgroundResource(R.color.md_theme_primary)
+                binding.btnSubmit.backgroundTintList = androidx.core.content.ContextCompat.getColorStateList(requireContext(), R.color.md_theme_primary)
                 binding.btnSubmit.setTextColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.md_theme_on_primary))
             }
 
             CurrentToolMode.EDITING -> {
                 binding.btnSubmit.text = this.resources.getString(R.string.mode_entry_modify)
-                binding.btnSubmit.setBackgroundResource(R.color.md_theme_secondary)
+                binding.btnSubmit.backgroundTintList = androidx.core.content.ContextCompat.getColorStateList(requireContext(), R.color.md_theme_secondary)
                 binding.btnSubmit.setTextColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.md_theme_on_secondary))
             }
 
             CurrentToolMode.MONTHLY_INSERT -> {
                 binding.btnSubmit.text = this.resources.getString(R.string.mode_monthly_insert)
-                binding.btnSubmit.setBackgroundResource(R.color.md_theme_primary)
+                binding.btnSubmit.backgroundTintList = androidx.core.content.ContextCompat.getColorStateList(requireContext(), R.color.md_theme_primary)
                 binding.btnSubmit.setTextColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.md_theme_on_primary))
             }
         }

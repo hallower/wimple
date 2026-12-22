@@ -12,6 +12,14 @@
         android:key="preference_sections"
         android:summary="@string/settings_summary_sections"
         android:title="@string/settings_sections" />
+    <ListPreference
+        app:iconSpaceReserved="false"
+        android:defaultValue="system"
+        android:entries="@array/theme_mode_names"
+        android:entryValues="@array/theme_mode_values"
+        android:key="pref_themeMode"
+        app:useSimpleSummaryProvider="true"
+        android:title="@string/settings_theme_mode" />
     <MultiSelectListPreference
         app:iconSpaceReserved="false"
         android:defaultValue="@array/floating_button_default"

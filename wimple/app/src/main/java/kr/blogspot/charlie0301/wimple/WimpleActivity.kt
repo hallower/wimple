@@ -301,7 +301,6 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         binding.drawerLayout.addDrawerListener(toggle)
         toggle.syncState()
 
-        binding.navView.itemIconTintList = null
         binding.navView.setNavigationItemSelectedListener(this)
 
         // Logic
@@ -329,6 +328,8 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
             if (restored is IWimpleFragment && restored.javaClass == expectedClass) {
                 currentFragment = restored
                 currentMenuID = savedMenuId
+                // Set before the page was known.
+                fabController.refreshIcon()
                 Log.i(LOG_TAG, "WimpleActivity - onCreate!!!, restored fragment=$currentFragment, menuID=$currentMenuID")
                 showLaunchPrompts()
                 return
@@ -543,6 +544,8 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         fragment.arguments = intent.extras
         this.currentFragment = fragment
         this.currentMenuID = menuId
+        // Its icon was set for the entry form, before the first page was known.
+        fabController.refreshIcon()
 
         supportFragmentManager.beginTransaction()
             .replace(R.id.fragment_container, fragment)

@@ -15,7 +15,8 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical">
+            android:orientation="vertical"
+            android:paddingBottom="@dimen/fab_clearance">
 
             <FrameLayout
                 android:layout_width="match_parent"
@@ -25,13 +26,15 @@
 
                 <ImageView
                     android:id="@+id/ine_refresh"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
                     android:layout_gravity="end|top"
                     android:layout_marginEnd="8dp"
                     android:layout_marginTop="4dp"
-                    android:contentDescription="@string/na"
-                    android:src="@drawable/refresh" />
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/widget_action_refresh"
+                    android:padding="8dp"
+                    android:src="@drawable/ic_refresh" />
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -63,7 +66,8 @@
                         android:layout_height="58dp"
                         android:layout_gravity="center_vertical|left"
                         android:layout_marginLeft="65dp"
-                        android:background="@color/md_theme_success_container" />
+                        android:background="@drawable/bg_chip"
+                    android:backgroundTint="@color/md_theme_success_container" />
 
                     <TextView
                         android:id="@+id/ine_income_value"
@@ -75,18 +79,22 @@
                         android:paddingRight="3dp"
                         android:text="..."
                         android:textColor="@color/md_theme_on_success_container"
-                        android:textScaleX="0.8"
-                        android:textSize="28sp" />
+                        android:textSize="22sp" />
 
                     <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_gravity="center_vertical|left"
-                        android:layout_marginLeft="15dp"
+                        android:layout_width="46dp"
+                        android:layout_height="24dp"
+                        android:layout_gravity="center_vertical|start"
+                        android:layout_marginStart="16dp"
+                        android:gravity="center_vertical"
+                        android:maxLines="1"
                         android:text="@string/entry_header_income"
-                        android:textScaleX="0.8"
-                        android:textSize="18sp"
-                        android:textStyle="bold" />
+                        android:textColor="@color/md_theme_on_surface_variant"
+                        android:textSize="14sp"
+                        android:textStyle="bold"
+                        app:autoSizeMaxTextSize="14sp"
+                        app:autoSizeMinTextSize="8sp"
+                        app:autoSizeTextType="uniform" />
                 </FrameLayout>
             </FrameLayout>
 
@@ -103,7 +111,8 @@
                     android:layout_height="58dp"
                     android:layout_gravity="center_vertical|left"
                     android:layout_marginLeft="65dp"
-                    android:background="@color/md_theme_error_container" />
+                    android:background="@drawable/bg_chip"
+                    android:backgroundTint="@color/md_theme_error_container" />
 
                 <TextView
                     android:id="@+id/ine_expense_value"
@@ -115,18 +124,22 @@
                     android:paddingRight="3dp"
                     android:text="..."
                     android:textColor="@color/md_theme_on_error_container"
-                    android:textScaleX="0.8"
-                    android:textSize="28sp" />
+                    android:textSize="22sp" />
 
                 <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center_vertical|left"
-                    android:layout_marginLeft="15dp"
+                    android:layout_width="46dp"
+                    android:layout_height="24dp"
+                    android:layout_gravity="center_vertical|start"
+                    android:layout_marginStart="16dp"
+                    android:gravity="center_vertical"
+                    android:maxLines="1"
                     android:text="@string/entry_header_expenses"
-                    android:textScaleX="0.8"
-                    android:textSize="18sp"
-                    android:textStyle="bold" />
+                    android:textColor="@color/md_theme_on_surface_variant"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    app:autoSizeMaxTextSize="14sp"
+                    app:autoSizeMinTextSize="8sp"
+                    app:autoSizeTextType="uniform" />
             </FrameLayout>
 
             <!-- total value -->
@@ -146,21 +159,21 @@
                     android:layout_height="20dp"
                     android:layout_alignParentStart="true"
                     android:layout_centerVertical="true"
-                    android:alpha="0.6"
                     android:contentDescription="@string/na"
-                    android:src="@drawable/graph" />
+                    android:src="@drawable/ic_chart_line" />
 
                 <TextView
                     android:id="@+id/ine_sum_value"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_alignParentRight="true"
+                    android:layout_height="60dp"
+                    android:layout_alignParentEnd="true"
                     android:layout_centerVertical="true"
-                    android:layout_marginLeft="40dp"
+                    android:layout_marginStart="32dp"
+                    android:gravity="end|center_vertical"
                     android:text="..."
-                    android:textScaleX="0.8"
-                    android:textSize="56sp"
-                    app:autoSizeMaxTextSize="56dp"
+                    android:textSize="48sp"
+                    android:textStyle="bold"
+                    app:autoSizeMaxTextSize="48sp"
                     app:autoSizeTextType="uniform" />
             </RelativeLayout>
 
@@ -199,9 +212,8 @@
                     android:layout_height="58dp"
                     android:layout_gravity="center_vertical|left"
                     android:layout_marginLeft="65dp"
-                    android:contentDescription="@string/na"
-                    android:scaleType="fitXY"
-                    android:src="@drawable/progress_n" />
+                    android:background="@drawable/bg_chip"
+                    android:importantForAccessibility="no" />
 
                 <View
                     android:id="@+id/ine_bar_budget_current_income"
@@ -209,7 +221,8 @@
                     android:layout_height="58dp"
                     android:layout_gravity="center_vertical|left"
                     android:layout_marginLeft="65dp"
-                    android:background="@color/md_theme_success_container" />
+                    android:background="@drawable/bg_chip"
+                    android:backgroundTint="@color/md_theme_success_container" />
 
                 <TextView
                     android:id="@+id/ine_bar_budget_current_income_percentage"
@@ -221,18 +234,23 @@
                     android:paddingRight="3dp"
                     android:text="..."
                     android:textColor="@color/md_theme_on_success_container"
-                    android:textScaleX="0.8"
-                    android:textSize="28sp" />
+                    android:textSize="22sp" />
 
                 <TextView
                     android:id="@+id/ine_income_percentage"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center_vertical|left"
-                    android:layout_marginLeft="25dp"
+                    android:layout_width="46dp"
+                    android:layout_height="24dp"
+                    android:layout_gravity="center_vertical|start"
+                    android:layout_marginStart="16dp"
+                    android:gravity="center_vertical"
+                    android:maxLines="1"
                     android:text="@string/title_income"
-                    android:textScaleX="0.8"
-                    android:textSize="18sp" />
+                    android:textColor="@color/md_theme_on_surface_variant"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    app:autoSizeMaxTextSize="14sp"
+                    app:autoSizeMinTextSize="8sp"
+                    app:autoSizeTextType="uniform" />
             </FrameLayout>
 
             <!-- 예산 대비 지출 -->
@@ -250,9 +268,8 @@
                     android:layout_height="58dp"
                     android:layout_gravity="center_vertical|left"
                     android:layout_marginLeft="65dp"
-                    android:contentDescription="@string/na"
-                    android:scaleType="fitXY"
-                    android:src="@drawable/progress_n" />
+                    android:background="@drawable/bg_chip"
+                    android:importantForAccessibility="no" />
 
                 <View
                     android:id="@+id/ine_bar_budget_current_expense"
@@ -260,7 +277,8 @@
                     android:layout_height="58dp"
                     android:layout_gravity="center_vertical|left"
                     android:layout_marginLeft="65dp"
-                    android:background="@color/md_theme_error_container" />
+                    android:background="@drawable/bg_chip"
+                    android:backgroundTint="@color/md_theme_error_container" />
 
                 <TextView
                     android:id="@+id/ine_bar_budget_current_expense_percentage"
@@ -272,18 +290,23 @@
                     android:paddingRight="3dp"
                     android:text="..."
                     android:textColor="@color/md_theme_on_error_container"
-                    android:textScaleX="0.8"
-                    android:textSize="28sp" />
+                    android:textSize="22sp" />
 
                 <TextView
                     android:id="@+id/ine_expense_percentage"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center_vertical|left"
-                    android:layout_marginLeft="25dp"
+                    android:layout_width="46dp"
+                    android:layout_height="24dp"
+                    android:layout_gravity="center_vertical|start"
+                    android:layout_marginStart="16dp"
+                    android:gravity="center_vertical"
+                    android:maxLines="1"
                     android:text="@string/title_expense"
-                    android:textScaleX="0.8"
-                    android:textSize="18sp" />
+                    android:textColor="@color/md_theme_on_surface_variant"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    app:autoSizeMaxTextSize="14sp"
+                    app:autoSizeMinTextSize="8sp"
+                    app:autoSizeTextType="uniform" />
             </FrameLayout>
         </LinearLayout>
     </ScrollView>

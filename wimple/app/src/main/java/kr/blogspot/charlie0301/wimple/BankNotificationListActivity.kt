@@ -1,6 +1,6 @@
 package kr.blogspot.charlie0301.wimple
 
-import android.app.AlertDialog
+import androidx.appcompat.app.AlertDialog
 import android.os.Bundle
 import android.text.format.DateFormat
 import android.view.LayoutInflater

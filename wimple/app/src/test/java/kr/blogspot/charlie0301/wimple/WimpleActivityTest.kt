@@ -83,6 +83,27 @@ class WimpleActivityTest {
     private fun optionsMenu(activity: WimpleActivity): Menu =
         MenuBuilder(activity).also { activity.onCreateOptionsMenu(it) }
 
+    // -------------------- floating button --------------------
+
+    /** Its icon says where the next tap leads; after a change of the display mode the settings
+     *  screen came back with the icon of the entry form. */
+    @Test
+    fun aRecreatedScreen_keepsTheIconOfTheFloatingButton() {
+        seedSession(app)
+        val controller = launch(openMenu(R.id.menu_preference))
+        idleMain()
+        fun icon(activity: WimpleActivity) = shadowOf(
+            activity.findViewById<android.widget.ImageView>(R.id.fab).drawable
+        ).createdFromResId
+        val before = icon(controller.get())
+        assertEquals(R.drawable.ic_page_insert, before)
+
+        val again = controller.recreate().get()
+
+        assertTrue(currentFragment(again) is SettingsHostFragment)
+        assertEquals(before, icon(again))
+    }
+
     // -------------------- start --------------------
 
     /** Each return to the app asked the server for the user, at an API call each time. */

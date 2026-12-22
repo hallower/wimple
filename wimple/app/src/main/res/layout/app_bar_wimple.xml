@@ -17,8 +17,7 @@
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
             android:background="@color/md_theme_surface"
-            app:titleTextColor="@color/md_theme_on_surface"
-            app:popupTheme="@style/ThemeOverlay.Material3.Dark" />
+            app:titleTextColor="@color/md_theme_on_surface" />
 
     </com.google.android.material.appbar.AppBarLayout>
 

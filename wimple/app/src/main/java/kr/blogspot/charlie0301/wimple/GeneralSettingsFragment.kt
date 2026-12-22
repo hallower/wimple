@@ -63,6 +63,13 @@ class GeneralSettingsFragment : PreferenceFragmentCompat(), IWimpleFragment {
             listPages.entryValues = entryValues
         }
 
+        findPreference<ListPreference>(ThemeMode.KEY)?.onPreferenceChangeListener =
+            OnPreferenceChangeListener { _, newValue ->
+                // Once the choice is stored: applying it redraws this very screen.
+                view?.post { ThemeMode.apply(newValue as String) }
+                true
+            }
+
         findPreference<Preference>("preference_logout")?.onPreferenceClickListener = OnPreferenceClickListener {
             val ctx = context ?: return@OnPreferenceClickListener false
             startActivity(SessionActions.logout(ctx))

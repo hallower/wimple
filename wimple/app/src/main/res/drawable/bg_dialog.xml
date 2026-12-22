@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dialogs, in the shape and surface of the rest of the app; the inset is the room the
+     platform leaves around a dialog. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:inset="16dp">
+    <shape android:shape="rectangle">
+        <corners android:radius="20dp" />
+        <solid android:color="@color/md_theme_surface_container_high" />
+    </shape>
+</inset>

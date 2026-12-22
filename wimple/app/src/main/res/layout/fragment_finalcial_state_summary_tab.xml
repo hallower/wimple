@@ -31,14 +31,14 @@
 
                 <ImageView
                     android:id="@+id/as_refresh"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
                     android:layout_gravity="end|top"
-                    android:layout_margin="12dp"
-                    android:padding="4dp"
+                    android:layout_margin="8dp"
+                    android:padding="8dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/na"
-                    android:src="@drawable/refresh" />
+                    android:contentDescription="@string/widget_action_refresh"
+                    android:src="@drawable/ic_refresh" />
             </FrameLayout>
 
             <RelativeLayout
@@ -55,9 +55,8 @@
                     android:layout_height="20dp"
                     android:layout_alignParentStart="true"
                     android:layout_centerVertical="true"
-                    android:alpha="0.6"
                     android:contentDescription="@string/na"
-                    android:src="@drawable/graph" />
+                    android:src="@drawable/ic_chart_line" />
 
                 <TextView
                     android:id="@+id/as_sum_value"

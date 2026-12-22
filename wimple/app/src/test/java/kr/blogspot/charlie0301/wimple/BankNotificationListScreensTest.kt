@@ -1,6 +1,6 @@
 package kr.blogspot.charlie0301.wimple
 
-import android.app.AlertDialog
+import androidx.appcompat.app.AlertDialog
 import android.app.Application
 import android.content.DialogInterface
 import android.view.View

@@ -159,6 +159,10 @@
     <string name="section">섹션</string>
     <string name="entry_lastest_item_added">최근거래가 업데이트 되었습니다.</string>
     <string name="insert_acount_update_retry">계좌 정보가 부정확하여 다시 업데이트 합니다.</string>
+    <string name="settings_theme_mode">화면 모드</string>
+    <string name="theme_mode_system">시스템 설정에 따름</string>
+    <string name="theme_mode_light">밝게</string>
+    <string name="theme_mode_dark">어둡게</string>
     <string name="settings_floating_button">액션 버튼 지정</string>
     <string name="settings_summary_floating_button">하단 버튼을 눌렀을 때 이동하는 페이지를 지정합니다.</string>
     <string name="settings_summary_entry_enable_biometric_sign_in">앱을 열 때 생체 인증이나 기기 잠금(PIN·패턴·비밀번호)을 확인합니다. 인증을 통과하지 못하면 앱을 사용할 수 없습니다.</string>
