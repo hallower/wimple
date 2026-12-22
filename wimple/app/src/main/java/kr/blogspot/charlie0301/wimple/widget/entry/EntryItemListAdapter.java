@@ -142,6 +142,10 @@ public class EntryItemListAdapter extends BaseAdapter {
         }
     }
 
+    public List<Item> getRows() {
+        return new ArrayList<>(items);
+    }
+
     public void setListItems(List<Item> lit) {
         items = lit;
     }
@@ -161,10 +165,7 @@ public class EntryItemListAdapter extends BaseAdapter {
     public View getView(int position, View convertView, ViewGroup parent) {
 
         Item item = items.get(position);
-        String heading = null;
-        if (0 == position || !groupOf(item).equals(groupOf(items.get(position - 1)))) {
-            heading = heading(mContext, item, System.currentTimeMillis());
-        }
+        String heading = startsGroup(position) ? headingOf(position) : null;
 
         if (null == convertView) {
 
@@ -176,6 +177,16 @@ public class EntryItemListAdapter extends BaseAdapter {
                 itemView = new EntryItemView(mContext, item, heading);
             return itemView;
         }
+    }
+
+    /** Whether the row is the first of its group, the one that carries the heading. */
+    public boolean startsGroup(int position) {
+        return 0 == position || !groupOf(items.get(position)).equals(groupOf(items.get(position - 1)));
+    }
+
+    /** The heading of the group the row belongs to. */
+    public String headingOf(int position) {
+        return heading(mContext, items.get(position), System.currentTimeMillis());
     }
 
     /** Rows of one group stand under one heading: an entry's day, or all monthly items. */

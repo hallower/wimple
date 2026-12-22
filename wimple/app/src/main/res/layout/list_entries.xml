@@ -8,18 +8,7 @@
          those of the entries; clickable to keep a tap on it from opening the entry. -->
     <TextView
         android:id="@+id/entry_item_heading"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/md_theme_surface_container"
-        android:clickable="true"
-        android:focusable="false"
-        android:paddingStart="16dp"
-        android:paddingEnd="16dp"
-        android:paddingTop="6dp"
-        android:paddingBottom="6dp"
-        android:textColor="@color/md_theme_on_surface_variant"
-        android:textSize="13sp"
-        android:textStyle="bold"
+        style="@style/EntryListHeading"
         android:visibility="gone" />
 
     <LinearLayout

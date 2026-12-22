@@ -11,13 +11,16 @@ import java.util.Locale
 /** What the toolbar says about the page on screen: its name, and the days a report covers. */
 object PageTitle {
 
-    fun name(context: Context, @IdRes menuId: Int): String {
+    /** [editing]: the entry form holds an entry of the list, not a new one. */
+    fun name(context: Context, @IdRes menuId: Int, editing: Boolean = false): String {
         // A large screen shows two pages at once, under the name the drawer has for both.
         val paired = context.resources.getBoolean(R.bool.isLargeScreen)
         return context.getString(
             when (menuId) {
                 R.id.menu_transaction_insert ->
-                    if (paired) R.string.drawer_menu_transaction else R.string.title_transaction_insert_fragment
+                    if (paired) R.string.drawer_menu_transaction
+                    else if (editing) R.string.mode_entry_modify
+                    else R.string.title_transaction_insert_fragment
                 R.id.menu_transaction_list ->
                     if (paired) R.string.drawer_menu_transaction else R.string.title_transaction_list_fragment
                 R.id.menu_financial_overview -> R.string.drawer_menu_financial_state

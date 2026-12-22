@@ -23,8 +23,10 @@ import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.ActionBarDrawerToggle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
+import androidx.core.os.BundleCompat
 import androidx.core.view.GravityCompat
 import androidx.drawerlayout.widget.DrawerLayout
+import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.PreferenceManager
 import com.google.android.material.floatingactionbutton.FloatingActionButton
@@ -322,6 +324,7 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
             Log.i(LOG_TAG, "WimpleActivity - onCreate!!!, savedInstanceState is NOT null")
             sentToLogin = savedInstanceState.getBoolean(KEY_SENT_TO_LOGIN, false)
             shownFor = savedInstanceState.getString(KEY_SHOWN_FOR, "")
+            draft = BundleCompat.getParcelable(savedInstanceState, KEY_DRAFT, Fragment.SavedState::class.java)
             val savedMenuId = savedInstanceState.getInt("currentMenuID", R.id.menu_transaction_insert)
             val restored = supportFragmentManager.findFragmentById(R.id.fragment_container)
 
@@ -336,13 +339,20 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
                 currentFragment = restored
                 currentMenuID = savedMenuId
                 editOpenedFrom = savedInstanceState.getInt(KEY_EDIT_OPENED_FROM, 0)
+                openedFromReview = savedInstanceState.getBoolean(KEY_OPENED_FROM_REVIEW, false)
                 onPageChanged()
                 Log.i(LOG_TAG, "WimpleActivity - onCreate!!!, restored fragment=$currentFragment, menuID=$currentMenuID")
                 showLaunchPrompts()
                 return
             }
             Log.i(LOG_TAG, "WimpleActivity - onCreate, screen class changed; re-routing menuID=$savedMenuId")
+            // The form of the other layout is dropped; what it held goes on in this one.
+            BundleCompat.getParcelable(savedInstanceState, KEY_FORM, Fragment.SavedState::class.java)?.let { draft = it }
             installInitialFragment(savedMenuId)
+            if (savedInstanceState.getBoolean(KEY_OPENED_FROM_REVIEW, false)) {
+                openedFromReview = true
+                onPageChanged()
+            }
             showLaunchPrompts()
             return
         }
@@ -352,6 +362,10 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         val requestedMenu = consumeOpenMenuExtra(intent)
         if (requestedMenu != null) {
             installInitialFragment(requestedMenu)
+            if (intent.hasExtra(EXTRA_REVIEW_ITEM_ID)) {
+                openedFromReview = true
+                onPageChanged()
+            }
         } else {
             setDefaultFragment()
         }
@@ -378,6 +392,9 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         // return the new one, then process the menu request if present.
         setIntent(intent)
         val requestedMenu = consumeOpenMenuExtra(intent) ?: return
+        val fromReview = intent.hasExtra(EXTRA_REVIEW_ITEM_ID)
+        // The form takes the notification in; what was being typed there comes back after it.
+        if (fromReview) keepDraft()
         // Forward intent extras as fragment arguments so prefill keys (title/amount) flow
         // through to TransactionInsertFragment when it's freshly created. The fragment
         // ignores keys it doesn't recognize.
@@ -387,6 +404,13 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         // without re-applying arguments, so the prefill never reaches the form. Push the
         // values directly into the live instance to cover that case.
         applyPrefillToCurrentTransactionFragment(intent)
+
+        if (fromReview) {
+            openedFromReview = true
+            editOpenedFrom = 0
+            listPlace = null
+            onPageChanged()
+        }
     }
 
     /** The entry form on screen: on its own, or in the pair a large screen shows. */
@@ -473,7 +497,15 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         val expectedClass = newFragmentForMenu(currentMenuID)?.javaClass ?: return
         if (current.javaClass != expectedClass) {
             Log.i(LOG_TAG, "onConfigurationChanged: form factor changed; re-routing menuID=$currentMenuID")
+            // Folded or unfolded over a half-filled form: it goes on in the other layout, with
+            // the entry it edits or the notification it was opened for.
+            val fromReview = openedFromReview
+            keepDraft(whole = currentMenuID == R.id.menu_transaction_insert)
             installInitialFragment(currentMenuID)
+            if (fromReview) {
+                openedFromReview = true
+                onPageChanged()
+            }
         }
     }
 
@@ -488,6 +520,9 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         // forced every recreation back to the default screen.
         outState.putInt("currentMenuID", currentMenuID)
         outState.putInt(KEY_EDIT_OPENED_FROM, editOpenedFrom)
+        outState.putBoolean(KEY_OPENED_FROM_REVIEW, openedFromReview)
+        outState.putParcelable(KEY_DRAFT, draft)
+        outState.putParcelable(KEY_FORM, formState(whole = currentMenuID == R.id.menu_transaction_insert))
         outState.putBoolean(KEY_SENT_TO_LOGIN, sentToLogin)
         outState.putString(KEY_SHOWN_FOR, shownFor)
     }
@@ -513,6 +548,7 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         val now = "${wimple.userID}/${wimple.defaultSectionID}"
         if (shownFor.isNotEmpty() && shownFor != now && currentMenuID != 0) {
             Log.i(LOG_TAG, "another user or ledger; starting the screen afresh")
+            draft = null
             installInitialFragment(currentMenuID)
         }
         shownFor = now
@@ -550,9 +586,12 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         val fragment = newFragmentForMenu(menuId) ?: return
         (fragment as IWimpleFragment).setActivityInstance(this)
         fragment.arguments = intent.extras
+        resumeDraft(fragment)
         this.currentFragment = fragment
         this.currentMenuID = menuId
         this.editOpenedFrom = 0
+        this.openedFromReview = false
+        this.listPlace = null
         onPageChanged()
 
         supportFragmentManager.beginTransaction()
@@ -562,6 +601,40 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
 
     /** The page an entry was opened from for editing, 0 for none: Back returns there. */
     private var editOpenedFrom = 0
+
+    /** What the list showed when an entry was opened from it, to go on from there. */
+    private var listPlace: TransactionListFragment.Place? = null
+
+    /** The form was opened from the review screen, for a notification: Back returns there. */
+    private var openedFromReview = false
+
+    /**
+     * The new entry that was being filled in when the form was left. A look at the list, one
+     * tap away beside "거래 입력", used to throw it away.
+     */
+    private var draft: Fragment.SavedState? = null
+
+    /** Keeps what the form on screen holds: a new entry, or with [whole] whatever it is. */
+    private fun keepDraft(whole: Boolean = false) {
+        formState(whole)?.let { draft = it }
+    }
+
+    private fun formState(whole: Boolean): Fragment.SavedState? {
+        val form = currentEntryForm() ?: return null
+        if (!form.isAdded || !(whole || form.hasDraft)) return null
+        return form.parentFragmentManager.saveFragmentInstanceState(form)
+    }
+
+    /** Gives the kept entry to a form that is about to open. */
+    private fun resumeDraft(page: Fragment) {
+        val kept = draft ?: return
+        when (page) {
+            is TransactionInsertFragment -> page.setInitialSavedState(kept)
+            is TransactionPairFragment -> page.formState = kept
+            else -> return
+        }
+        draft = null
+    }
 
     /** The day the open page was filled; see [refillReportOfAnotherDay]. */
     @VisibleForTesting
@@ -573,6 +646,15 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
      */
     private val backToEntryForm = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
+            if (openedFromReview) {
+                // The notification stays queued: the form lets go of it. One that is being
+                // booked is left alone, its answer is what takes it off the queue.
+                if (currentEntryForm()?.holdsUnsentReview == true) installInitialFragment(currentMenuID)
+                openedFromReview = false
+                onPageChanged()
+                startActivity(Intent(this@WimpleActivity, BankNotificationReviewActivity::class.java))
+                return
+            }
             replaceWimpleFragment(if (editOpenedFrom != 0) editOpenedFrom else R.id.menu_transaction_insert)
         }
     }
@@ -612,11 +694,17 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
     private fun onPageChanged() {
         fabController.refreshIcon()
         backToEntryForm.isEnabled =
-            editOpenedFrom != 0 || !isSameScreen(currentMenuID, R.id.menu_transaction_insert)
+            openedFromReview || editOpenedFrom != 0 || !isSameScreen(currentMenuID, R.id.menu_transaction_insert)
         val now = System.currentTimeMillis()
         shownOnDay = DateFormatUtils.getServerDateString(now)
-        supportActionBar?.title = PageTitle.name(this, currentMenuID)
+        refreshTitle()
         supportActionBar?.subtitle = PageTitle.period(this, currentMenuID, now)
+    }
+
+    /** Also called by the entry form, when it turns to editing an entry or back. */
+    fun refreshTitle() {
+        val editing = (currentFragment as? TransactionInsertFragment)?.isEditing == true
+        supportActionBar?.title = PageTitle.name(this, currentMenuID, editing)
     }
 
     /** The pages the button visits were chosen anew. */
@@ -668,7 +756,7 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         return true
     }
 
-    private fun replaceWimpleFragment(id: Int, bundle: Bundle? = null): Boolean {
+    private fun replaceWimpleFragment(id: Int, bundle: Bundle? = null, forEntry: Boolean = false): Boolean {
         hideVirtualKeyboard()
 
         if (this.currentMenuID == id) {
@@ -689,9 +777,16 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
             return true
         }
 
+        keepDraft()
+        // A form opened for an entry or a notification is filled with that one.
+        if (!forEntry && bundle == null) resumeDraft(nextFragment)
+        if (nextFragment is TransactionListFragment && this.editOpenedFrom == id) nextFragment.resumeAt = this.listPlace
+
         this.currentFragment = nextFragment
         this.currentMenuID = id
         this.editOpenedFrom = 0
+        this.openedFromReview = false
+        this.listPlace = null
 
         onPageChanged()
 
@@ -853,6 +948,11 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
 
     private fun showSnackbar(message: String, duration: Int) {
         val snackbar = Snackbar.make(binding.drawerLayout, message, duration).setAction("Action", null)
+        // Above "거래 입력", which it used to cover just when it asked for a correction.
+        currentEntryForm()?.submitButton?.takeIf { it.isShown }?.let {
+            snackbar.anchorView = it
+            snackbar.isAnchorViewLayoutListenerEnabled = true
+        }
         snackbar.addCallback(object : Snackbar.Callback() {
             override fun onDismissed(transientBottomBar: Snackbar?, event: Int) {
                 if (pendingSnackbar === transientBottomBar) pendingSnackbar = null
@@ -906,8 +1006,10 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
                             || current is TransactionPairFragment
                         if (!alreadyHostsInsert) {
                             val from = currentMenuID
-                            if (replaceWimpleFragment(R.id.menu_transaction_insert)) {
+                            val place = (current as? TransactionListFragment)?.place()
+                            if (replaceWimpleFragment(R.id.menu_transaction_insert, forEntry = true)) {
                                 editOpenedFrom = from
+                                listPlace = place
                                 onPageChanged()
                             }
                             smd(msg.what, msg.obj, 300)
@@ -917,6 +1019,12 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
                             val wfg = this@WimpleActivity.currentFragment as IWimpleFragment?
                             wfg!!.handleMessage(msg)
                         }
+                    }
+
+                    CommandID.GET_MODIFY_ENTRY_RESPONSE_RECEIVED, CommandID.GET_MAKE_ENTRY_RESPONSE_RECEIVED -> {
+                        // The list these were opened from is not there to take the change in.
+                        if (msg.arg1 == 1) listPlace?.noteChange(msg.obj)
+                        (this@WimpleActivity.currentFragment as? IWimpleFragment)?.handleMessage(msg)
                     }
 
                     // to all
@@ -966,6 +1074,9 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         private const val KEY_SENT_TO_LOGIN = "sentToLogin"
         private const val KEY_SHOWN_FOR = "shownFor"
         private const val KEY_EDIT_OPENED_FROM = "editOpenedFrom"
+        private const val KEY_OPENED_FROM_REVIEW = "openedFromReview"
+        private const val KEY_DRAFT = "entryDraft"
+        private const val KEY_FORM = "entryForm"
         private const val whooingURL = "https://whooing.com"
 
         /**

@@ -99,4 +99,21 @@
     <style name="ButtonBarButton" />
 
 
+    <!-- The heading of a day in the list of entries. Clickable to keep a tap on it from
+         opening the entry it is part of, or lies over. -->
+    <style name="EntryListHeading">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:background">@color/md_theme_surface_container</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">false</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:paddingTop">6dp</item>
+        <item name="android:paddingBottom">6dp</item>
+        <item name="android:textColor">@color/md_theme_on_surface_variant</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
 </resources>

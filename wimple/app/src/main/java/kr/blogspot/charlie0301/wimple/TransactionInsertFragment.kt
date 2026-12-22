@@ -1297,7 +1297,32 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
         }
     }
 
+    /** An entry of the list is in the form, to be changed. */
+    internal val isEditing: Boolean get() = toolMode == CurrentToolMode.EDITING
+
+    internal val submitButton: View? get() = _binding?.btnSubmit
+
+    /** A notification is in the form that is not on its way to Whooing. */
+    internal val holdsUnsentReview: Boolean
+        get() = activeReviewItemId != null && _binding?.btnSubmit?.isEnabled == true
+
+    /**
+     * A new entry was begun and is worth keeping when the form is left. Not one that is on its
+     * way to Whooing: brought back after it was stored, it would be booked twice.
+     */
+    internal val hasDraft: Boolean
+        get() {
+            val binding = _binding ?: return false
+            if (toolMode != CurrentToolMode.INSERT || activeReviewItemId != null || !binding.btnSubmit.isEnabled) return false
+            return binding.insertEntryTitle.text.isNotBlank() || binding.insertMemo.text.isNotBlank() ||
+                binding.insertAmount.text.toString().let { it.isNotBlank() && it != "0" } ||
+                leftAccountListAdapter.isSelected || rightAccountListAdapter.isSelected ||
+                pendingLeftAccountId != null || pendingRightAccountId != null
+        }
+
     private fun setSubmitButton(mode: CurrentToolMode) {
+
+        (activity as? WimpleActivity)?.refreshTitle()
 
         when (mode) {
 

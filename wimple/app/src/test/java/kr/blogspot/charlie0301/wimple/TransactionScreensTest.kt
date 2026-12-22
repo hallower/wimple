@@ -29,6 +29,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -440,9 +441,11 @@ class TransactionScreensTest {
 
     @Test
     fun aNewForm_startsWithAnEmptyAmount() {
-        val activity = openForm()
+        // Digits left in the calculator by a form that is no draft, an entry being edited.
+        val activity = launch(R.id.menu_transaction_list).get()
+        editEntryE1(activity)
         tapPad(activity, R.id.insert_pad_5)
-        assertEquals("5", activity.amount().text.toString())
+        assertNotEquals("0", activity.amount().text.toString())
 
         assertTrue(activity.onNavigationItemSelected(RoboMenuItem(R.id.menu_transaction_list)))
         idleMain()
@@ -453,6 +456,150 @@ class TransactionScreensTest {
         assertEquals("0", activity.amount().text.toString())
         tapPad(activity, R.id.insert_pad_7)
         assertEquals("7", activity.amount().text.toString())
+    }
+
+    private fun go(activity: WimpleActivity, menuId: Int) {
+        assertTrue(activity.onNavigationItemSelected(RoboMenuItem(menuId)))
+        idleMain()
+        if (menuId == R.id.menu_transaction_insert) {
+            drainUntil { accountsLoaded(activity) }
+            settle()
+        }
+    }
+
+    private fun fillDraft(activity: WimpleActivity) {
+        activity.title().setText("저녁")
+        tapPad(activity, R.id.insert_pad_5)
+        tapAccount(activity.leftList(), 5)
+        tapAccount(activity.rightList(), 1)
+    }
+
+    private fun assertDraft(activity: WimpleActivity) {
+        assertEquals("저녁", activity.title().text.toString())
+        assertEquals("5", activity.amount().text.toString())
+        assertEquals("식비", activity.leftTitle())
+        assertNotEquals(app.getString(R.string.insert_right_accounts), activity.rightTitle())
+    }
+
+    /** A look at the list, beside the save button, threw a half-filled entry away. */
+    @Test
+    fun aHalfFilledEntry_isStillThere_afterALookAtTheList() {
+        val activity = openForm()
+        ready()
+        fillDraft(activity)
+        go(activity, R.id.menu_transaction_list)
+        go(activity, R.id.menu_expense)
+        go(activity, R.id.menu_transaction_insert)
+
+        assertDraft(activity)
+        tapPad(activity, R.id.insert_pad_7)
+        assertEquals("57", activity.amount().text.toString())
+        activity.submit().performClick()
+        drainUntil { activity.snackbarText() == app.getString(R.string.insert_success) }
+
+        // Booked, it is not offered again.
+        go(activity, R.id.menu_transaction_list)
+        go(activity, R.id.menu_transaction_insert)
+        assertEquals("", activity.title().text.toString())
+        assertEquals("0", activity.amount().text.toString())
+    }
+
+    @Test
+    fun aHalfFilledEntry_waitsWhileAnotherIsEdited_andWhileTheScreenIsRebuilt() {
+        val controller = launch(R.id.menu_transaction_insert)
+        drainUntil { accountsLoaded(controller.get()) }
+        ready()
+        fillDraft(controller.get())
+        go(controller.get(), R.id.menu_transaction_list)
+        editEntryE1(controller.get())
+        assertEquals("점심", controller.get().title().text.toString())
+        controller.get().onBackPressedDispatcher.onBackPressed()
+        idleMain()
+
+        val again = controller.recreate().get()
+        go(again, R.id.menu_transaction_insert)
+        assertDraft(again)
+        assertEquals(app.getString(R.string.mode_entry_insert), again.submit().text.toString())
+    }
+
+    /** On its way to Whooing it is no draft: brought back, it would be booked twice. */
+    @Test
+    fun anEntryOnItsWay_isNotBroughtBack() {
+        val activity = openForm()
+        ready()
+        fillDraft(activity)
+        activity.submit().performClick()
+        go(activity, R.id.menu_transaction_list)
+        go(activity, R.id.menu_transaction_insert)
+        assertEquals("", activity.title().text.toString())
+    }
+
+    @Test
+    fun aHalfFilledEntry_isNotShownToAnotherLedger() {
+        val controller = launch(R.id.menu_transaction_insert)
+        val activity = controller.get()
+        drainUntil { accountsLoaded(activity) }
+        ready()
+        activity.title().setText("저녁")
+        go(activity, R.id.menu_transaction_list)
+        controller.pause()
+        wimple.defaultSectionID = "s2"
+        controller.resume()
+        idleMain()
+        go(activity, R.id.menu_transaction_insert)
+        assertEquals("", activity.title().text.toString())
+    }
+
+    /** Folding or unfolding goes over to the other layout without losing what was typed. */
+    @Test
+    fun aHalfFilledEntry_survivesUnfoldingAndFolding() {
+        val controller = launch(R.id.menu_transaction_insert)
+        val activity = controller.get()
+        drainUntil { accountsLoaded(activity) }
+        ready()
+        fillDraft(activity)
+        for ((qualifiers, page) in listOf(
+            "+sw700dp-w750dp-h800dp" to TransactionPairFragment::class, "+sw360dp-w360dp-h640dp" to TransactionInsertFragment::class
+        )) {
+            RuntimeEnvironment.setQualifiers(qualifiers)
+            activity.onConfigurationChanged(android.content.res.Configuration(app.resources.configuration))
+            idleMain()
+            assertEquals(page, activity.supportFragmentManager.findFragmentById(R.id.fragment_container)!!::class)
+            drainUntil { accountsLoaded(activity) }
+            settle()
+            assertDraft(activity)
+        }
+    }
+
+    /** The same where the system rebuilds the screen for it, with an entry being edited. */
+    @Test
+    fun anEntryBeingEdited_survivesARebuildIntoTheOtherLayout() {
+        val controller = launch(R.id.menu_transaction_list)
+        editEntryE1(controller.get())
+        controller.get().title().setText("점심 식사")
+        RuntimeEnvironment.setQualifiers("+sw700dp-w750dp-h800dp")
+        val again = controller.recreate().get()
+        idleMain()
+        drainUntil { accountsLoaded(again) }
+        settle(400)
+
+        assertTrue(again.supportFragmentManager.findFragmentById(R.id.fragment_container) is TransactionPairFragment)
+        assertEquals("점심 식사", again.title().text.toString())
+        assertEquals(app.getString(R.string.mode_entry_modify), again.submit().text.toString())
+        again.submit().performClick()
+        drainUntil { fake.requested("PUT", "api/entries/e1.json_array") }
+        assertFalse(fake.requested("POST", "api/entries/latest.json_array"))
+    }
+
+    /** The message used to lie on the button to be pressed again after the correction. */
+    @Test
+    fun messagesOnTheForm_standAboveTheSaveButton() {
+        val activity = openForm()
+        activity.submit().performClick()
+        idleMain()
+        settle(400)
+        val message = activity.findViewById<View>(com.google.android.material.R.id.snackbar_text)
+        assertTrue("${message.box()} ${activity.submit().box()}", message.box().bottom <= activity.submit().box().top)
     }
 
     /**
@@ -856,6 +1003,62 @@ class TransactionScreensTest {
         // A row is drawn into the view of another: the heading goes and comes with it.
         assertEquals(null, activity.row(entries[1], first).heading())
         assertTrue(activity.row(entries[2], second).heading()!!.endsWith(" · 어제"))
+    }
+
+    private fun WimpleActivity.pinned() = findViewById<TextView>(R.id.entry_list_heading)
+        .let { if (it.visibility == View.VISIBLE) it.text.toString() else null }
+
+    /** On a day longer than the screen, nothing said which day it was. */
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "ko")
+    fun theDayOfTheTopRow_staysInView() {
+        serveEntries((0 until 2).flatMap { d -> (0 until 15).map { entryRow("d${d}_$it", daysAgo(d), "거래$d-$it") } })
+        val activity = launch(R.id.menu_transaction_list).get()
+        drainUntil { activity.entryList().adapter.count == 30 }
+        settle(100)
+        assertEquals("the first row says it itself", null, activity.pinned())
+
+        activity.entryList().setSelectionFromTop(8, 0)
+        settle(100)
+        assertTrue(activity.pinned(), activity.pinned()!!.endsWith(" · 오늘"))
+        activity.entryList().setSelectionFromTop(15, 0)
+        settle(100)
+        assertEquals(null, activity.pinned())
+        activity.entryList().setSelectionFromTop(16, 0)
+        settle(100)
+        assertTrue(activity.pinned(), activity.pinned()!!.endsWith(" · 어제"))
+    }
+
+    /** Back from an entry of months ago, the list started at the top, with this month only. */
+    @Test
+    fun theList_goesOnWhereAnEntryWasOpened() {
+        serveEntries((0 until 90).map { entryRow("d$it", daysAgo(it), "거래$it") })
+        val activity = launch(R.id.menu_transaction_list).get()
+        drainUntil { activity.entryList().adapter.count > 20 }
+        while (activity.entryList().adapter.count < 85) scrollBack(activity)
+        fun indexOf(id: String) = (0 until activity.entryList().adapter.count)
+            .first { (activity.entryList().adapter.getItem(it) as Item).id == id }
+        activity.entryList().setSelectionFromTop(indexOf("d80"), -10)
+        settle(100)
+        val rows = activity.entryList().adapter.count
+
+        // Changed there, the entry is shown as it is now when the list comes back.
+        val old = activity.entryList().adapter.getItem(indexOf("d80")) as Entry
+        WimpleActivity.sm(CommandID.MODIFY_ENTRY, old)
+        idleMain()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        drainUntil { accountsLoaded(activity) }
+        serveEntries((0 until 90).map { entryRow("d$it", daysAgo(it), if (it == 80) "고친 거래" else "거래$it") })
+        WimpleActivity.sm(CommandID.GET_MODIFY_ENTRY_RESPONSE_RECEIVED, 1, 0, Entry(JSONObject(entryRow("d80", daysAgo(80), "고친 거래"))))
+        idleMain()
+        activity.onBackPressedDispatcher.onBackPressed()
+        idleMain()
+        drainUntil { activity.entryList().adapter.count == rows }
+        settle(300)
+
+        assertEquals("고친 거래", (activity.entryList().adapter.getItem(indexOf("d80")) as Item).item)
+        assertEquals(indexOf("d80"), activity.entryList().firstVisiblePosition)
+        assertEquals(-10, activity.entryList().getChildAt(0).top)
     }
 
     /** The heading is part of the first row, but a tap on it opens nothing. */

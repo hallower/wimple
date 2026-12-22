@@ -133,7 +133,7 @@
                     android:layout_marginStart="16dp"
                     android:gravity="center_vertical"
                     android:maxLines="1"
-                    android:text="@string/entry_header_expenses"
+                    android:text="@string/title_expense"
                     android:textColor="@color/md_theme_on_surface_variant"
                     android:textSize="14sp"
                     android:textStyle="bold"

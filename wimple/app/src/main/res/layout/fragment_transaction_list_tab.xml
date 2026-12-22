@@ -14,6 +14,13 @@
         android:divider="@null"
         android:dividerHeight="0dp" />
 
+    <!-- The day of the topmost row, over the list; looks as entry_item_heading does. -->
+    <TextView
+        android:id="@+id/entry_list_heading"
+        style="@style/EntryListHeading"
+        android:importantForAccessibility="no"
+        android:visibility="invisible" />
+
     <LinearLayout
         android:id="@+id/entry_list_notification"
         android:layout_width="wrap_content"

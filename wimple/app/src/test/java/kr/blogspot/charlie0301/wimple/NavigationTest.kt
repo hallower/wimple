@@ -117,15 +117,51 @@ class NavigationTest {
         idleMain()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
         assertTrue(page(controller.get()) is TransactionInsertFragment)
+        assertEquals("거래 수정", title(controller.get()))
 
         val again = controller.recreate().get()
+        assertEquals("거래 수정", title(again))
         back(again)
         assertTrue(page(again) is TransactionListFragment)
+        assertEquals("거래 목록", title(again))
 
         back(again)
         assertTrue(page(again) is TransactionInsertFragment)
         back(again)
         assertTrue(again.isFinishing)
+    }
+
+    /** Opened from the review screen to be typed in by hand, Back left the app. */
+    @Test
+    fun back_fromANotificationOpenedInTheReview_goesBackToTheReview_andKeepsItQueued() {
+        LocalReviewQueue.add(app, "com.kbcard", "KB카드", "[KB카드] 출금", "스타벅스 4,500원")
+        val id = LocalReviewQueue.getAll(app).single().id
+        val prefill = Intent(app, WimpleActivity::class.java)
+            .putExtra(WimpleActivity.EXTRA_OPEN_MENU, R.id.menu_transaction_insert)
+            .putExtra(WimpleActivity.EXTRA_PREFILL_TITLE, "스타벅스")
+            .putExtra(WimpleActivity.EXTRA_REVIEW_ITEM_ID, id)
+        for (menu in listOf(R.id.menu_transaction_insert, R.id.menu_expense)) {
+            val controller = open(menu)
+            if (menu == R.id.menu_transaction_insert) {
+                controller.get().findViewById<TextView>(R.id.insert_entry_title).text = "저녁"
+            }
+            controller.newIntent(Intent(prefill))
+            idleMain()
+            val activity = controller.recreate().get()
+            idleMain()
+            assertEquals("스타벅스", activity.findViewById<TextView>(R.id.insert_entry_title).text.toString())
+
+            back(activity)
+            assertFalse(activity.isFinishing)
+            assertEquals(BankNotificationReviewActivity::class.java.name, shadowOf(activity).nextStartedActivity.component!!.className)
+            assertEquals(1, LocalReviewQueue.count(app))
+            // The form is no longer the notification's; what was typed before it is back.
+            val typed = if (menu == R.id.menu_transaction_insert) "저녁" else ""
+            assertEquals(typed, activity.findViewById<TextView>(R.id.insert_entry_title).text.toString())
+
+            back(activity)
+            assertTrue(activity.isFinishing)
+        }
     }
 
     @Test

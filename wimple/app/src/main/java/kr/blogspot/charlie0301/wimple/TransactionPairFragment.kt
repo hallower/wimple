@@ -10,7 +10,13 @@ import androidx.fragment.app.Fragment
  */
 class TransactionPairFragment : TwoPaneFragment() {
     override fun createLeftFragment(): Fragment = TransactionListFragment()
+
+    /** A half-filled form to go on with, set before the pair is shown. */
+    internal var formState: SavedState? = null
+
     override fun createRightFragment(): Fragment = TransactionInsertFragment().also {
+        it.setInitialSavedState(formState)
+        formState = null
         // Forward this host pair fragment's arguments to the insert pane so the AI
         // review-flow prefill keys (title / amount / account ids / review-session
         // identifiers) reach [TransactionInsertFragment.consumePrefillArguments] on

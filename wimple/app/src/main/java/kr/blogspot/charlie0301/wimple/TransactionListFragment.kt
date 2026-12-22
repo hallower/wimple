@@ -32,6 +32,79 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
 
     private lateinit var entryAdapter: EntryItemListAdapter
 
+    /**
+     * The list as it was when an entry was opened from it: its rows, months of older ones
+     * among them, and the entries in view with where they stood; none when it stood at its
+     * top, where it shows its top again. Coming back used to start there every time.
+     */
+    class Place(val rows: List<Item>, val visible: List<Pair<String, Int>>) {
+        internal val gone = HashSet<String>()
+        internal val changedDays = LinkedHashSet<String>()
+
+        /** An entry was changed (the entry itself) or booked (its day) while the list was away. */
+        fun noteChange(answer: Any?) {
+            val day = when (answer) {
+                is Entry -> { gone.add(answer.id); answer.dateValue.drop(1) }
+                is String -> answer
+                else -> return
+            }
+            if (day.isNotEmpty()) changedDays.add(DateFormatUtils.getServerDateString(day))
+        }
+    }
+
+    /** Set before the list is shown, to go on from there. */
+    internal var resumeAt: Place? = null
+
+    /** The entry kept where it is while answers add rows above it, until the user scrolls. */
+    private var heldEntry: Pair<String, Int>? = null
+
+    internal fun place(): Place? {
+        val list = _binding?.entryListView ?: return null
+        val rows = entryAdapter.rows
+        val first = list.firstVisiblePosition
+        // Rows that are no entries come anew with every answer and are no place to hold on to.
+        val visible = (0 until list.childCount).mapNotNull { i ->
+            (rows.getOrNull(first + i) as? Entry)?.let { it.id to list.getChildAt(i).top }
+        }
+        return Place(rows, if (first == 0 && (list.getChildAt(0)?.top ?: 0) >= 0) emptyList() else visible)
+    }
+
+    private fun resume(place: Place) {
+        entryAdapter.setListItems(ArrayList(place.rows.filterNot { it is Entry && it.id in place.gone }))
+        // By an entry that was not changed: the changed one may come back on another day.
+        heldEntry = place.visible.firstOrNull { it.first !in place.gone }
+        showRows()
+        place.changedDays.forEach { refreshRange(it, DateFormatUtils.getServerDateString(it, -1)) }
+    }
+
+    private fun showRows() {
+        entryAdapter.notifyDataSetChanged()
+        val (id, top) = heldEntry ?: return
+        val position = entryAdapter.rows.indexOfFirst { it is Entry && it.id == id }
+        if (position >= 0) _binding?.entryListView?.setSelectionFromTop(position, top)
+    }
+
+    /**
+     * Keeps the day of the topmost row in view: on a day with more entries than the screen
+     * holds, nothing said which day it was. Gives way to the next day's heading as it comes.
+     */
+    private fun pinHeading(first: Int) {
+        val binding = _binding ?: return
+        val pinned = binding.entryListHeading
+        val row = binding.entryListView.getChildAt(0)
+        // The row's own heading is there to be seen.
+        if (row == null || first >= entryAdapter.count || (entryAdapter.startsGroup(first) && row.top >= 0)) {
+            pinned.visibility = View.INVISIBLE
+            return
+        }
+        val text = entryAdapter.headingOf(first)
+        if (pinned.text.toString() != text) pinned.text = text
+        pinned.visibility = View.VISIBLE
+        val next = binding.entryListView.getChildAt(1)
+        val room = if (next != null && first + 1 < entryAdapter.count && entryAdapter.startsGroup(first + 1)) next.top else Int.MAX_VALUE
+        pinned.translationY = minOf(0, room - pinned.height).toFloat()
+    }
+
     private var isAllOldActivityFetched = false
 
     private var maxHeight = 0
@@ -142,6 +215,9 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
 
         registerForContextMenu(binding.entryListView)
 
+        resumeAt?.let { resume(it) }
+        resumeAt = null
+
         wimple.storedEntries
 
         binding.entryListView.setOnScrollListener(object : OnScrollListener {
@@ -154,6 +230,7 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
                 //Log.d(LOG_TAG, "firstVisible=" + firstVisibleItem + ", visibleItemCount=" + visibleItemCount + ", totalItemCount=" + totalItemCount);
 
                 isShowingFirstItem = firstVisibleItem == 0
+                pinHeading(firstVisibleItem)
 
                 val percentage = (firstVisibleItem.toFloat() + visibleItemCount.toFloat()) / totalItemCount.toFloat() * 100
                 //Log.d(LOG_TAG, "Percentage=" + percentage + ", isAllOldActivityFetched=" + isAllOldActivityFetched + ", available permit=" + available.availablePermits());
@@ -181,6 +258,7 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     //TOUCH STARTED
+                    heldEntry = null
                     touchBaseY = event.y
                     isSwipeDowned = false
                     return@OnTouchListener false
@@ -313,7 +391,7 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
                             entryAdapter.addItem(item)
                             //Log.d(LOG_TAG, "Entry adding - [" + item.getId() + "] " + item.getItem() + ", " + (new Date(item.getDate())).toString());
                         }
-                        entryAdapter.notifyDataSetChanged()
+                        showRows()
                         noteOlderAnswer(answered = true, rows = list.size)
                     } finally {
                         // TODO : I cant' find how to solve this issue.
@@ -347,7 +425,7 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
 
                 if (booleanStatus) {
                     entryAdapter.removeEntry(entry.id)
-                    entryAdapter.notifyDataSetChanged()
+                    showRows()
 
                     var lastDate = entry.dateValue
 
@@ -387,7 +465,7 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
                     Log.d(LOG_TAG, "Adding Monthly item - ${item.id} - ${item.item} ${Date(item.date!!)}")
                 }
 
-                entryAdapter.notifyDataSetChanged()
+                showRows()
             }
 
             CommandID.REMOVE_ENTRY_RESPONSE_RECEIVED -> {
@@ -396,7 +474,7 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
 
                     // TODO : efficient
                     entryAdapter.removeEntry(obj as String)
-                    entryAdapter.notifyDataSetChanged()
+                    showRows()
                     wimple.getMonthlyItems(true)
                 } else {
                     WimpleActivity.sm(CommandID.TOAST_LONG, resources.getString(R.string.remove_entry_failed))
@@ -409,7 +487,7 @@ class TransactionListFragment : androidx.fragment.app.Fragment(), IWimpleFragmen
 
                     // TODO : efficient
                     entryAdapter.removeItem(obj as String)
-                    entryAdapter.notifyDataSetChanged()
+                    showRows()
                 } else {
                     WimpleActivity.sm(CommandID.TOAST_LONG, resources.getString(R.string.remove_monthly_item_failed))
                 }
