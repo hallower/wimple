@@ -34,6 +34,8 @@
             android:layout_height="match_parent"
             android:paddingLeft="16dp"
             android:paddingEnd="16dp"
+            android:paddingBottom="@dimen/fab_clearance"
+            android:clipToPadding="false"
             android:divider="@null"
             android:dividerHeight="0dp" />
     </LinearLayout>

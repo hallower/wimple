@@ -1328,7 +1328,7 @@ class BankNotificationReviewActivity : AppCompatActivity() {
         // semantic palette in values/colors.xml roughly.
         private const val STATE_COLOR_NEUTRAL = 0xFF757575.toInt()  // grey
         private const val STATE_COLOR_READY = 0xFF2E7D32.toInt()    // green 800
-        private const val STATE_COLOR_AMBIGUOUS = 0xFFEF6C00.toInt() // orange 800
+        private const val STATE_COLOR_AMBIGUOUS = 0xFFB45309.toInt() // @color/state_attention: white text on it
         private const val STATE_COLOR_UNPARSED = 0xFF6A1B9A.toInt()  // purple 800
         private const val STATE_COLOR_ERROR = 0xFFC62828.toInt()     // red 800
 

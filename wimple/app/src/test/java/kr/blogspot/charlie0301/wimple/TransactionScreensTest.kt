@@ -125,6 +125,48 @@ class TransactionScreensTest {
         return activity
     }
 
+    private fun View.box() = android.graphics.Rect().also { getGlobalVisibleRect(it) }
+
+    /** The button stood on "거래 입력" and on the account list. */
+    @Test
+    fun theFloatingButton_standsBesideSubmit_notOnIt() {
+        val activity = openForm()
+        AppFlowTestSupport.settle(200)
+        val fab = activity.findViewById<View>(R.id.fab)
+        for (covered in listOf(activity.submit(), activity.rightList())) {
+            assertFalse("${fab.box()} ${covered.box()}", android.graphics.Rect.intersects(fab.box(), covered.box()))
+        }
+    }
+
+    /** Where it was parked before there was room for it: half on "거래 입력". */
+    @Test
+    fun aButtonParkedInTheCorner_goesToItsPlaceBesideSubmit() {
+        val dm = app.resources.displayMetrics
+        PreferenceManager.getDefaultSharedPreferences(app).edit()
+            .putFloat("fab_pos_x_compact", dm.widthPixels - 70 * dm.density)
+            .putFloat("fab_pos_y_compact", dm.heightPixels - 100 * dm.density).commit()
+        val activity = openForm()
+        AppFlowTestSupport.settle(200)
+        assertFalse(FloatingActionButtonController.isPlacedByUser(app))
+        assertFalse(android.graphics.Rect.intersects(activity.findViewById<View>(R.id.fab).box(), activity.submit().box()))
+    }
+
+    @Test
+    fun onceTheButtonIsDraggedElsewhere_submitTakesTheWholeWidth() {
+        PreferenceManager.getDefaultSharedPreferences(app).edit()
+            .putFloat("fab_pos_x_compact", 10f).putFloat("fab_pos_y_compact", 10f).commit()
+        val submit = openForm().submit()
+        assertTrue((submit.layoutParams as android.view.ViewGroup.MarginLayoutParams).marginEnd <
+            app.resources.getDimensionPixelSize(R.dimen.fab_dock_width))
+    }
+
+    @Test
+    fun theLastRowOfTheEntryList_canBeScrolledClearOfTheButton() {
+        val list = launch(R.id.menu_transaction_list).get().findViewById<ListView>(R.id.entry_list_view)
+        assertFalse(list.clipToPadding)
+        assertTrue(list.paddingBottom >= app.resources.getDimensionPixelSize(R.dimen.fab_clearance))
+    }
+
     /** The session is initialised (sections loaded); bookings are refused before that. */
     private fun ready() = drainUntil { wimple.isInitializedFinished }
 

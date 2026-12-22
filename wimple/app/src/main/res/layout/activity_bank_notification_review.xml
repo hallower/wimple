@@ -25,7 +25,7 @@
         android:padding="12dp"
         android:textSize="13sp"
         android:textColor="@android:color/white"
-        android:background="#FFEF6C00"
+        android:background="@color/state_attention"
         android:text="@string/bank_noti_review_dual_use_banner"
         android:visibility="gone" />
 

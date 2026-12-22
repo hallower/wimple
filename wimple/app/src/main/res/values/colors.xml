@@ -82,14 +82,27 @@
     <color name="text_light_dimmed">#7F6F6F6F</color>
     <color name="text_white">#FFFFFF</color>           <!-- foreground on colored chips/FAB -->
     <color name="text_black">#000000</color>           <!-- "primary text on body" -->
-    <color name="text_blue">#33B5E5</color>            <!-- transfer/info -->
-    <color name="text_green">#00CC00</color>           <!-- positive balance / income highlight -->
+    <color name="text_blue">#0D5BB5</color>            <!-- transfer/info -->
+    <color name="text_green">#1F6E27</color>           <!-- positive balance / income highlight -->
     <color name="text_yellow">#FF8000</color>          <!-- warning / amount focus -->
-    <color name="text_red">#F64D4C</color>             <!-- expense / negative -->
+    <color name="text_red">#C01F1F</color>             <!-- expense / negative -->
     <color name="text_group">#2DABD9</color>
     <color name="text_light_blue">#43BEEB</color>
     <color name="text_light_blue_trans">#7543BEEB</color>
     <color name="separater">#E5E5E5</color>
+
+    <!-- State of a notification that needs the user: white text sits on it. -->
+    <color name="state_attention">#B45309</color>
+
+    <!-- Slices of the pies, in fixed order: neighbours stay apart for colour-blind eyes too
+         (the order is part of that, keep it). "Other" is the neutral one. -->
+    <color name="chart_1">#257DE0</color>
+    <color name="chart_2">#F47230</color>
+    <color name="chart_3">#00B894</color>
+    <color name="chart_4">#F2A600</color>
+    <color name="chart_5">#EE7FAC</color>
+    <color name="chart_6">#008A17</color>
+    <color name="chart_other_slice">#8E8E99</color>
 
     <!-- Misc constants — non-themed. -->
     <color name="transparent">#00000000</color>

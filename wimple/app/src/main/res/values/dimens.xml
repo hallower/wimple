@@ -6,6 +6,10 @@
     <dimen name="activity_horizontal_margin">16dp</dimen>
     <dimen name="activity_vertical_margin">16dp</dimen>
     <dimen name="fab_margin">16dp</dimen>
+    <!-- Free space under the last row of a list, so it can be scrolled clear of the button. -->
+    <dimen name="fab_clearance">88dp</dimen>
+    <!-- Room the button takes beside "거래 입력": its size, its margin and a gap. -->
+    <dimen name="fab_dock_width">80dp</dimen>
 
     <dimen name="calc_btn_height">56dp</dimen>
     <dimen name="card_corner_radius">12dp</dimen>

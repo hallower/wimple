@@ -190,6 +190,7 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
         if (isNeedDisableMemo) {
             binding.insertMemoWindow.visibility = View.GONE
         }
+        dockBesideFloatingButton()
 
         binding.tiUpdateNotification.visibility = View.GONE
 
@@ -1318,7 +1319,18 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
                 binding.btnSubmit.setTextColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.md_theme_on_primary))
             }
         }
-        binding.btnSubmit.background.alpha = 192
+    }
+
+    /**
+     * The floating button stands beside "거래 입력", not on top of it and of the account
+     * list; "거래 입력" takes the whole width once the user has dragged the button away.
+     */
+    fun dockBesideFloatingButton() {
+        val binding = _binding ?: return
+        val beside = !FloatingActionButtonController.isPlacedByUser(requireContext())
+        val params = binding.btnSubmit.layoutParams as ViewGroup.MarginLayoutParams
+        params.marginEnd = if (beside) resources.getDimensionPixelSize(R.dimen.fab_dock_width) else 0
+        binding.btnSubmit.layoutParams = params
     }
 
     override fun setActivityInstance(instance: WimpleActivity) {

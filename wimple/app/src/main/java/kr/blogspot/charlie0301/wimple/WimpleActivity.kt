@@ -291,7 +291,8 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
             activity = this,
             fab = findViewById(R.id.fab),
             currentMenuIdProvider = { currentMenuID },
-            onNavigateTo = { menuId -> replaceWimpleFragment(menuId) }
+            onNavigateTo = { menuId -> replaceWimpleFragment(menuId) },
+            onPlaced = { currentEntryForm()?.dockBesideFloatingButton() }
         )
         fabController.attach()
 
@@ -380,6 +381,13 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         applyPrefillToCurrentTransactionFragment(intent)
     }
 
+    /** The entry form on screen: on its own, or in the pair a large screen shows. */
+    private fun currentEntryForm(): TransactionInsertFragment? = when (val current = currentFragment) {
+        is TransactionInsertFragment -> current
+        is TransactionPairFragment -> current.findPaneOfType<TransactionInsertFragment>()
+        else -> null
+    }
+
     private fun applyPrefillToCurrentTransactionFragment(intent: Intent) {
         // On large screens (isLargeScreen=true) the drawer's menu_transaction_insert
         // entry routes to TransactionPairFragment, not TransactionInsertFragment
@@ -389,12 +397,7 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         // on the actual form rather than getting silently dropped at the cast.
         // Fresh-creation prefill is handled separately by TransactionPairFragment
         // copying the host's args into the inner fragment at construction time.
-        val current = currentFragment
-        val fragment = when (current) {
-            is TransactionInsertFragment -> current
-            is TransactionPairFragment -> current.findPaneOfType<TransactionInsertFragment>()
-            else -> null
-        } ?: return
+        val fragment = currentEntryForm() ?: return
         val title = intent.getStringExtra(EXTRA_PREFILL_TITLE)
         val amount = if (intent.hasExtra(EXTRA_PREFILL_AMOUNT))
             intent.getDoubleExtra(EXTRA_PREFILL_AMOUNT, 0.0)

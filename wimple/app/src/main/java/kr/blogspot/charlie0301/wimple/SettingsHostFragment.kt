@@ -2,6 +2,9 @@ package kr.blogspot.charlie0301.wimple
 
 import android.os.Bundle
 import android.os.Message
+import android.view.View
+import androidx.fragment.app.Fragment
+import androidx.fragment.app.FragmentManager
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceHeaderFragmentCompat
 
@@ -23,6 +26,19 @@ import androidx.preference.PreferenceHeaderFragmentCompat
  * [R.xml.settings_headers]; adding a new category = add an XML entry + a fragment class.
  */
 class SettingsHostFragment : PreferenceHeaderFragmentCompat(), IWimpleFragment {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // The last rows can be scrolled clear of the floating button, as in the lists.
+        childFragmentManager.registerFragmentLifecycleCallbacks(object : FragmentManager.FragmentLifecycleCallbacks() {
+            override fun onFragmentViewCreated(fm: FragmentManager, f: Fragment, v: View, state: Bundle?) {
+                (f as? PreferenceFragmentCompat)?.listView?.apply {
+                    clipToPadding = false
+                    setPadding(paddingLeft, paddingTop, paddingRight, resources.getDimensionPixelSize(R.dimen.fab_clearance))
+                }
+            }
+        }, false)
+        super.onCreate(savedInstanceState)
+    }
 
     override fun onCreatePreferenceHeader(): PreferenceFragmentCompat = SettingsHeadersFragment()
 

@@ -1,5 +1,6 @@
 package kr.blogspot.charlie0301.wimple
 
+import android.content.Context
 import android.util.Log
 import android.view.MotionEvent
 import android.view.View
@@ -39,7 +40,9 @@ class FloatingActionButtonController(
     private val activity: AppCompatActivity,
     private val fab: FloatingActionButton,
     private val currentMenuIdProvider: () -> Int,
-    private val onNavigateTo: (menuId: Int) -> Unit
+    private val onNavigateTo: (menuId: Int) -> Unit,
+    /** The button was put somewhere: by the app, or by the user at the end of a drag. */
+    private val onPlaced: () -> Unit = {}
 ) {
 
     fun attach() {
@@ -154,10 +157,15 @@ class FloatingActionButtonController(
                 WindowInsetsCompat.Type.systemGestures() or
                 WindowInsetsCompat.Type.displayCutout()
         )
-        val left = insets?.left ?: 0
-        val top = insets?.top ?: 0
-        val right = insets?.right ?: 0
-        val bottom = insets?.bottom ?: 0
+        // The insets count from the window's edges. The parent may already end short of
+        // them (the drawer layout keeps it off the system bars): only what still reaches
+        // into it counts, or the button is held a whole navigation bar too high.
+        val root = fab.rootView
+        val at = IntArray(2).also { parent.getLocationInWindow(it) }
+        val left = max(0, (insets?.left ?: 0) - at[0])
+        val top = max(0, (insets?.top ?: 0) - at[1])
+        val right = max(0, (insets?.right ?: 0) - (root.width - at[0] - parent.width))
+        val bottom = max(0, (insets?.bottom ?: 0) - (root.height - at[1] - parent.height))
 
         val minX = left.toFloat()
         val minY = top.toFloat()
@@ -297,6 +305,18 @@ class FloatingActionButtonController(
             .putFloat(keyX, clampedX)
             .putFloat(keyY, clampedY)
             .apply()
+        // Dropped in the corner: it goes to its own place there.
+        if (parent != null && inHomeCorner(clampedX, clampedY, parent)) restorePosition() else onPlaced()
+    }
+
+    /**
+     * The bottom right corner, where the entry form keeps room for the button beside
+     * "거래 입력". A button parked there roughly stood on both of them.
+     */
+    private fun inHomeCorner(x: Float, y: Float, parent: ViewGroup): Boolean {
+        val margin = activity.resources.getDimensionPixelSize(R.dimen.fab_margin)
+        return x + fab.width / 2f > parent.width - fab.width - 2 * margin &&
+            y + fab.height > parent.height - fab.height - margin
     }
 
     private fun restorePosition() {
@@ -323,6 +343,10 @@ class FloatingActionButtonController(
                 .apply()
         }
 
+        if (prefs.contains(keyX) && inHomeCorner(prefs.getFloat(keyX, 0f), prefs.getFloat(keyY, 0f), parent)) {
+            prefs.edit().remove(keyX).remove(keyY).apply()
+        }
+
         val bounds = dragBounds(parent)
         if (prefs.contains(keyX)) {
             val savedX = prefs.getFloat(keyX, 0f)
@@ -341,17 +365,25 @@ class FloatingActionButtonController(
             fab.x = min(bounds[2], pw - fab.width - margin).coerceAtLeast(bounds[0])
             fab.y = min(bounds[3], ph - fab.height - margin).coerceAtLeast(bounds[1])
         }
+        onPlaced()
     }
 
-    private fun positionKeysForCurrentConfig(): Pair<String, String> {
-        return if (activity.resources.getBoolean(R.bool.isLargeScreen)) {
-            KEY_FAB_POS_X_EXPANDED to KEY_FAB_POS_Y_EXPANDED
-        } else {
-            KEY_FAB_POS_X_COMPACT to KEY_FAB_POS_Y_COMPACT
-        }
-    }
+    private fun positionKeysForCurrentConfig() = positionKeys(activity)
 
     companion object {
+        private fun positionKeys(context: Context): Pair<String, String> =
+            if (context.resources.getBoolean(R.bool.isLargeScreen)) {
+                KEY_FAB_POS_X_EXPANDED to KEY_FAB_POS_Y_EXPANDED
+            } else {
+                KEY_FAB_POS_X_COMPACT to KEY_FAB_POS_Y_COMPACT
+            }
+
+        /** True once the user has dragged the button on this kind of screen. */
+        fun isPlacedByUser(context: Context): Boolean =
+            PreferenceManager.getDefaultSharedPreferences(context).run {
+                contains(positionKeys(context).first) || contains(LEGACY_KEY_X)
+            }
+
         private const val LOG_TAG = "FabController"
 
         // Pre-fold-aware single key pair. Migrated once into whichever per-state
