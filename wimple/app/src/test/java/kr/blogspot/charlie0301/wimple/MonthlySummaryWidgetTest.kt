@@ -240,6 +240,27 @@ class MonthlySummaryWidgetTest {
         drainUntil { cache()?.totalExpense == 20_000L }
     }
 
+    /**
+     * Seen on the phone: an entry booked in the app was not on the widget until its next
+     * hourly update. It is fetched a moment after the booking, once for several in a row.
+     */
+    @Test
+    fun aBookingInTheApp_isOnTheWidgetAMomentLater_withoutWaitingForAnUpdate() {
+        openTheAppOnce()
+        placeWidgetAndLoad()
+        val before = entryRequests()
+
+        expenseOf["s1"] = 20_000L
+        repeat(3) { MonthlySummaryWidgetProvider.onEntriesChanged(app) }
+        settle(300)
+        assertEquals("not at once: more bookings may follow", before, entryRequests())
+
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(4))
+        drainUntil { cache()?.totalExpense == 20_000L }
+        settle(400)
+        assertEquals("one fetch (two pages) for the three bookings", before + 2, entryRequests())
+    }
+
     /** Any app can send an update for any widget id; only our own widgets are served. */
     @Test
     fun anUpdateForAWidgetThatIsNotOurs_asksTheServerNothing() {

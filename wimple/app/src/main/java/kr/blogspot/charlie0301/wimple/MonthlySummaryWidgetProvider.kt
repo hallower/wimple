@@ -62,7 +62,8 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
         val cache = readCache(ctx, widgetId, year, month)
         // Also fetched again when an entry was booked, changed or deleted in the app since
         // the month was fetched: the widget showed the month as of its first fetch. It is
-        // fetched once, at the next update (hourly) or tap, not on every booking.
+        // fetched once, a moment after the booking (see onEntriesChanged), or at the next
+        // update or tap.
         if (cache == null || cache.ts < entriesChangedAt(ctx)) {
             triggerFetch(ctx, widgetId)
         } else {
@@ -393,8 +394,29 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
         /** The app booked, changed or deleted an entry: the months on show are fetched again. */
         @JvmStatic
         fun onEntriesChanged(ctx: Context) {
-            ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            val app = ctx.applicationContext
+            app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
                 .putLong(KEY_ENTRIES_CHANGED_AT, System.currentTimeMillis()).apply()
+            // Placed widgets are fetched again a moment later, once for several bookings in
+            // a row (a queue confirmed in one go). Waiting for the next hourly update left
+            // the widget without the entry the user had just booked.
+            refreshHandler.removeCallbacksAndMessages(REFRESH_TOKEN)
+            refreshHandler.postAtTime({ refreshPlacedWidgets(app) }, REFRESH_TOKEN,
+                android.os.SystemClock.uptimeMillis() + REFRESH_DELAY_MS)
+        }
+
+        private val refreshHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        private val REFRESH_TOKEN = Any()
+        private const val REFRESH_DELAY_MS = 3000L
+
+        private fun refreshPlacedWidgets(app: Context) {
+            try {
+                val mgr = AppWidgetManager.getInstance(app) ?: return
+                val ids = ownWidgetIds(app, mgr)
+                if (ids.isNotEmpty()) MonthlySummaryWidgetProvider().onUpdate(app, mgr, ids.toIntArray())
+            } catch (e: RuntimeException) {
+                Log.e(LOG_TAG, "[entries] widgets not refreshed", e)
+            }
         }
 
         private fun statusKey(id: Int) = "widget_${id}_status"
