@@ -17,10 +17,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Backs up the two on-device AI classification learning stores —
- * [MerchantMappingDBHandler] (merchant→account mappings) and [ExtractionExampleDBHandler]
- * (confirmed few-shot examples) — to a JSON file outside the app's own storage, and restores
- * from it. The ledger itself is NOT backed up here: Whooing's server already holds it.
+ * Backs up the learned merchant→account mappings ([MerchantMappingDBHandler]) to a JSON file
+ * outside the app's own storage, and restores from it. The ledger itself is NOT backed up
+ * here: Whooing's server already holds it.
+ *
+ * The confirmed few-shot examples ([ExtractionExampleDBHandler]) are NOT in the backup. They
+ * hold the text of bank notifications (balances, parts of account numbers, names), and the
+ * file is unencrypted, readable by file managers and sync apps, and outlives the app. They
+ * were in it once: such a file still restores its mappings, its texts are ignored, and the
+ * files this install wrote are rewritten without them ([scrubOwnBackups]).
  *
  * Storage: the public `Documents/Wimple/` MediaStore collection under a fixed display name.
  * Files an app creates there are implicitly readable/writable by that same app (by package
@@ -82,10 +87,9 @@ object ClassificationBackupManager {
         ok
     }
 
-    /** True when either learning store holds a row. Reads the databases: call off the UI thread. */
+    /** True when a ledger has a learned mapping: what a backup holds. Reads the databases: call off the UI thread. */
     fun hasLearnedData(ctx: Context): Boolean =
         MerchantMappingDBHandler(ctx).findAll().isNotEmpty() ||
-            ExtractionExampleDBHandler(ctx).findAll().isNotEmpty() ||
             otherLedgerStores(ctx).values.any { MerchantMappingDBHandler(ctx, it).findAll().isNotEmpty() }
 
     /** The stores of the ledgers other than the one in use that hold a file, by ledger id. */
@@ -171,6 +175,7 @@ object ClassificationBackupManager {
      * doesn't write an empty file every day.
      */
     suspend fun backupIfDue(ctx: Context) {
+        scrubOwnBackups(ctx)
         if (!isEnabled(ctx)) return
         if (storageSupport() != StorageSupport.SUPPORTED) return
         val prefs = PreferenceManager.getDefaultSharedPreferences(ctx)
@@ -196,6 +201,44 @@ object ClassificationBackupManager {
         return writeBackup(ctx, buildBackupJson(ctx))
     }
 
+    private const val KEY_SCRUBBED = "pref_classificationBackupScrubbed"
+
+    /**
+     * [json] without the notification texts an earlier version wrote into backups, or null
+     * when it holds none (or is not a backup at all).
+     */
+    @VisibleForTesting
+    internal fun withoutNotificationTexts(json: String): String? = runCatching {
+        val root = JSONObject(json)
+        if (!root.has("extractionExamples")) null
+        else root.apply { remove("extractionExamples") }.toString()
+    }.getOrNull()
+
+    /**
+     * Once per install: rewrites the backup files this install wrote, whoever's they are and
+     * whether backups are on or not, without their notification texts. Files of an earlier
+     * install are out of reach (MediaStore lists only our own).
+     */
+    private suspend fun scrubOwnBackups(ctx: Context) {
+        if (storageSupport() != StorageSupport.SUPPORTED) return
+        val prefs = PreferenceManager.getDefaultSharedPreferences(ctx)
+        if (prefs.getBoolean(KEY_SCRUBBED, false)) return
+        withContext(Dispatchers.IO) {
+            var failed = false
+            for (file in listOwnBackupFiles(ctx)) {
+                val cleaned = readBackupJsonBlocking(ctx, file.uri)?.let { withoutNotificationTexts(it) } ?: continue
+                try {
+                    ctx.contentResolver.openOutputStream(file.uri, "wt")?.use { it.write(cleaned.toByteArray(Charsets.UTF_8)) }
+                        ?: run { failed = true }
+                } catch (t: Throwable) {
+                    Log.w(LOG_TAG, "backup scrub failed", t)
+                    failed = true
+                }
+            }
+            if (!failed) prefs.edit().putBoolean(KEY_SCRUBBED, true).apply()
+        }
+    }
+
     private fun markBackedUpNow(ctx: Context) {
         PreferenceManager.getDefaultSharedPreferences(ctx).edit()
             .putLong(KEY_LAST_BACKUP_CHECK, System.currentTimeMillis())
@@ -213,7 +256,6 @@ object ClassificationBackupManager {
     @VisibleForTesting
     internal fun buildBackupJson(ctx: Context): String {
         val mappings = MerchantMappingDBHandler(ctx).findAll()
-        val examples = ExtractionExampleDBHandler(ctx).findAll()
         return JSONObject().apply {
             put("version", SCHEMA_VERSION)
             put("exportedAt", System.currentTimeMillis())
@@ -233,19 +275,6 @@ object ClassificationBackupManager {
                         put(KEY_SECTION_ID, section)
                         put("merchantMappings", mappingsJson(store.findAll()))
                         put("merchantPairs", pairsJson(store))
-                    })
-                }
-            })
-            put("extractionExamples", JSONArray().apply {
-                examples.forEach { e ->
-                    put(JSONObject().apply {
-                        put("notificationText", e.notificationText)
-                        put("notificationTitle", e.notificationTitle)
-                        put("kind", e.kind)
-                        put("merchant", e.merchant)
-                        put("amount", e.amount)
-                        put("lastUsed", e.lastUsed)
-                        put("hitCount", e.hitCount)
                     })
                 }
             })
@@ -381,36 +410,34 @@ object ClassificationBackupManager {
             null
         }
 
-    /** Rows a backup holds (mappings plus examples); 0 for a file with nothing to restore. */
+    /** Mappings a backup holds; 0 for a file with nothing to restore. */
     fun rowCount(json: String): Int = runCatching {
         val root = JSONObject(json)
         val others = root.optJSONArray(KEY_OTHER_LEDGERS)
         (root.optJSONArray("merchantMappings")?.length() ?: 0) +
-            (root.optJSONArray("extractionExamples")?.length() ?: 0) +
             (0 until (others?.length() ?: 0)).sumOf {
                 others!!.optJSONObject(it)?.optJSONArray("merchantMappings")?.length() ?: 0
             }
     }.getOrDefault(0)
 
     /**
-     * [mappingsRestored] / [examplesRestored] count rows actually written; [mappingsSkipped] /
-     * [examplesSkipped] are rows the device already had in a newer form. [otherUser] is set,
-     * with nothing restored, when the backup was written for a different Whooing account.
+     * [mappingsRestored] counts rows actually written; [mappingsSkipped] are rows the device
+     * already had in a newer form. [otherUser] is set, with nothing restored, when the backup
+     * was written for a different Whooing account.
      */
     data class RestoreResult(
         val mappingsRestored: Int,
-        val examplesRestored: Int,
         val mappingsSkipped: Int = 0,
-        val examplesSkipped: Int = 0,
         val otherUser: Boolean = false
     ) {
-        val skipped: Int get() = mappingsSkipped + examplesSkipped
+        val skipped: Int get() = mappingsSkipped
     }
 
     /**
-     * Parses [json] and merges every row into the two handlers via their `restore()` writers
-     * (see those classes for the merge-not-clobber rule). Malformed rows are skipped
-     * individually rather than aborting the whole restore.
+     * Parses [json] and merges every mapping into its ledger's store via the `restore()`
+     * writer (see that class for the merge-not-clobber rule). Malformed rows are skipped
+     * individually rather than aborting the whole restore. Notification texts in a file of
+     * an earlier version are not read.
      */
     suspend fun restore(ctx: Context, json: String): RestoreResult? = withContext(Dispatchers.IO) {
         try {
@@ -420,7 +447,7 @@ object ClassificationBackupManager {
             val owner = root.optString(KEY_USER_ID, "").takeIf { it.isNotBlank() }
             val me = currentUserId()
             if (owner != null && me != null && owner != me) {
-                return@withContext RestoreResult(0, 0, otherUser = true)
+                return@withContext RestoreResult(0, otherUser = true)
             }
             // The mappings go back to the ledger they were learned in, whichever is open now;
             // a backup from before the ledger was recorded goes to the one in use.
@@ -428,7 +455,6 @@ object ClassificationBackupManager {
             val mappingHandler =
                 if (section == null) MerchantMappingDBHandler(ctx)
                 else MerchantMappingDBHandler(ctx, MerchantMappingDBHandler.storeName(ctx, section))
-            val exampleHandler = ExtractionExampleDBHandler(ctx)
 
             var (mappingsRestored, mappingsSkipped) = restoreMappings(mappingHandler, root)
             root.optJSONArray(KEY_OTHER_LEDGERS)?.let { ledgers ->
@@ -444,28 +470,7 @@ object ClassificationBackupManager {
                 }
             }
 
-            var examplesRestored = 0
-            var examplesSkipped = 0
-            root.optJSONArray("extractionExamples")?.let { arr ->
-                for (i in 0 until arr.length()) {
-                    runCatching {
-                        val o = arr.getJSONObject(i)
-                        exampleHandler.restore(
-                            ExtractionExampleDBHandler.Example(
-                                notificationText = o.getString("notificationText"),
-                                kind = o.getString("kind"),
-                                merchant = o.getString("merchant"),
-                                amount = o.getLong("amount"),
-                                lastUsed = o.optLong("lastUsed", 0L),
-                                hitCount = o.optInt("hitCount", 1),
-                                notificationTitle = o.optString("notificationTitle", "")
-                            )
-                        )
-                    }.onSuccess { written -> if (written) examplesRestored++ else examplesSkipped++ }
-                }
-            }
-
-            RestoreResult(mappingsRestored, examplesRestored, mappingsSkipped, examplesSkipped)
+            RestoreResult(mappingsRestored, mappingsSkipped)
         } catch (t: Throwable) {
             Log.w(LOG_TAG, "restore failed", t)
             null

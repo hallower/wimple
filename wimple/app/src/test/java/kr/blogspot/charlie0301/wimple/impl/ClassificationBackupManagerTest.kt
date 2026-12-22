@@ -73,16 +73,64 @@ class ClassificationBackupManagerTest {
         ClassificationBackupManager.backupIfDue(context)
     }
 
+    /**
+     * The backup lies unencrypted in the shared Documents folder and survives an uninstall.
+     * It used to hold the text of every confirmed bank notification: balances, parts of
+     * account numbers, the names of the people money was sent to.
+     */
     @Test
-    fun buildBackupJson_includesAllRowsFromBothStores() {
+    fun theBackup_holdsTheMappings_andNoNotificationText() {
         mappingHandler.upsert("GS25 강남점", "expense", "expenses", "x101", "assets", "x201", now = 1000L)
-        exampleHandler.upsert("[KB카드] GS25 강남점 12,000원 출금", "expense", "GS25 강남점", 12000L, now = 1000L)
+        exampleHandler.upsert("[KB카드] GS25 강남점 12,000원 출금 잔액 3,456,789원 123-**-4567 홍길동", "expense",
+            "GS25 강남점", 12000L, now = 1000L, notificationTitle = "KB국민카드 홍길동님")
 
         val json = ClassificationBackupManager.buildBackupJson(context)
 
         assertTrue(json.contains("gs25 강남점"))
         assertTrue(json.contains("merchantMappings"))
-        assertTrue(json.contains("extractionExamples"))
+        for (secret in listOf("extractionExamples", "notificationText", "3,456,789", "123-**-4567", "홍길동")) {
+            assertFalse(secret, json.contains(secret))
+        }
+    }
+
+    /** A file written by an earlier version: its notification texts stay out of the phone. */
+    @Test
+    fun restore_ofAnOlderBackup_takesTheMappings_andLeavesItsNotificationTexts() = runBlocking {
+        val old = """{"version":1,"merchantMappings":[
+              {"merchantNorm":"다이소","kind":"expense","lAccountType":"expenses",
+               "lAccountId":"x102","rAccountType":"assets","rAccountId":"x201","lastUsed":1000,"hitCount":1}
+            ],"extractionExamples":[
+              {"notificationText":"다이소 5,000원 잔액 1,000,000원","notificationTitle":"KB","kind":"expense",
+               "merchant":"다이소","amount":5000,"lastUsed":1000,"hitCount":1}]}"""
+
+        val r = ClassificationBackupManager.restore(context, old)!!
+
+        assertEquals(1, r.mappingsRestored)
+        assertTrue(exampleHandler.findAll().isEmpty())
+        assertEquals(1, ClassificationBackupManager.rowCount(old))
+    }
+
+    /** The files this install wrote earlier are rewritten without the texts. */
+    @Test
+    fun anOlderBackupFile_isRewrittenWithoutItsNotificationTexts() {
+        val old = """{"version":1,"whooingUserId":"u1","merchantMappings":[{"merchantNorm":"다이소"}],
+            "extractionExamples":[{"notificationText":"잔액 1,000,000원","notificationTitle":"KB"}]}"""
+
+        val cleaned = ClassificationBackupManager.withoutNotificationTexts(old)!!
+
+        assertFalse(cleaned.contains("잔액"))
+        assertFalse(cleaned.contains("extractionExamples"))
+        assertTrue(cleaned.contains("다이소"))
+        assertEquals("u1", ClassificationBackupManager.backupUserId(cleaned))
+        assertNull("nothing to remove", ClassificationBackupManager.withoutNotificationTexts(cleaned))
+        assertNull("not a backup: left alone", ClassificationBackupManager.withoutNotificationTexts("not json"))
+    }
+
+    /** Examples alone are nothing to back up: the file would hold no row. */
+    @Test
+    fun examplesAlone_areNothingToBackUp() {
+        exampleHandler.upsert("[KB카드] GS25 강남점 12,000원 출금", "expense", "GS25 강남점", 12000L)
+        assertFalse(ClassificationBackupManager.hasLearnedData(context))
     }
 
     @Test
@@ -99,15 +147,12 @@ class ClassificationBackupManagerTest {
 
         assertNotNull(result)
         assertEquals(1, result!!.mappingsRestored)
-        assertEquals(1, result.examplesRestored)
 
         val mapping = mappingHandler.find("GS25 강남점", "expense")
         assertNotNull(mapping)
         assertEquals("x101", mapping!!.lAccountId)
 
-        val examples = exampleHandler.findAll()
-        assertEquals(1, examples.size)
-        assertEquals("GS25 강남점", examples[0].merchant)
+        assertTrue("the examples are not in a backup", exampleHandler.findAll().isEmpty())
     }
 
     @Test
@@ -201,12 +246,12 @@ class ClassificationBackupManagerTest {
     }
 
     @Test
-    fun rowCount_countsMappingsAndExamples_andZeroForJunk() {
+    fun rowCount_countsMappings_andZeroForJunk() {
         mappingHandler.upsert("GS25 강남점", "expense", "expenses", "x101", "assets", "x201")
         exampleHandler.upsert("[KB카드] GS25 강남점 12,000원 출금", "expense", "GS25 강남점", 12000L)
         val json = ClassificationBackupManager.buildBackupJson(context)
 
-        assertEquals(2, ClassificationBackupManager.rowCount(json))
+        assertEquals(1, ClassificationBackupManager.rowCount(json))
         assertEquals(0, ClassificationBackupManager.rowCount("""{"merchantMappings":[]}"""))
         assertEquals(0, ClassificationBackupManager.rowCount("not json"))
     }

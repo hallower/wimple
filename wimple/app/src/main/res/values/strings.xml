@@ -356,7 +356,7 @@
     <!-- Task 5: 분류 학습 데이터 백업/복원 설정 -->
     <string name="bank_noti_backup_category_title">분류 학습 데이터 백업</string>
     <string name="bank_noti_backup_enable_title">자동 백업 사용</string>
-    <string name="bank_noti_backup_enable_summary">켜면 앱을 열 때 하루 한 번 학습 데이터를 Documents/Wimple에 백업하고, 로그아웃 전에도 백업합니다. 백업은 후잉 계정별로 보관됩니다. 기본값은 꺼짐입니다.</string>
+    <string name="bank_noti_backup_enable_summary">켜면 앱을 열 때 하루 한 번 학습 데이터를 Documents/Wimple에 백업하고, 로그아웃 전에도 백업합니다. 백업은 후잉 계정별로 보관됩니다. 기본값은 꺼짐입니다.\n\n백업 파일에는 학습된 거래처 이름과 연결된 항목만 들어갑니다. 은행 알림 원문(잔액, 계좌번호 등)은 들어가지 않습니다. 파일은 암호화되지 않으며 앱을 삭제해도 남습니다.</string>
     <string name="bank_noti_backup_now_empty">백업할 학습 데이터가 없습니다</string>
     <string name="bank_noti_backup_restore_pick_other">다른 파일 선택</string>
     <string name="bank_noti_backup_now_title">지금 백업</string>
@@ -372,9 +372,9 @@
     <string name="bank_noti_backup_restore_none_found">발견된 백업이 없습니다</string>
     <string name="bank_noti_backup_restore_confirm_title">백업 복원</string>
     <string name="bank_noti_backup_restore_confirm_message">마지막 백업(%1$s)의 학습 데이터를 이 기기에 병합합니다. 이미 학습된 내용은 지워지지 않습니다. 계속할까요?</string>
-    <string name="bank_noti_backup_restore_result">가맹점 매핑 %1$d건, 예시 %2$d건을 복원했습니다</string>
+    <string name="bank_noti_backup_restore_result">가맹점 매핑 %1$d건을 복원했습니다</string>
     <string name="bank_noti_backup_restore_failed">백업 복원에 실패했습니다</string>
-    <string name="bank_noti_backup_restore_result_skipped">가맹점 매핑 %1$d건, 예시 %2$d건을 복원했습니다 (이 폰에 더 최신 데이터가 있는 %3$d건은 건너뜀)</string>
+    <string name="bank_noti_backup_restore_result_skipped">가맹점 매핑 %1$d건을 복원했습니다 (이 폰에 더 최신 데이터가 있는 %2$d건은 건너뜀)</string>
     <string name="bank_noti_backup_restore_other_user">다른 후잉 계정의 백업이라 복원하지 않았습니다</string>
     <string name="bank_noti_review_source_mapping">학습된 매핑</string>
     <string name="bank_noti_review_source_ai">AI 추천</string>

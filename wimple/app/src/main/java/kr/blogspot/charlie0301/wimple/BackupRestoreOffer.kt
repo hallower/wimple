@@ -292,9 +292,9 @@ object BackupRestoreOffer {
     fun restoreMessage(ctx: Context, r: ClassificationBackupManager.RestoreResult): String = when {
         r.otherUser -> ctx.getString(R.string.bank_noti_backup_restore_other_user)
         r.skipped > 0 -> ctx.getString(
-            R.string.bank_noti_backup_restore_result_skipped, r.mappingsRestored, r.examplesRestored, r.skipped
+            R.string.bank_noti_backup_restore_result_skipped, r.mappingsRestored, r.skipped
         )
-        else -> ctx.getString(R.string.bank_noti_backup_restore_result, r.mappingsRestored, r.examplesRestored)
+        else -> ctx.getString(R.string.bank_noti_backup_restore_result, r.mappingsRestored)
     }
 
     internal fun isBackupJson(json: String): Boolean = runCatching {

@@ -338,7 +338,7 @@
 
     <string name="bank_noti_backup_category_title">Classification learning data backup</string>
     <string name="bank_noti_backup_enable_title">Enable automatic backup</string>
-    <string name="bank_noti_backup_enable_summary">When on, the learned data is backed up to Documents/Wimple once a day as you open the app, and before a logout. Backups are kept per Whooing account. Off by default.</string>
+    <string name="bank_noti_backup_enable_summary">When on, the learned data is backed up to Documents/Wimple once a day as you open the app, and before a logout. Backups are kept per Whooing account. Off by default.\n\nThe backup file holds only the learned merchant names and the accounts they go to. The text of bank notifications (balances, account numbers) is not in it. The file is not encrypted and stays after the app is uninstalled.</string>
     <string name="bank_noti_backup_now_title">Back up now</string>
     <string name="bank_noti_backup_summary_never">Never backed up · tap to back up now</string>
     <string name="bank_noti_backup_summary_last">Last backup: %1$s · tap to back up again</string>
@@ -354,9 +354,9 @@
     <string name="bank_noti_backup_restore_none_found">No backup found</string>
     <string name="bank_noti_backup_restore_confirm_title">Restore backup</string>
     <string name="bank_noti_backup_restore_confirm_message">Merge the learning data from the last backup (%1$s) into this device. Anything already learned here is kept. Continue?</string>
-    <string name="bank_noti_backup_restore_result">Restored %1$d merchant mappings and %2$d examples</string>
+    <string name="bank_noti_backup_restore_result">Restored %1$d merchant mappings</string>
     <string name="bank_noti_backup_restore_failed">Restore failed</string>
-    <string name="bank_noti_backup_restore_result_skipped">Restored %1$d merchant mappings and %2$d examples (%3$d skipped: this phone has newer data)</string>
+    <string name="bank_noti_backup_restore_result_skipped">Restored %1$d merchant mappings (%2$d skipped: this phone has newer data)</string>
     <string name="bank_noti_backup_restore_other_user">Not restored: this backup belongs to a different Whooing account</string>
     <string name="bank_noti_review_source_mapping">Learned mapping</string>
     <string name="bank_noti_review_source_ai">AI suggestion</string>
