@@ -134,6 +134,7 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
             editor.remove(daySizeKey(id))
             editor.remove(amountSizeKey(id))
             editor.remove(cellWidthKey(id))
+            editor.remove(rowPadKey(id))
             editor.remove(statusKey(id))
             // Clear all cached months for this widget id.
             for (key in prefs.all.keys) {
@@ -338,6 +339,7 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
             .putFloat(daySizeKey(widgetId), sizes.day)
             .putFloat(amountSizeKey(widgetId), sizes.amount)
             .putFloat(cellWidthKey(widgetId), cellWidthDp(minWidthDp))
+            .putFloat(rowPadKey(widgetId), sizes.rowPadDp)
             .apply()
 
         return sizes
@@ -467,12 +469,19 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
         private fun daySizeKey(id: Int) = "widget_${id}_day_size"
         private fun amountSizeKey(id: Int) = "widget_${id}_amount_size"
         private fun cellWidthKey(id: Int) = "widget_${id}_cell_width"
+        private fun rowPadKey(id: Int) = "widget_${id}_row_pad"
+
+        /** Extra padding above and below a day cell in dp, as last computed for this widget. */
+        fun rowPad(ctx: Context, widgetId: Int): Float =
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getFloat(rowPadKey(widgetId), 0f)
 
         data class WidgetSizes(
             val day: Float,
             val amount: Float,
             val monthLabel: Float,
-            val footer: Float
+            val footer: Float,
+            /** Extra padding above and below each cell (dp), to spread the rows over a high widget. */
+            val rowPadDp: Float = 0f
         )
 
         /** A line of text is this much higher than its text size (measured: 1.26). */
@@ -525,7 +534,11 @@ class MonthlySummaryWidgetProvider : AppWidgetProvider() {
             // Day at 1.4× the amount plus three amounts: 4.4 amount lines and the padding.
             val amountByHeight = (rowHeightDp - CELL_PADDING_DP) / (4.4f * LINE_HEIGHT) / scale
             val amount = minOf(amountByWidth, amountByHeight).coerceIn(6f, 26f)
-            return WidgetSizes(day = amount * 1.4f, amount = amount, monthLabel = monthLabel, footer = footer)
+            // Where the width holds the text small, the rows share most of the height left.
+            val textRowDp = 4.4f * amount * LINE_HEIGHT * scale + CELL_PADDING_DP
+            val rowPadDp = ((rowHeightDp - textRowDp) / 2f * 0.9f).coerceAtLeast(0f)
+            return WidgetSizes(day = amount * 1.4f, amount = amount, monthLabel = monthLabel, footer = footer,
+                rowPadDp = rowPadDp)
         }
 
         /** The size at which [text] fits into a cell: [baseSp], or less for a long amount. */

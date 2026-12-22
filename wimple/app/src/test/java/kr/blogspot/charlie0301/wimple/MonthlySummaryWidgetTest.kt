@@ -290,6 +290,20 @@ class MonthlySummaryWidgetTest {
         assertTrue("still readable: ${s.amount}", s.amount >= 10f)
     }
 
+    /**
+     * Made one cell higher (reported as 621dp, drawn 582dp: a grid of 484dp), the rows kept
+     * their height and a third of the widget stayed empty below them.
+     */
+    @Test
+    fun aHigherWidget_spreadsItsRowsOverTheHeight() {
+        val s = MonthlySummaryWidgetProvider.sizesFor(348f, 621f, 5, 1f)
+        val rows = 5 * (drawnRowDp(s) + 2 * s.rowPadDp) + 4
+        assertTrue("fits: $rows", rows <= 484f)
+        assertTrue("fills: $rows", rows >= 484f * 0.85f)
+        assertEquals("nothing to spread in the 4x4 widget", 0f,
+            MonthlySummaryWidgetProvider.sizesFor(348f, 494f, 5, 1f).rowPadDp, 0.5f)
+    }
+
     @Test
     fun aLargerSystemFont_stillFits() {
         val s = MonthlySummaryWidgetProvider.sizesFor(348f, 494f, 5, 1.3f)

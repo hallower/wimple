@@ -35,6 +35,7 @@ class MonthlySummaryWidgetService : RemoteViewsService() {
         private var gridSize = 42
         private var cellWidthDp: Float = 40f
         private var fontScale: Float = 1f
+        private var rowPadPx: Int = 0
 
         private var leadingEmpty: Int = 0
         private var daysInMonth: Int = 0
@@ -81,6 +82,7 @@ class MonthlySummaryWidgetService : RemoteViewsService() {
             gridSize = MonthlySummaryWidgetProvider.rowsOf(year, month) * 7
             cellWidthDp = MonthlySummaryWidgetProvider.cellWidth(ctx, widgetId)
             fontScale = ctx.resources.configuration.fontScale
+            rowPadPx = (MonthlySummaryWidgetProvider.rowPad(ctx, widgetId) * ctx.resources.displayMetrics.density).toInt()
 
             val cache = MonthlySummaryWidgetProvider.readCache(ctx, widgetId, year, month)
             perDay = cache?.perDay ?: emptyMap()
@@ -97,6 +99,8 @@ class MonthlySummaryWidgetService : RemoteViewsService() {
             val views = RemoteViews(ctx.packageName, R.layout.widget_day_cell)
             val cellDay = position - leadingEmpty + 1
 
+            val pad = (3 * ctx.resources.displayMetrics.density).toInt()
+            views.setViewPadding(R.id.widget_cell_root, pad, pad + rowPadPx, pad, pad + rowPadPx)
             // Every cell gets the sizes, the blank ones too: at the layout's own sizes
             // they were lower than the rest of their row.
             views.setTextViewTextSize(R.id.widget_cell_day, TypedValue.COMPLEX_UNIT_SP, daySizeSp)
