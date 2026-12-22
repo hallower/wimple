@@ -138,6 +138,7 @@ class BankAppPickerActivity : AppCompatActivity() {
                 loadingContainer.visibility = View.GONE
                 searchBox.visibility = View.VISIBLE
                 listView.visibility = View.VISIBLE
+                listView.emptyView = findViewById(R.id.picker_empty)
             }
         }.start()
     }
@@ -244,6 +245,10 @@ class BankAppPickerActivity : AppCompatActivity() {
                     entry.pkg.contains(query, ignoreCase = true)
                 matchesFinance && matchesQuery
             }
+            // A phone without a bank app opened this on a blank page.
+            findViewById<TextView>(R.id.picker_empty).setText(
+                if (financeFilterActive) R.string.bank_noti_picker_empty_finance else R.string.bank_noti_picker_empty_search
+            )
             notifyDataSetChanged()
         }
 

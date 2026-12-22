@@ -293,8 +293,19 @@ class SummaryScreensTest {
         drainUntil { fake.count("GET", pl) > askedBefore }
         AppFlowTestSupport.settle(800)
 
-        assertEquals(0, activity.incomeList().adapter.count)
+        assertEquals("last month's amount is gone", 0.0, rows(activity.incomeList()).getValue("급여").amount, 0.0)
         assertEquals("no pie of last month's income either", 0, activity.findViewById<ViewGroup>(R.id.chart).childCount)
+    }
+
+    /** Before payday the income screen was a blank page; the expense screen lists its zeros. */
+    @Test
+    fun aMonthWithoutIncomeYet_listsTheIncomeAccountsAtZero() {
+        fake.custom[pl] = plAnswer(income = 0, food = 100_000, transport = 50_000)
+        val activity = launch(R.id.menu_income).get()
+        drainUntil { fake.count("GET", pl) >= 2 }
+        AppFlowTestSupport.settle(400)
+
+        assertEquals(setOf("급여"), rows(activity.incomeList()).keys)
     }
 
     /** Groups and their members were both drawn in the expense pie, halving every share. */
@@ -309,6 +320,7 @@ class SummaryScreensTest {
         val labels = (0 until pie.data.dataSet.entryCount).map { pie.data.dataSet.getEntryForIndex(it).label }
 
         assertEquals(listOf("식비", "교통"), labels)
+        assertFalse("the chart library's sample text", pie.description.isEnabled)
     }
 
     // ----- the quota notice -----

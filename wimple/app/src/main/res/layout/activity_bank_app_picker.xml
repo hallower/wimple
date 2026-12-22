@@ -44,6 +44,16 @@
             android:dividerHeight="1dp"
             android:visibility="gone" />
 
+        <TextView
+            android:id="@+id/picker_empty"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:padding="32dp"
+            android:textColor="@color/md_theme_on_surface_variant"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
         <LinearLayout
             android:id="@+id/loading_container"
             android:layout_width="match_parent"

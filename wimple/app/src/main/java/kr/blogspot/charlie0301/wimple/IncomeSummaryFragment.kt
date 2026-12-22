@@ -122,10 +122,6 @@ class IncomeSummaryFragment : androidx.fragment.app.Fragment(), IWimpleFragment 
                         continue
                     }
 
-                    if (0.0 == acs.amount) {
-                        continue
-                    }
-
                     if (showGroup == acs.group && acs.amount != 0.0) {
                         values.add(acs.amount)
                         names.add(acs.accountName)

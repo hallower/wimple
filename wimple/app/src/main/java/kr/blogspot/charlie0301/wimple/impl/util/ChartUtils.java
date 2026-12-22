@@ -53,6 +53,8 @@ public class ChartUtils {
 		l.setYEntrySpace(5f);
 		*/
 
+        // Its default is the sample text "Description Label".
+        chart.getDescription().setEnabled(false);
         chart.setUsePercentValues(true);
         chart.setHoleRadius(40f);
         chart.setData(data);

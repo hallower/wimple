@@ -61,6 +61,7 @@
 
                 <TextView
                     android:id="@+id/as_sum_value"
+                    android:gravity="end|center_vertical"
                     android:layout_width="match_parent"
                     android:layout_height="60dp"
                     android:layout_alignParentEnd="true"
@@ -98,6 +99,7 @@
 
                 <TextView
                     android:id="@+id/as_saving_value"
+                    android:gravity="end|center_vertical"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:layout_alignParentEnd="true"
@@ -135,6 +137,7 @@
 
                 <TextView
                     android:id="@+id/as_debt_value"
+                    android:gravity="end|center_vertical"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:layout_alignParentEnd="true"
