@@ -61,6 +61,11 @@ class GeneralSettingsFragment : PreferenceFragmentCompat(), IWimpleFragment {
             )
             listPages.entries = entries
             listPages.entryValues = entryValues
+            listPages.onPreferenceChangeListener = OnPreferenceChangeListener { _, _ ->
+                // Once the choice is stored.
+                view?.post { (activity as? WimpleActivity)?.refreshFloatingButton() }
+                true
+            }
         }
 
         findPreference<ListPreference>(ThemeMode.KEY)?.onPreferenceChangeListener =

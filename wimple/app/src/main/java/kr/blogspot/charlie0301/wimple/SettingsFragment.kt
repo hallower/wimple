@@ -17,5 +17,7 @@ object SettingsFragment {
     const val KEY_INCOME_EXPENSE_ENABLE_BUDGET = "pref_incomeExpenseStateEnableBudget"
     const val KEY_INCOME_EXPENSE_SHOW_GROUP = "pref_incomeExpenseStateShowGroup"
     const val KEY_FLOATING_BUTTON = "preference_floating_button"
+    /** Set once the former default of [KEY_FLOATING_BUTTON] has been replaced. */
+    const val KEY_FLOATING_BUTTON_MOVED = "preference_floating_button_moved"
     const val KEY_BIOMETRIC_OPTION = "pref_enableBiometricSignIn"
 }

@@ -1327,7 +1327,8 @@ class TransactionInsertFragment : androidx.fragment.app.Fragment(), IWimpleFragm
      */
     fun dockBesideFloatingButton() {
         val binding = _binding ?: return
-        val beside = !FloatingActionButtonController.isPlacedByUser(requireContext())
+        val beside = (activity as? WimpleActivity)?.hasFloatingButton != false &&
+            !FloatingActionButtonController.isPlacedByUser(requireContext())
         val params = binding.btnSubmit.layoutParams as ViewGroup.MarginLayoutParams
         params.marginEnd = if (beside) resources.getDimensionPixelSize(R.dimen.fab_dock_width) else 0
         binding.btnSubmit.layoutParams = params

@@ -154,14 +154,6 @@
                 android:orientation="horizontal"
                 android:padding="8dp">
 
-                <ImageView
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
-                    android:layout_alignParentStart="true"
-                    android:layout_centerVertical="true"
-                    android:contentDescription="@string/na"
-                    android:src="@drawable/ic_chart_line" />
-
                 <TextView
                     android:id="@+id/ine_sum_value"
                     android:layout_width="match_parent"

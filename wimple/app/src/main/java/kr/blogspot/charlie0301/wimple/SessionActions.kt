@@ -57,7 +57,8 @@ object SessionActions {
         // The display mode belongs to the phone's owner, not to the account.
         val themeMode = ThemeMode.current(appContext)
         PreferenceManager.getDefaultSharedPreferences(appContext).edit().clear()
-            .putString(ThemeMode.KEY, themeMode).apply()
+            .putString(ThemeMode.KEY, themeMode)
+            .putBoolean(SettingsFragment.KEY_FLOATING_BUTTON_MOVED, true).apply()
         // Re-seed XML defaultValue declarations across every settings sub-screen
         // (bank-noti threshold/sort/toast, monthly-item count, financial-state
         // auto-refresh, floating button rotation, …) so the new session reads

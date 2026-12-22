@@ -18,10 +18,13 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.ImageView
 import android.widget.PopupWindow
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
+import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.ActionBarDrawerToggle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 import androidx.core.view.GravityCompat
+import androidx.drawerlayout.widget.DrawerLayout
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.PreferenceManager
 import com.google.android.material.floatingactionbutton.FloatingActionButton
@@ -33,6 +36,7 @@ import kr.blogspot.charlie0301.wimple.impl.ClassificationBackupManager
 import kr.blogspot.charlie0301.wimple.impl.LocalReviewQueue
 import kr.blogspot.charlie0301.wimple.impl.WhooingNotifications
 import kr.blogspot.charlie0301.wimple.impl.WimpleImpl
+import kr.blogspot.charlie0301.wimple.impl.util.DateFormatUtils
 import kr.blogspot.charlie0301.wimple.impl.util.WidgetItem
 import kr.blogspot.charlie0301.wimple.model.*
 import java.util.*
@@ -96,6 +100,7 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         super.onResume()
         // On the way to the login screen, or closing: what follows needs a session.
         if (!WimpleImpl.getInstance().isAuthed) return
+        refillReportOfAnotherDay()
         kr.blogspot.charlie0301.wimple.impl.BankNotifications.retryIfPending(this)
         BankNotificationListener.rebindIfDropped(this)
         fetchNotificationBadgeOnce()
@@ -292,6 +297,7 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
             fab = findViewById(R.id.fab),
             currentMenuIdProvider = { currentMenuID },
             onNavigateTo = { menuId -> replaceWimpleFragment(menuId) },
+            isSameScreen = ::isSameScreen,
             onPlaced = { currentEntryForm()?.dockBesideFloatingButton() }
         )
         fabController.attach()
@@ -300,6 +306,7 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
                 this, binding.drawerLayout, toolBar, R.string.navigation_drawer_open, R.string.navigation_drawer_close)
         binding.drawerLayout.addDrawerListener(toggle)
         toggle.syncState()
+        setupBack()
 
         binding.navView.setNavigationItemSelectedListener(this)
 
@@ -328,8 +335,8 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
             if (restored is IWimpleFragment && restored.javaClass == expectedClass) {
                 currentFragment = restored
                 currentMenuID = savedMenuId
-                // Set before the page was known.
-                fabController.refreshIcon()
+                editOpenedFrom = savedInstanceState.getInt(KEY_EDIT_OPENED_FROM, 0)
+                onPageChanged()
                 Log.i(LOG_TAG, "WimpleActivity - onCreate!!!, restored fragment=$currentFragment, menuID=$currentMenuID")
                 showLaunchPrompts()
                 return
@@ -480,6 +487,7 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         // use — so overriding only that one silently dropped currentMenuID and
         // forced every recreation back to the default screen.
         outState.putInt("currentMenuID", currentMenuID)
+        outState.putInt(KEY_EDIT_OPENED_FROM, editOpenedFrom)
         outState.putBoolean(KEY_SENT_TO_LOGIN, sentToLogin)
         outState.putString(KEY_SHOWN_FOR, shownFor)
     }
@@ -544,20 +552,84 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         fragment.arguments = intent.extras
         this.currentFragment = fragment
         this.currentMenuID = menuId
-        // Its icon was set for the entry form, before the first page was known.
-        fabController.refreshIcon()
+        this.editOpenedFrom = 0
+        onPageChanged()
 
         supportFragmentManager.beginTransaction()
             .replace(R.id.fragment_container, fragment)
             .commit()
     }
 
-    override fun onBackPressed() {
-        if (binding.drawerLayout.isDrawerOpen(GravityCompat.START)) {
-            binding.drawerLayout.closeDrawer(GravityCompat.START)
-        } else {
-            super.onBackPressed()
+    /** The page an entry was opened from for editing, 0 for none: Back returns there. */
+    private var editOpenedFrom = 0
+
+    /** The day the open page was filled; see [refillReportOfAnotherDay]. */
+    @VisibleForTesting
+    internal var shownOnDay = ""
+
+    /**
+     * Back leads to the entry form, and out of the app from there; it used to close the app
+     * on every page. Callbacks, not onBackPressed(): Android 16 no longer calls that.
+     */
+    private val backToEntryForm = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            replaceWimpleFragment(if (editOpenedFrom != 0) editOpenedFrom else R.id.menu_transaction_insert)
         }
+    }
+
+    private val backToCloseDrawer = object : OnBackPressedCallback(true) {
+        override fun handleOnBackPressed() = binding.drawerLayout.closeDrawer(GravityCompat.START)
+    }
+
+    private fun setupBack() {
+        // Without a lifecycle owner, so that it stays below what the pages themselves add: a
+        // settings page goes back to the list of settings first.
+        onBackPressedDispatcher.addCallback(backToEntryForm)
+        val drawer = binding.drawerLayout
+        drawer.addDrawerListener(object : DrawerLayout.SimpleDrawerListener() {
+            override fun onDrawerOpened(drawerView: View) {
+                // Added when it opens, to come before all others.
+                backToCloseDrawer.remove()
+                onBackPressedDispatcher.addCallback(backToCloseDrawer)
+            }
+
+            override fun onDrawerClosed(drawerView: View) = backToCloseDrawer.remove()
+        })
+        // Open already on a screen the system rebuilt.
+        drawer.post {
+            if (drawer.isDrawerOpen(GravityCompat.START)) {
+                backToCloseDrawer.remove()
+                onBackPressedDispatcher.addCallback(backToCloseDrawer)
+            }
+        }
+    }
+
+    /** Whether both pages show as one and the same screen: the pairs of a large screen. */
+    private fun isSameScreen(menuId: Int, other: Int): Boolean =
+        menuId == other || newFragmentForMenu(menuId)?.javaClass == newFragmentForMenu(other)?.javaClass
+
+    /** Everything around the page that depends on which one it is. */
+    private fun onPageChanged() {
+        fabController.refreshIcon()
+        backToEntryForm.isEnabled =
+            editOpenedFrom != 0 || !isSameScreen(currentMenuID, R.id.menu_transaction_insert)
+        val now = System.currentTimeMillis()
+        shownOnDay = DateFormatUtils.getServerDateString(now)
+        supportActionBar?.title = PageTitle.name(this, currentMenuID)
+        supportActionBar?.subtitle = PageTitle.period(this, currentMenuID, now)
+    }
+
+    /** The pages the button visits were chosen anew. */
+    fun refreshFloatingButton() = fabController.refreshIcon()
+
+    /** False on a screen where the floating button would lead nowhere and is not shown. */
+    val hasFloatingButton: Boolean get() = !::fabController.isInitialized || fabController.isShown
+
+    /** A report left open into another day has the figures, and now the title, of the old one. */
+    private fun refillReportOfAnotherDay() {
+        val now = System.currentTimeMillis()
+        if (currentFragment == null || shownOnDay == DateFormatUtils.getServerDateString(now)) return
+        if (PageTitle.period(this, currentMenuID, now) != null) installInitialFragment(currentMenuID)
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
@@ -613,14 +685,15 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         val current = this.currentFragment
         if (current != null && current::class == nextFragment::class) {
             this.currentMenuID = id
-            fabController.refreshIcon()
+            onPageChanged()
             return true
         }
 
         this.currentFragment = nextFragment
         this.currentMenuID = id
+        this.editOpenedFrom = 0
 
-        fabController.refreshIcon()
+        onPageChanged()
 
         if (this.currentFragment!!.isAdded)
             return true
@@ -832,7 +905,11 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
                         val alreadyHostsInsert = current is TransactionInsertFragment
                             || current is TransactionPairFragment
                         if (!alreadyHostsInsert) {
-                            replaceWimpleFragment(R.id.menu_transaction_insert)
+                            val from = currentMenuID
+                            if (replaceWimpleFragment(R.id.menu_transaction_insert)) {
+                                editOpenedFrom = from
+                                onPageChanged()
+                            }
                             smd(msg.what, msg.obj, 300)
                         }
 
@@ -888,6 +965,7 @@ class WimpleActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelec
         private const val LOG_TAG = "WimpleActivity"
         private const val KEY_SENT_TO_LOGIN = "sentToLogin"
         private const val KEY_SHOWN_FOR = "shownFor"
+        private const val KEY_EDIT_OPENED_FROM = "editOpenedFrom"
         private const val whooingURL = "https://whooing.com"
 
         /**

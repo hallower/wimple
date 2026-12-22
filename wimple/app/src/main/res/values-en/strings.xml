@@ -110,6 +110,8 @@
     <string name="entry_header_expenses">Expenses</string>
     <string name="entry_header_income_expense_status"> Profit/Loss Status </string>
     <string name="entry_header_budget_income_expense_status"> Budget vs Actual</string>
+    <string name="period_as_of">As of %1$s</string>
+    <string name="period_in_month">%1$s – %2$d</string>
     <string name="title_saving">Asset</string>
     <string name="title_debt">Liability</string>
     <string name="title_income">Income</string>

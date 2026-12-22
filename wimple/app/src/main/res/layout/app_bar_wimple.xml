@@ -17,6 +17,8 @@
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
             android:background="@color/md_theme_surface"
+            app:subtitleTextAppearance="@style/TextAppearance.Material3.BodySmall"
+            app:subtitleTextColor="@color/md_theme_on_surface_variant"
             app:titleTextColor="@color/md_theme_on_surface" />
 
     </com.google.android.material.appbar.AppBarLayout>

@@ -41,17 +41,15 @@ class FloatingActionButtonController(
     private val fab: FloatingActionButton,
     private val currentMenuIdProvider: () -> Int,
     private val onNavigateTo: (menuId: Int) -> Unit,
+    /** Whether two pages are one screen, as the entry form and the list on a large one. */
+    private val isSameScreen: (Int, Int) -> Boolean,
     /** The button was put somewhere: by the app, or by the user at the end of a drag. */
     private val onPlaced: () -> Unit = {}
 ) {
 
     fun attach() {
-        setIconForMenu(getNextPage().first)
-        fab.setOnClickListener {
-            val (next, afterNext) = getNextPage()
-            onNavigateTo(next)
-            setIconForMenu(afterNext)
-        }
+        refreshIcon()
+        fab.setOnClickListener { nextPage()?.let(onNavigateTo) }
         makeDraggable()
         // First-layout case: registering the listener before the activity's initial
         // layout pass guarantees parent dimensions are populated when restorePosition
@@ -59,11 +57,20 @@ class FloatingActionButtonController(
         runAfterNextLayout { restorePosition() }
     }
 
-    /** Called by the hosting activity when the fragment changed through a non-FAB path
-     *  (e.g. the navigation drawer) so the FAB icon reflects the NEXT page, not the current one. */
+    /** Called by the hosting activity whenever the page changed: the icon shows the NEXT one.
+     *  With nowhere to go the button gives way, still laid out so that it keeps its place. */
     fun refreshIcon() {
-        setIconForMenu(getNextPage().first)
+        val next = nextPage()
+        fab.visibility = if (next == null) View.INVISIBLE else View.VISIBLE
+        if (next != null) {
+            setIconForMenu(next)
+            fab.contentDescription = PageTitle.name(activity, next)
+        }
+        onPlaced()
     }
+
+    /** False where the button gave way, see [refreshIcon]. */
+    val isShown: Boolean get() = fab.visibility == View.VISIBLE
 
     private fun setIconForMenu(menuId: Int) {
         val iconRes = when (menuId) {
@@ -81,62 +88,23 @@ class FloatingActionButtonController(
     }
 
     /**
-     * Returns `(navigateTargetId, afterNextIconId)` — the fragment to swap to on the NEXT tap,
-     * and the fragment that the FAB icon should then represent (i.e. the one after that).
+     * Where a press leads: the next of the pages chosen under 액션 버튼 지정, or the first of
+     * them from a page that is not among them. By default from anywhere to the entry form,
+     * and from there to the list. Null when none of them would change what is on screen.
      *
-     * Rotation order follows [SettingsFragment.KEY_FLOATING_BUTTON] (a user-editable StringSet of
-     * menu ids, prefixed with ordinal digits like `"3menu_financial_overview"` so sorting gives
-     * the user-chosen order). Falls back to a two-step transaction-insert ↔ transaction-list
-     * rotation if the preference is empty.
+     * The preference holds menu ids behind a digit that gives their order
+     * (`"3menu_financial_overview"`).
      */
-    fun getNextPage(): Pair<Int, Int> {
-        val currentMenuId = currentMenuIdProvider()
-        val sharedPref = PreferenceManager.getDefaultSharedPreferences(activity.applicationContext)
-        val selected = sharedPref.getStringSet(SettingsFragment.KEY_FLOATING_BUTTON, null)
-
-        if (selected.isNullOrEmpty() || currentMenuId == 0) {
-            Log.e(LOG_TAG, "Floating Button pages are not set!!!")
-            return when (currentMenuId) {
-                R.id.menu_transaction_insert ->
-                    Pair(R.id.menu_transaction_list, R.id.menu_transaction_insert)
-                R.id.menu_transaction_list ->
-                    Pair(R.id.menu_transaction_insert, R.id.menu_transaction_list)
-                else ->
-                    Pair(R.id.menu_transaction_insert, R.id.menu_transaction_list)
-            }
-        }
-
-        val sortedValues = selected.sortedBy { it }
-        val currentEntryName = activity.resources.getResourceEntryName(currentMenuId)
-
-        for (idx in sortedValues.indices) {
-            // The preference values carry an order-prefix digit (e.g. "3menu_financial_overview"),
-            // so compare from character 1 onwards.
-            if (currentEntryName == sortedValues[idx].substring(1)) {
-                val nextName = sortedValues[(idx + 1) % sortedValues.size].substring(1)
-                val afterName = sortedValues[(idx + 2) % sortedValues.size].substring(1)
-                Log.d(LOG_TAG, "Move = $nextName, Next = $afterName")
-                return Pair(
-                    activity.resources.getIdentifier(nextName, "id", activity.packageName),
-                    activity.resources.getIdentifier(afterName, "id", activity.packageName)
-                )
-            }
-        }
-
-        if (sortedValues.size == 1) {
-            val only = sortedValues[0].substring(1)
-            Log.d(LOG_TAG, "Move = $only, Next = $only")
-            val id = activity.resources.getIdentifier(only, "id", activity.packageName)
-            return Pair(id, id)
-        }
-
-        val firstName = sortedValues[0].substring(1)
-        val secondName = sortedValues[1].substring(1)
-        Log.d(LOG_TAG, "Move = $firstName, Next = $secondName")
-        return Pair(
-            activity.resources.getIdentifier(firstName, "id", activity.packageName),
-            activity.resources.getIdentifier(secondName, "id", activity.packageName)
-        )
+    fun nextPage(): Int? {
+        val current = currentMenuIdProvider()
+        val pages = PreferenceManager.getDefaultSharedPreferences(activity.applicationContext)
+            .getStringSet(SettingsFragment.KEY_FLOATING_BUTTON, null).orEmpty().sorted()
+            .map { activity.resources.getIdentifier(it.substring(1), "id", activity.packageName) }
+            .filter { it != 0 }
+            .ifEmpty { listOf(R.id.menu_transaction_insert, R.id.menu_transaction_list) }
+        val at = pages.indexOf(current)
+        val inOrder = if (at < 0) pages else pages.drop(at + 1) + pages.take(at)
+        return inOrder.firstOrNull { !isSameScreen(it, current) }
     }
 
     /**
@@ -384,7 +352,25 @@ class FloatingActionButtonController(
                 contains(positionKeys(context).first) || contains(LEGACY_KEY_X)
             }
 
-        private const val LOG_TAG = "FabController"
+        /**
+         * The button used to walk through six pages, so what a press did depended on the
+         * page. The settings screen had stored that default as if it were a choice.
+         */
+        fun replaceFormerDefault(context: Context) {
+            val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+            if (prefs.getBoolean(SettingsFragment.KEY_FLOATING_BUTTON_MOVED, false)) return
+            val edit = prefs.edit().putBoolean(SettingsFragment.KEY_FLOATING_BUTTON_MOVED, true)
+            if (prefs.getStringSet(SettingsFragment.KEY_FLOATING_BUTTON, null) == FORMER_DEFAULT) {
+                val pages = context.resources.getStringArray(R.array.floating_button_default)
+                edit.putStringSet(SettingsFragment.KEY_FLOATING_BUTTON, pages.toSet())
+            }
+            edit.apply()
+        }
+
+        private val FORMER_DEFAULT = setOf(
+            "1menu_transaction_insert", "2menu_transaction_list", "4menu_saving",
+            "5menu_debt", "7menu_income", "8menu_expense"
+        )
 
         // Pre-fold-aware single key pair. Migrated once into whichever per-state
         // pair matches the active fold mode at first restore.

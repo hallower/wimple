@@ -7,5 +7,6 @@ class WimpleApplication : Application() {
         super.onCreate()
         // Before any screen is made, or the first one would be drawn twice.
         ThemeMode.apply(ThemeMode.current(this))
+        FloatingActionButtonController.replaceFormerDefault(this)
     }
 }
