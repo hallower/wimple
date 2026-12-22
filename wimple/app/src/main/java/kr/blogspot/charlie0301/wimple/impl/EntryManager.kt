@@ -144,14 +144,23 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
 
             // Rows come newest-first; continue from the oldest day on this page. Rows of
             // that day are fetched again (REPLACE makes it harmless). If the whole page is
-            // one day, step back a day: some rows of that day may be skipped, so nothing
-            // may be taken for deleted afterwards. The run still finishes; waiting for a
-            // complete fetch of such a day would mean never finishing.
+            // one day, fetch the rest of it and step back a day. When the rest does not
+            // come, nothing may be taken for deleted afterwards, but the run still finishes.
             val oldest = rows.optJSONObject(rows.length() - 1)?.optString("entry_date").orEmpty()
             val oldestDay = oldest.substringBefore(".")
             if (oldestDay.isEmpty() || oldestDay < startDate) { complete = true; break }
             endDate = if (oldestDay == endDate) {
-                DateFormatUtils.getServerDateString(oldestDay, -1).also { skippedRows = true }
+                val restIsComplete = fetchRestOfDay(sectionID, oldest) { rest ->
+                    val restList = ArrayList<Entry>()
+                    parseRows(rest, restList)
+                    for (i in 0 until rest.length()) {
+                        rest.optJSONObject(i)?.optString("entry_id")?.takeIf { it.isNotEmpty() }?.let { fetchedIds.add(it) }
+                    }
+                    if (wimpl.cacheGeneration == generation) db.insert(restList)
+                    fetched += restList.size
+                }
+                if (!restIsComplete) skippedRows = true
+                DateFormatUtils.getServerDateString(oldestDay, -1)
             } else oldestDay
             if (page == SYNC_MAX_PAGES - 1) Log.w(LOG_TAG, "[EntryCacheSync] page cap reached at $endDate")
         }
@@ -174,6 +183,32 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
             fetched > 0 -> SyncOutcome.Unfinished(endDate)
             else -> SyncOutcome.Nothing
         }
+    }
+
+    /**
+     * The entries of one day older than [oldest] (an entry_date with its number within the
+     * day, "20260930.0006"), handed to [onRows] page by page. Paging by days alone loses
+     * them when the day has more entries than a page. False when not all of them came.
+     */
+    private fun fetchRestOfDay(sectionID: String, oldest: String, onRows: (JSONArray) -> Unit): Boolean {
+        val day = oldest.substringBefore(".")
+        var max = oldest
+        repeat(REST_OF_DAY_MAX_PAGES) {
+            if (!max.matches(NUMBERED_DATE)) return false
+            val path = "?section_id=$sectionID&start_date=$day&end_date=$day&limit=$REST_OF_DAY_PAGE_SIZE&max=$max"
+            val json = wimpl.invokeRESTAPI(HTTPMethod.GET, Path.ENTRIES_ALL + path, "") ?: return false
+            if (!json.optString("code").startsWith("2")) return false
+            wimpl.setRemainedAPICall(json.optString("rest_of_api"))
+            val rows = json.optJSONObject("results")?.optJSONArray("rows") ?: return true
+            if (rows.length() == 0) return true
+            val last = rows.optJSONObject(rows.length() - 1)?.optString("entry_date").orEmpty()
+            // Not older than what was asked for: the same page would come again and again.
+            if (last >= max) return false
+            onRows(rows)
+            if (rows.length() < REST_OF_DAY_PAGE_SIZE) return true
+            max = last
+        }
+        return false
     }
 
     private fun parseRows(rows: JSONArray, out: MutableList<Entry>) {
@@ -263,7 +298,7 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
                 path += if (count > 0) {
                     "&limit=$count"
                 } else {
-                    "&limit=40"
+                    "&limit=$PAGE_SIZE"
                 }
 
                 val json = wimpl.invokeRESTAPI(HTTPMethod.GET, Path.ENTRIES_ALL + path, "")
@@ -299,7 +334,18 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
                         continue
                     }
 
-                    parseRows(results.getJSONArray(type), list)
+                    val rows = results.getJSONArray(type)
+                    parseRows(rows, list)
+
+                    // A page full of one day's entries: the caller goes on with the day
+                    // before, so the rest of this day has to come now.
+                    if (count <= 0 && rows.length() >= PAGE_SIZE) {
+                        val newest = rows.getJSONObject(0).optString("entry_date")
+                        val oldest = rows.getJSONObject(rows.length() - 1).optString("entry_date")
+                        if (newest.substringBefore(".") == oldest.substringBefore(".")) {
+                            fetchRestOfDay(sectionID, oldest) { parseRows(it, list) }
+                        }
+                    }
                 }
 
                 if (list.isEmpty()) {
@@ -496,6 +542,10 @@ internal class EntryManager(private val wimpl: IWimpleImpl) {
         private const val SYNC_INTERVAL_MS = 7L * 24 * 60 * 60 * 1000
         private const val SYNC_MAX_PAGES = 15
         private const val PAGE_SIZE = 40
+        /** The most rows the server gives in one answer. */
+        private const val REST_OF_DAY_PAGE_SIZE = 100
+        private const val REST_OF_DAY_MAX_PAGES = 5
+        private val NUMBERED_DATE = Regex("\\d{8}\\.\\d+")
         private const val RETRY_INTERVAL_MS = 6L * 60 * 60 * 1000
         private const val KEY_SYNC_ATTEMPT_AT = "pref_entryCacheSyncAttemptAt"
         private const val KEY_SYNC_RESUME_END = "pref_entryCacheSyncResumeEnd"

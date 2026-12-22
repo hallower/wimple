@@ -158,11 +158,71 @@ class EntryCacheSyncTest {
     }
 
     /**
-     * A day with more entries than a page holds cannot be fetched completely. That used to
-     * keep the sync from ever counting as done while the day was within the three months.
+     * A day with more entries than a page holds: its rest is asked for by the day's own
+     * row numbers. The rows beyond the first page used to be skipped.
      */
     @Test
-    fun aDayWithMoreEntriesThanAPage_doesNotKeepTheSyncFromFinishing() {
+    fun aDayWithMoreEntriesThanAPage_isFetchedToItsEnd() {
+        val busyDay = today.minusDays(3)
+        wimple.entryDBHandler.insert(listOf(Entry(JSONObject(row(777, today.minusDays(10))))))
+        fake.responder = { method, path ->
+            if (method == "GET" && path.startsWith(entries)) busyDayAnswer(path, busyDay, 150) else null
+        }
+
+        assertTrue(wimple.syncEntryCacheIfNeeded())
+        drainUntil { syncedAt() > 0 }
+
+        for (n in 1..150) assertNotNull("row $n", cached(idOf(busyDay, 0) * 10 + n))
+        assertNotNull(cached(1))
+        assertNull("everything was seen, so this one is gone", cached(777))
+    }
+
+    /** The list screen moves back by days: what it was not given of a day never came. */
+    @Test
+    fun theList_isGivenADayWithMoreEntriesThanAPage_toItsEnd() {
+        val busyDay = today.minusDays(3)
+        fake.responder = { method, path ->
+            if (method == "GET" && path.startsWith(entries)) busyDayAnswer(path, busyDay, 46) else null
+        }
+
+        assertTrue(wimple.getAllEntries(busyDay.format(day), today.minusDays(30).format(day), 0))
+        drainUntil { cached(idOf(busyDay, 0) * 10 + 1) != null }
+
+        assertEquals(2, entryRequests().size)
+        for (n in 1..46) assertNotNull("row $n", cached(idOf(busyDay, 0) * 10 + n))
+    }
+
+    @Test
+    fun theList_asksOnlyOnce_whenAFullPageReachesAnEarlierDay() {
+        busyLedger()
+
+        assertTrue(wimple.getAllEntries(today.format(day), today.minusDays(30).format(day), 0))
+        drainUntil { cached(idOf(today, 1)) != null }
+        AppFlowTestSupport.settle(300)
+
+        assertEquals(1, entryRequests().size)
+    }
+
+    /** [count] entries on [busyDay] and one older one, paged as the server does it. */
+    private fun busyDayAnswer(path: String, busyDay: LocalDate, count: Int): String {
+        fun numbered(n: Int) = row(idOf(busyDay, 0) * 10 + n, busyDay).replace(".0001", ".%04d".format(n))
+        val limit = Regex("limit=(\\d+)").find(path)!!.groupValues[1].toInt()
+        val max = Regex("max=([0-9.]+)").find(path)?.groupValues?.get(1)
+        val start = Regex("start_date=(\\d{8})").find(path)!!.groupValues[1]
+        val older = today.minusDays(20)
+        val all = (count downTo 1).map { busyDay.format(day) + ".%04d".format(it) to numbered(it) } +
+            (older.format(day) + ".0001" to row(1, older))
+        return answer(all.filter { (d, _) ->
+            d.take(8) <= endDateOf(path).format(day) && d.take(8) >= start && (max == null || d < max)
+        }.take(limit).map { it.second })
+    }
+
+    /**
+     * Such a day whose rest cannot be fetched must not keep the sync from ever counting
+     * as done while the day is within the three months.
+     */
+    @Test
+    fun aDayWhoseRestCannotBeFetched_doesNotKeepTheSyncFromFinishing() {
         val busyDay = today.minusDays(3)
         wimple.entryDBHandler.insert(listOf(Entry(JSONObject(row(777, today.minusDays(10))))))
         fake.responder = { method, path ->
@@ -177,7 +237,6 @@ class EntryCacheSyncTest {
         }
 
         assertTrue(wimple.syncEntryCacheIfNeeded())
-        drainUntil { entryRequests().size == 3 }
         drainUntil { syncedAt() > 0 }
 
         assertNotNull(cached(idOf(today.minusDays(20), 5)))
