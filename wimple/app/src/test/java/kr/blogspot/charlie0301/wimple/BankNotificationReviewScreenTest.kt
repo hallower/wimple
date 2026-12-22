@@ -799,6 +799,87 @@ class BankNotificationReviewScreenTest {
         drainUntil { LocalReviewQueue.count(app) == 0 }
     }
 
+    // t0 is 2026-12-21. 적금 moves money between the two banks; 월세 is an expense.
+    private fun transferWithMonthlyItems(savingsDue: String): BankNotificationReviewActivity {
+        fake.monthlyItems = """{"code":200,"rest_of_api":"192","results":{"slot1":[
+            {"item_id":"m1","l_account":"assets","l_account_id":"x356","r_account":"assets","r_account_id":"x4","item":"적금","money":"10000","due_date":"$savingsDue"},
+            {"item_id":"m2","l_account":"expenses","l_account_id":"x59","r_account":"assets","r_account_id":"x4","item":"월세","money":"500000","due_date":"20270105"}]}}"""
+        initSession()
+        wimple.getMonthlyItems(true)
+        drainUntil { wimple.monthlyItemDBHandler.allItems.size == 2 }
+        kakaoIn("10,000", t0)
+        mgOut("10,000", t0 + 3_000)
+        return launchReview().also { it.waitClassified(2) }
+    }
+
+    private fun pickMonthly(name: String) {
+        val list = findListView(latestDialog().window!!.decorView)!!
+        val i = (0 until list.adapter.count).first {
+            list.adapter.getView(it, null, list).text(R.id.monthly_item_name) == name
+        }
+        list.performItemClick(list, i, i.toLong())
+        idleMain()
+    }
+
+    private fun assertBookedOnceAsSavings() {
+        latestDialog().press(DialogInterface.BUTTON_POSITIVE)
+        drainUntil { fake.requested("POST", "api/entries/latest.json_array") }
+        drainUntil { LocalReviewQueue.count(app) == 0 }
+        assertEquals("one entry for the two legs", 1, fake.count("POST", "api/entries/latest.json_array"))
+        val body = postedEntryBody()
+        assertTrue(body, body.contains("\"item\":\"적금\""))
+        assertTrue(body, body.contains("\"l_account_id\":\"x356\""))
+        assertTrue(body, body.contains("\"r_account_id\":\"x4\""))
+        assertTrue(body, body.contains("\"money\":10000"))
+        assertNull("neither notification says 적금", MerchantMappingDBHandler(app).find("적금", "transfer"))
+    }
+
+    @Test
+    fun mergingATransfer_offersTheMonthlyItemItLooksLike() {
+        val activity = transferWithMonthlyItems(savingsDue = "20261225")
+        activity.row(1).tap(R.id.btn_merge_transfer)
+        val suggested = latestDialog().findViewById<TextView>(R.id.btn_merge_monthly_suggested)!!
+        assertEquals(View.VISIBLE, suggested.visibility)
+        assertTrue(suggested.text.toString(), suggested.text.contains("적금"))
+        suggested.performClick()
+        idleMain()
+        assertBookedOnceAsSavings()
+    }
+
+    @Test
+    fun mergingATransfer_canBeBookedAsAnyMonthlyItem() {
+        val activity = transferWithMonthlyItems(savingsDue = "20261205")
+        activity.row(0).tap(R.id.btn_merge_transfer)
+        val merge = latestDialog()
+        assertEquals("not near its due day", View.GONE,
+            merge.findViewById<View>(R.id.btn_merge_monthly_suggested)!!.visibility)
+        merge.findViewById<View>(R.id.btn_merge_monthly_pick)!!.performClick()
+        idleMain()
+        assertFalse(merge.isShowing)
+        pickMonthly("적금")
+        assertBookedOnceAsSavings()
+    }
+
+    @Test
+    fun monthlyLinkOnOneLeg_toATransferItem_booksBothLegsOnce() {
+        val activity = transferWithMonthlyItems(savingsDue = "20261205")
+        activity.row(1).tap(R.id.btn_monthly_link)
+        pickMonthly("적금")
+        assertBookedOnceAsSavings()
+    }
+
+    @Test
+    fun monthlyLinkOnOneLeg_toAnExpense_canBeConfirmedOnItsOwn() {
+        val activity = transferWithMonthlyItems(savingsDue = "20261205")
+        activity.row(1).tap(R.id.btn_monthly_link)
+        pickMonthly("월세")
+        assertTrue(activity.row(1).visible(R.id.btn_confirm))
+        assertFalse(activity.row(0).visible(R.id.btn_confirm))
+        activity.row(1).tap(R.id.btn_confirm)
+        drainUntil { LocalReviewQueue.count(app) == 1 }
+        assertTrue(postedEntryBody().contains("\"item\":\"월세\""))
+    }
+
     @Test
     fun leavingTheScreenMidBooking_stillFinishesTheBooking() {
         initSession()

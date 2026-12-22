@@ -39,13 +39,15 @@ class BankNotificationConfirmController(
     /**
      * 두 알림(입금 알림, 출금 알림)을 하나의 이체 거래로 합쳐 확정한다.
      * Whooing 규칙: 입금 받는 계좌(inflowAcc)가 왼쪽(차변), 입금 한 계좌(outflowAcc)가 오른쪽(대변).
+     * [monthlyName]: 월별 거래로 등록할 때 그 항목의 이름. 계좌도 그 항목의 계좌를 넘긴다.
      */
     fun confirmMerged(
         inflowItem: LocalReviewQueue.ReviewItem,
         outflowItem: LocalReviewQueue.ReviewItem,
         inflowAcc: Account,
         outflowAcc: Account,
-        amount: Double
+        amount: Double,
+        monthlyName: String? = null
     ) {
         if (busy() || ConfirmBookings.isInFlight(inflowItem.id) || ConfirmBookings.isInFlight(outflowItem.id)) {
             toast(activity.getString(R.string.bank_noti_review_confirm_busy))
@@ -54,13 +56,14 @@ class BankNotificationConfirmController(
         val result = BankNotificationClassifier.Result(
             state = BankNotificationClassifier.State.READY,
             kind = "transfer",
-            merchant = "계좌이체",
+            merchant = monthlyName ?: BankNotificationClassifier.TRANSFER_MERCHANT,
             amount = amount,
             leftAccountId = inflowAcc.id,
             leftAccountTitle = inflowAcc.title,
             rightAccountId = outflowAcc.id,
             rightAccountTitle = outflowAcc.title,
-            source = BankNotificationClassifier.Source.TRANSFER,
+            source = if (monthlyName != null) BankNotificationClassifier.Source.MONTHLY
+                else BankNotificationClassifier.Source.TRANSFER,
             confidence = 1.0
         )
         if (ConfirmBookings.submit(activity, inflowItem, result, inflowAcc, outflowAcc, partnerItem = outflowItem)) {

@@ -149,6 +149,57 @@ class MonthlyAndSimilarityGuardTest {
         assertEquals(State.READY, r.state)
     }
 
+    // ---------- due day: four days either side ----------
+
+    private fun mgWithdrawal(): BankNotificationClassifier.Result {
+        extractAnswer = """{"kind": "지출", "merchant": "SB9301", "amount": 1000000}"""
+        return classify("com.smg.spbs", "MG새마을금고", "MG새마을금고",
+            "[출금] 1,000,000원 잔액 9,888,610원 12/21 06:52 SB9301")
+    }
+
+    @Test
+    fun monthly_dueDayUpToFourDaysAway_matches_fiveDoesNot() {
+        // Notified on the 21st.
+        for (due in listOf("20261217", "20261225")) {
+            monthly = listOf(monthlyItem("가계대출", housing, bank, 1_000_000, due))
+            assertEquals(due, Source.MONTHLY, mgWithdrawal().source)
+        }
+        for (due in listOf("20261216", "20261226")) {
+            monthly = listOf(monthlyItem("가계대출", housing, bank, 1_000_000, due))
+            assertTrue(due, mgWithdrawal().source != Source.MONTHLY)
+        }
+    }
+
+    @Test
+    fun monthly_severalFit_theNamedOrTheOnlyNearOneWins() {
+        val near = monthlyItem("가계대출", housing, bank, 1_000_000, "20261221")
+        val far = monthlyItem("월세", goods, bank, 1_000_000, "20261225")
+        monthly = listOf(far, near)
+        assertEquals("가계대출", mgWithdrawal().merchant)
+
+        // The notification names the farther one.
+        monthly = listOf(near, monthlyItem("구독_SB9301", goods, bank, 1_000_000, "20261225"))
+        assertEquals("구독_SB9301", mgWithdrawal().merchant)
+
+        // Nothing tells them apart.
+        monthly = listOf(far, monthlyItem("가계대출", housing, bank, 1_000_000, "20261218"))
+        assertTrue(mgWithdrawal().source != Source.MONTHLY)
+    }
+
+    @Test
+    fun monthlyTransfer_needsTheSameAccountsAndASimilarAmountAndDay() {
+        fun find(mi: Item, inflow: Account? = bank, outflow: Account? = card) =
+            BankNotificationClassifier.findMonthlyTransfer(listOf(mi), notiTime, 500_000.0, inflow?.id, outflow?.id)
+        val fits = monthlyItem("적금", bank, card, 500_000, "20261225")
+        assertEquals(fits, find(fits))
+        assertEquals("an unread account is not compared", fits, find(fits, inflow = null))
+        assertEquals("reversed", null, find(fits, inflow = card, outflow = bank))
+        assertEquals(null, find(monthlyItem("적금", bank, card, 500_000, "20261226")))
+        assertEquals(null, find(monthlyItem("적금", bank, card, 600_000, "20261221")))
+        assertEquals("not a transfer", null,
+            find(monthlyItem("월세", housing, card, 500_000, "20261221"), inflow = null))
+    }
+
     // ---------- A3: similarity never invents an income account ----------
 
     @Test

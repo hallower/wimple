@@ -180,7 +180,9 @@ object ConfirmBookings {
         // "계좌이체") aren't merchants — learning either poisons every later notification.
         // The rule engine also refuses the user's own name (issue #26 stage 4).
         val engine = ClassifierEngine.fromWire(result.engine) ?: ClassifierEngine.AI
-        val learnable = !result.refund && BankNotificationClassifier.isLearnable(
+        // A merged transfer teaches no merchant either, even one booked under a monthly item's
+        // name: neither notification says that name.
+        val learnable = !result.refund && booking.partnerItem == null && BankNotificationClassifier.isLearnable(
             app, merchant, item.appLabel, accountsProvider(), engine
         )
         if (learnable && merchant.isNotBlank() && kind.isNotBlank()) {

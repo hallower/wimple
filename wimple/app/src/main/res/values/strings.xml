@@ -446,6 +446,9 @@
     <string name="bank_noti_review_merge_transfer_outflow_label">입금 한 계좌 (오른쪽/대변):</string>
     <string name="bank_noti_review_merge_transfer_action_confirm">이체 등록</string>
     <string name="bank_noti_review_merge_transfer_action_manual">수동 입력</string>
+    <string name="bank_noti_review_merge_transfer_monthly_pick">월별 거래 선택</string>
+    <string name="bank_noti_review_merge_transfer_monthly_suggested">월별 거래 \'%1$s\'(으)로 등록</string>
+    <string name="bank_noti_review_merge_transfer_monthly_msg">두 건의 알림을 하나의 월별 거래로 등록하고 검토 목록에서 삭제합니다.\n\n• 월별 거래: %1$s\n• 왼쪽/차변: %2$s\n• 오른쪽/대변: %3$s\n• 금액: %4$s</string>
     <string name="bank_noti_review_merge_transfer_success">이체 등록 완료: %1$s → %2$s</string>
     <string name="bank_noti_review_show_transfers">이체 내역 보기</string>
     <string name="bank_noti_review_transfer_history_title">캐시된 계좌이체 내역</string>

@@ -397,8 +397,19 @@ class BankNotificationReviewActivity : AppCompatActivity() {
      * 월별 거래 목록을 다이얼로그로 표시하고 사용자가 선택한 항목의 계좌 정보를
      * 해당 알림 행에 적용한다. 금액은 기존 분류 결과 또는 본문 추출 값을 우선 사용한다.
      * 선택 후 행은 READY(금액 있음) 또는 AMBIGUOUS(금액 없음) 상태로 갱신된다.
+     * 이체의 한쪽 알림에 이체 성격의 월별 거래를 고르면 두 알림을 합쳐 한 건으로 등록한다.
      */
-    private fun showMonthlyLinkPicker(item: LocalReviewQueue.ReviewItem) {
+    private fun showMonthlyLinkPicker(item: LocalReviewQueue.ReviewItem) = pickMonthlyItem { mi ->
+        val partner = findTransferPartner(item)
+        if (partner != null && monthlyKindFromTypes(mi.leftAccount, mi.rightAccount) == "transfer") {
+            val (inflowItem, outflowItem) = transferLegs(item, partner)
+            confirmMergedAsMonthly(inflowItem, outflowItem, mi)
+        } else {
+            applyMonthlyLink(item, mi)
+        }
+    }
+
+    private fun pickMonthlyItem(onPicked: (Item) -> Unit) {
         // Today's due-day is first, then forward through the rest of the month, wrapping
         // day 31 to day 1, ending at yesterday — e.g. today=25: 25, 26, …, 31, 1, 2, …, 24.
         val today = monthlyDayOfMonth(System.currentTimeMillis())
@@ -442,7 +453,7 @@ class BankNotificationReviewActivity : AppCompatActivity() {
             .create()
         listView.setOnItemClickListener { _, _, which, _ ->
             dialog.dismiss()
-            applyMonthlyLink(item, monthlies[which])
+            onPicked(monthlies[which])
         }
         dialog.show()
     }
@@ -653,31 +664,125 @@ class BankNotificationReviewActivity : AppCompatActivity() {
         startActivity(intent)
     }
 
-    private fun handleMergeTransfer(item: LocalReviewQueue.ReviewItem, partner: LocalReviewQueue.ReviewItem) {
+    /** The two legs of a transfer as (receiving, sending). */
+    private fun transferLegs(
+        item: LocalReviewQueue.ReviewItem,
+        partner: LocalReviewQueue.ReviewItem
+    ): Pair<LocalReviewQueue.ReviewItem, LocalReviewQueue.ReviewItem> {
         val itemText = "${item.title} ${item.text}"
         val partnerText = "${partner.title} ${partner.text}"
         // Same direction reading as the classifier's pairing (markers and movement verbs).
         val itemInflow = BankNotificationClassifier.isInflowOrReceived(itemText)
         val partnerInflow = BankNotificationClassifier.isInflowOrReceived(partnerText)
-        val (inflowItem, outflowItem) = if (itemInflow && !partnerInflow) {
+        return if (itemInflow && !partnerInflow) {
             item to partner
         } else if (partnerInflow && !itemInflow) {
             partner to item
         } else {
             if (BankNotificationClassifier.isOutflowOrSent(itemText)) partner to item else item to partner
         }
+    }
 
+    private fun mergedAmount(inflowItem: LocalReviewQueue.ReviewItem, outflowItem: LocalReviewQueue.ReviewItem): Double =
+        BankNotificationClassifier.extractAmountFromText("${inflowItem.title}\n${inflowItem.text}")
+            ?: BankNotificationClassifier.extractAmountFromText("${outflowItem.title}\n${outflowItem.text}")
+            ?: 0.0
+
+    /**
+     * The monthly item to offer for a merged transfer: the one a leg was already linked to
+     * (before its partner arrived), else the one that looks like this transfer.
+     */
+    private fun suggestedMonthlyFor(
+        inflowItem: LocalReviewQueue.ReviewItem,
+        outflowItem: LocalReviewQueue.ReviewItem,
+        inflowAcc: Account?,
+        outflowAcc: Account?,
+        amount: Double
+    ): Item? {
+        val monthlies = WimpleImpl.getInstance()?.monthlyItemDBHandler?.allItems.orEmpty()
+        val linked = listOf(inflowItem, outflowItem).firstNotNullOfOrNull { leg ->
+            BankNotificationClassifier.Result.fromJson(leg.classificationJson)
+                ?.takeIf { it.reason == REASON_USER_MONTHLY_LINK && it.kind == "transfer" }
+        }
+        return linked?.let { r ->
+            monthlies.firstOrNull {
+                it.item == r.merchant && it.leftAccountID == r.leftAccountId && it.rightAccountID == r.rightAccountId
+            }
+        } ?: BankNotificationClassifier.findMonthlyTransfer(
+            monthlies, inflowItem.time, amount, inflowAcc?.id, outflowAcc?.id
+        )
+    }
+
+    /** The monthly choices of the merge dialogs; [onChosen] closes the dialog they are in. */
+    private fun mergeMonthlyView(
+        inflowItem: LocalReviewQueue.ReviewItem,
+        outflowItem: LocalReviewQueue.ReviewItem,
+        suggested: Item?,
+        onChosen: () -> Unit
+    ): View {
+        val view = LayoutInflater.from(this).inflate(R.layout.view_merge_monthly, null)
+        if (suggested != null) {
+            view.findViewById<Button>(R.id.btn_merge_monthly_suggested).apply {
+                text = getString(R.string.bank_noti_review_merge_transfer_monthly_suggested, suggested.item)
+                visibility = View.VISIBLE
+                setOnClickListener {
+                    onChosen()
+                    confirmMergedAsMonthly(inflowItem, outflowItem, suggested)
+                }
+            }
+        }
+        view.findViewById<Button>(R.id.btn_merge_monthly_pick).setOnClickListener {
+            onChosen()
+            pickMonthlyItem { mi -> confirmMergedAsMonthly(inflowItem, outflowItem, mi) }
+        }
+        return view
+    }
+
+    /** Shows what will be booked, then books both legs once, as [mi] with its accounts. */
+    private fun confirmMergedAsMonthly(
+        inflowItem: LocalReviewQueue.ReviewItem,
+        outflowItem: LocalReviewQueue.ReviewItem,
+        mi: Item
+    ) {
+        val accounts = WimpleImpl.getInstance()?.cachedAccounts.orEmpty()
+        val lAcc = accounts.firstOrNull { it.id == mi.leftAccountID }
+        val rAcc = accounts.firstOrNull { it.id == mi.rightAccountID }
+        val amount = mergedAmount(inflowItem, outflowItem)
+        if (lAcc == null || rAcc == null || amount <= 0.0) {
+            Toast.makeText(this, R.string.bank_noti_review_confirm_skip_invalid, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val name = mi.item?.takeIf { it.isNotBlank() } ?: BankNotificationClassifier.TRANSFER_MERCHANT
+        AlertDialog.Builder(this)
+            .setTitle(R.string.bank_noti_review_merge_transfer_dialog_title)
+            .setMessage(
+                getString(
+                    R.string.bank_noti_review_merge_transfer_monthly_msg,
+                    name, lAcc.title, rAcc.title,
+                    getString(R.string.bank_noti_review_amount_format, amount.toLong())
+                )
+            )
+            .setPositiveButton(R.string.bank_noti_review_confirm) { _, _ ->
+                confirmController.confirmMerged(inflowItem, outflowItem, lAcc, rAcc, amount, monthlyName = name)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun handleMergeTransfer(item: LocalReviewQueue.ReviewItem, partner: LocalReviewQueue.ReviewItem) {
+        val (inflowItem, outflowItem) = transferLegs(item, partner)
         val accounts = WimpleImpl.getInstance()?.cachedAccounts.orEmpty()
         val assetAccounts = accounts.filter { it.what == "assets" || it.what == "liabilities" }
         val inflowAcc = BankNotificationClassifier.resolveAccount(inflowItem, accounts)
         val outflowAcc = BankNotificationClassifier.resolveAccount(outflowItem, accounts)
 
-        val amount = BankNotificationClassifier.extractAmountFromText("${inflowItem.title}\n${inflowItem.text}")
-            ?: BankNotificationClassifier.extractAmountFromText("${outflowItem.title}\n${outflowItem.text}")
-            ?: 0.0
+        val amount = mergedAmount(inflowItem, outflowItem)
 
         if (inflowAcc != null && outflowAcc != null) {
-            AlertDialog.Builder(this)
+            var dialog: AlertDialog? = null
+            val suggested = suggestedMonthlyFor(inflowItem, outflowItem, inflowAcc, outflowAcc, amount)
+            dialog = AlertDialog.Builder(this)
+                .setView(mergeMonthlyView(inflowItem, outflowItem, suggested) { dialog?.dismiss() })
                 .setTitle(R.string.bank_noti_review_merge_transfer_dialog_title)
                 .setMessage(
                     getString(
@@ -749,8 +854,11 @@ class BankNotificationReviewActivity : AppCompatActivity() {
         layout.addView(spinnerInflow)
         layout.addView(tvOutflow)
         layout.addView(spinnerOutflow)
+        var dialog: AlertDialog? = null
+        val suggested = suggestedMonthlyFor(inflowItem, outflowItem, preselectedInflow, preselectedOutflow, amount)
+        layout.addView(mergeMonthlyView(inflowItem, outflowItem, suggested) { dialog?.dismiss() })
 
-        AlertDialog.Builder(this)
+        dialog = AlertDialog.Builder(this)
             .setTitle(R.string.bank_noti_review_merge_transfer_dialog_title)
             .setView(layout)
             .setPositiveButton(R.string.bank_noti_review_merge_transfer_action_confirm) { _, _ ->
@@ -804,11 +912,14 @@ class BankNotificationReviewActivity : AppCompatActivity() {
     /**
      * A row that can be booked from the card without the form: fully resolved, not one leg of
      * a transfer (those book once via [이체 합치기]) and not an easy-pay echo of a card
-     * notification (that would book the purchase twice).
+     * notification (that would book the purchase twice). A leg the user linked to a monthly
+     * expense or income is not a transfer after all, so it books on its own.
      */
     private fun isBookable(item: LocalReviewQueue.ReviewItem, result: BankNotificationClassifier.Result?): Boolean =
         result != null && result.isComplete &&
-            findTransferPartner(item) == null && findCardDuplicate(item) == null
+            (findTransferPartner(item) == null ||
+                (result.reason == REASON_USER_MONTHLY_LINK && result.kind != "transfer")) &&
+            findCardDuplicate(item) == null
 
     /** Confirm an AMBIGUOUS-but-complete row after showing the pair it will book. */
     private fun confirmReviewedRow(item: LocalReviewQueue.ReviewItem, result: BankNotificationClassifier.Result) {

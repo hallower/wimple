@@ -1045,7 +1045,10 @@ object BankNotificationClassifier {
     // it's that month's occurrence — book it with the monthly item's own accounts (ground
     // truth the user set), using the notification's actual amount.
 
-    private const val MONTHLY_DATE_WINDOW_DAYS = 2
+    // A payment moves around weekends and holidays, so up to four days either side count.
+    private const val MONTHLY_DATE_WINDOW_DAYS = 4
+    // When several items fit, one this close to its due day is preferred over the rest.
+    private const val MONTHLY_NEAR_DAYS = 2
     private const val MONTHLY_AMOUNT_TOLERANCE = 0.05
 
     // dayOfMonth / dayDiffWrap moved to DateFormatUtils so the monthly-item list ordering
@@ -1066,9 +1069,55 @@ object BankNotificationClassifier {
     /**
      * Match the notification against the user's cached monthly items by due-day (±window) and
      * amount (±tolerance). On a single confident match return a READY result built from the
-     * monthly item's canonical account pair + the notification's actual amount. Multiple
-     * candidates or none → null (fall through). The matched item's accounts must still be live.
+     * monthly item's canonical account pair + the notification's actual amount. Several
+     * candidates are narrowed by [singleMonthly]; none, or still several → null (fall
+     * through). The matched item's accounts must still be live.
      */
+    private fun fitsMonthly(mi: Item, epochMs: Long, amount: Double): Boolean {
+        val amt = mi.amount ?: 0.0
+        val due = mi.date ?: 0L
+        return amt > 0.0 && due > 0L &&
+            DateFormatUtils.daysToNearestDueDay(epochMs, dayOfMonth(due)) <= MONTHLY_DATE_WINDOW_DAYS &&
+            abs(amt - amount) <= max(amt, amount) * MONTHLY_AMOUNT_TOLERANCE
+    }
+
+    /**
+     * The one item meant when several fit: the only one the notification names, else the only
+     * one within [MONTHLY_NEAR_DAYS] of its due day. Null when neither settles it.
+     */
+    private fun singleMonthly(
+        matches: List<Item>,
+        item: LocalReviewQueue.ReviewItem,
+        extracted: ExtractedFields
+    ): Item? {
+        val named = matches.filter { monthlyNameClue(item, extracted, it) != null }
+        val pool = named.ifEmpty { matches }
+        return pool.singleOrNull() ?: pool.singleOrNull {
+            DateFormatUtils.daysToNearestDueDay(item.time, dayOfMonth(it.date ?: 0L)) <= MONTHLY_NEAR_DAYS
+        }
+    }
+
+    /**
+     * The monthly item a merged transfer looks like: a transfer between the same accounts
+     * (an account that could not be read, null, is not compared), with a similar amount and
+     * due day. Nearest due day first, then nearest amount. A suggestion only.
+     */
+    fun findMonthlyTransfer(
+        monthlies: Collection<Item>,
+        epochMs: Long,
+        amount: Double,
+        inflowAccountId: String?,
+        outflowAccountId: String?
+    ): Item? = monthlies
+        .filter { kindFromAccountTypes(it.leftAccount, it.rightAccount) == "transfer" }
+        .filter { inflowAccountId == null || it.leftAccountID == inflowAccountId }
+        .filter { outflowAccountId == null || it.rightAccountID == outflowAccountId }
+        .filter { fitsMonthly(it, epochMs, amount) }
+        .minWithOrNull(compareBy(
+            { DateFormatUtils.daysToNearestDueDay(epochMs, dayOfMonth(it.date ?: 0L)) },
+            { abs((it.amount ?: 0.0) - amount) }
+        ))
+
     /**
      * Maps known banking app packages to a short bank keyword that should appear in at least
      * one account title of any monthly item associated with that bank. Used by detectMonthly
@@ -1118,11 +1167,7 @@ object BankNotificationClassifier {
         val notiDay = dayOfMonth(item.time)
         val appBankKeyword = bankKeywordFromPackage(item.packageName)
         val matches = monthlies.filter { mi ->
-            val amt = mi.amount ?: 0.0
-            val due = mi.date ?: 0L
-            if (!(amt > 0.0 && due > 0L)) return@filter false
-            if (DateFormatUtils.daysToNearestDueDay(item.time, dayOfMonth(due)) > MONTHLY_DATE_WINDOW_DAYS) return@filter false
-            if (abs(amt - extracted.amount) > max(amt, extracted.amount) * MONTHLY_AMOUNT_TOLERANCE) return@filter false
+            if (!fitsMonthly(mi, item.time, extracted.amount)) return@filter false
             // Bank-app guard: if we can identify the notification's bank, at least one of the
             // monthly item's accounts must mention that bank. Prevents 카카오뱅크 notifications
             // from matching 새마을금고-only monthly items when amounts coincidentally agree.
@@ -1134,7 +1179,8 @@ object BankNotificationClassifier {
             true
         }
         if (matches.isEmpty()) return null
-        if (matches.size > 1) {
+        val mi = singleMonthly(matches, item, extracted)
+        if (mi == null) {
             stages.add(
                 AiClassificationLog.Stage(
                     "monthly_match",
@@ -1144,7 +1190,6 @@ object BankNotificationClassifier {
             )
             return null
         }
-        val mi = matches[0]
         val lAcc = accounts.firstOrNull { it.id == mi.leftAccountID } ?: return null
         val rAcc = accounts.firstOrNull { it.id == mi.rightAccountID } ?: return null
         // Amount and due day alone are a coincidence waiting to happen (any 9,900원 charge
@@ -1194,6 +1239,22 @@ object BankNotificationClassifier {
         rAcc: Account,
         appBankKeyword: String?
     ): String? {
+        monthlyNameClue(item, extracted, mi)?.let { return it }
+        if (appBankKeyword != null) return "app bank '$appBankKeyword'"
+        val haystack = "${item.appLabel} ${item.title} ${item.text}".lowercase()
+        for (acc in listOf(lAcc, rAcc)) {
+            accountBankTokens(acc.title).firstOrNull { it.lowercase() in haystack }
+                ?.let { return "account '$it' in text" }
+        }
+        return null
+    }
+
+    /** The merchant clue of [monthlyClue] alone: the notification names the item itself. */
+    private fun monthlyNameClue(
+        item: LocalReviewQueue.ReviewItem,
+        extracted: ExtractedFields,
+        mi: Item
+    ): String? {
         val haystack = "${item.appLabel} ${item.title} ${item.text}".lowercase()
         val itemName = mi.item.orEmpty()
         // Two Latin letters ("kt" of "핸드폰(KT)") match inside too many words; Hangul pairs are fine.
@@ -1202,11 +1263,6 @@ object BankNotificationClassifier {
         nameWords.firstOrNull { it in haystack }?.let { return "item name '$it' in text" }
         val merchant = extracted.merchant?.trim()?.lowercase().orEmpty()
         if (merchant.length >= 2 && merchant in itemName.lowercase()) return "merchant '$merchant' in item name"
-        if (appBankKeyword != null) return "app bank '$appBankKeyword'"
-        for (acc in listOf(lAcc, rAcc)) {
-            accountBankTokens(acc.title).firstOrNull { it.lowercase() in haystack }
-                ?.let { return "account '$it' in text" }
-        }
         return null
     }
 

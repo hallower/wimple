@@ -434,6 +434,9 @@
     <string name="bank_noti_review_merge_transfer_outflow_label">Sending account (right/credit):</string>
     <string name="bank_noti_review_merge_transfer_action_confirm">Book transfer</string>
     <string name="bank_noti_review_merge_transfer_action_manual">Enter manually</string>
+    <string name="bank_noti_review_merge_transfer_monthly_pick">Choose a monthly item</string>
+    <string name="bank_noti_review_merge_transfer_monthly_suggested">Book as monthly item \'%1$s\'</string>
+    <string name="bank_noti_review_merge_transfer_monthly_msg">Books these two notifications as one monthly item and removes them from the review list.\n\n• Monthly item: %1$s\n• Left/debit: %2$s\n• Right/credit: %3$s\n• Amount: %4$s</string>
     <string name="bank_noti_review_merge_transfer_success">Transfer booked: %1$s → %2$s</string>
     <string name="bank_noti_review_show_transfers">Show transfers</string>
     <string name="bank_noti_review_transfer_history_title">Cached account transfers</string>
