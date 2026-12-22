@@ -126,6 +126,14 @@ class ClassificationBackupManagerTest {
         assertNull("not a backup: left alone", ClassificationBackupManager.withoutNotificationTexts("not json"))
     }
 
+    /** MediaStore has no change time for a file written a moment ago: "1970-01-01" was shown. */
+    @Test
+    fun backupTime_ofAFileMediaStoreHasNotStampedYet_isTheTimeWeWroteIt() {
+        assertEquals(5_000L, ClassificationBackupManager.backupTime(5L, 9_000L))
+        assertEquals(9_000L, ClassificationBackupManager.backupTime(0L, 9_000L))
+        assertNull(ClassificationBackupManager.backupTime(0L, 0L))
+    }
+
     /** Examples alone are nothing to back up: the file would hold no row. */
     @Test
     fun examplesAlone_areNothingToBackUp() {

@@ -383,14 +383,25 @@ object ClassificationBackupManager {
 
     fun hasExistingBackup(ctx: Context): Boolean = findExistingBackupUri(ctx) != null
 
-    /** Epoch-millis the backup file was last written, or null if none exists / lookup failed.
-     *  MediaStore.MediaColumns.DATE_MODIFIED is stored in whole seconds, hence the *1000. */
+    /** The file's change time ([modifiedSec], whole seconds) in millis. MediaStore has none (0)
+     *  for a file created a moment ago: then the time of our own last write, null if unknown. */
+    @VisibleForTesting
+    internal fun backupTime(modifiedSec: Long, lastWriteMs: Long): Long? =
+        if (modifiedSec > 0L) modifiedSec * 1000L else lastWriteMs.takeIf { it > 0L }
+
+    /** Epoch-millis the backup file was last written, or null if none exists / lookup failed. */
     fun lastBackupTimestamp(ctx: Context): Long? {
         val uri = findExistingBackupUri(ctx) ?: return null
         return try {
             ctx.contentResolver.query(
                 uri, arrayOf(MediaStore.MediaColumns.DATE_MODIFIED), null, null, null
-            )?.use { c -> if (c.moveToFirst()) c.getLong(0) * 1000L else null }
+            )?.use { c ->
+                if (!c.moveToFirst()) null
+                else backupTime(
+                    c.getLong(0),
+                    PreferenceManager.getDefaultSharedPreferences(ctx).getLong(KEY_LAST_BACKUP_CHECK, 0L)
+                )
+            }
         } catch (t: Throwable) {
             Log.w(LOG_TAG, "backup timestamp lookup failed", t)
             null
