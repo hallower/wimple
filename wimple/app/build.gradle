@@ -21,8 +21,8 @@ android {
         applicationId "com.blogspot.charlie0301"
         minSdkVersion 26
         targetSdkVersion 36
-        versionCode 64
-        versionName "1.0.64"
+        versionCode 65
+        versionName "1.0.65"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField "String", "WIMPLE_APP_SECRET", "\"${wimpleAppSecret}\""
